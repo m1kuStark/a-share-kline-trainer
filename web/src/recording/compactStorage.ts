@@ -4,7 +4,8 @@
 // 同库（trainer-recordings version 2）保留旧 v1 sessions，loadLegacy 供迁移接线按需读取原始值。
 // 一次 save 只 put 新增条目 + header，单事务原子提交，事务 complete 后才推进本地游标/revision；
 // 输入条目按调用者不可变契约处理，只做浅数组切片，不深复制全部历史。
-// 本单元不导入 codec/validation：结构校验与 v1→v2 迁移转换属后续独立任务。
+// 订单快照属于 checkpoint 行；提交仅校验追加后缀，重组时校验引用，不另建 store。
+import { validateCheckpointOrders } from './checkpointOrders'
 import { RECORDING_STORE_NAME, configureRecordingDbNamespace, getRecordingDbName } from './storage'
 import type {
   CompactCheckpoint,
@@ -219,6 +220,7 @@ function assertPrefixEntry(
 }
 
 function computeBatch(file: CompactRecordingFile, committed: CommittedSession | null): PendingBatch {
+  validateCheckpointOrders(file.checkpoints, file.resources, committed?.header.counts.checkpoints ?? 0)
   const after = countOf(file)
   if (!committed) {
     const resourceEntries: PendingBatch['resourceEntries'] = []
@@ -506,6 +508,7 @@ function assemble(header: CompactSessionHeader, rows: CompactRecordRow[]): Compa
       list.push(bucket.get(index))
     }
   }
+  validateCheckpointOrders(checkpoints, resources)
   return {
     format: 'trainer-session',
     schemaVersion: header.schemaVersion,

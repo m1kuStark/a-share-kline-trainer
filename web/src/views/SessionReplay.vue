@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import KlineChart from '../components/KlineChart.vue'
+import ReplayCheckpointFacts from './ReplayCheckpointFacts.vue'
+import { checkpointOrders } from '../recording/checkpointOrders'
 import type { Timeframe } from '../api'
 import type { RecordingFile, RecordingGap } from '../recording/types'
 import type { CompactRecordingFile } from '../recording/compactTypes'
@@ -44,6 +46,8 @@ const speedIndex = ref(2)
 const preferredTf = ref<Timeframe>('1D')
 const observationTf = ref<Timeframe>('1D')
 const windowAnchor = ref(0)
+const selectedOpId = ref<string | null>(null)
+watch(dayIndex, () => { selectedOpId.value = null }, { flush: 'sync' })
 /** 画线内容代数：仅当日画线集变化时递增，驱动图表重挂以还原该日最终画线 */
 const drawingEpoch = ref(0)
 /** 重挂前视窗（含瞬态右侧空隔，REPLAY-VIEWPORT-01）：重挂后按时间戳＋空隔恢复，空白预留不丢 */
@@ -78,10 +82,14 @@ const dayGap = computed<RecordingGap | null>(() => {
 })
 const stepGap = computed(() => gapCoveringSeq(gaps.value, day.value.lastSeq))
 
+const splitClock = computed(() => state.value.training?.training.clockMode === 'open_close')
+// 双盲没有当步日期。不能把开盘前最后一根 K 线的日期当成今天。
+const displayDate = computed(() => state.value.training?.training.blind && !state.value.training.training.currentDate
+  ? '日期已遮蔽' : realDateOf(state.value.date))
 const dayLabel = computed(() => {
   const total = dayCount.value
   if (total === 0) return '无交易日'
-  return `第 ${dayIndex.value + 1} / ${total} 日 · ${realDateOf(state.value.date)}`
+  return `第 ${dayIndex.value + 1} / ${total} ${splitClock.value ? '步' : '日'} · ${displayDate.value}`
 })
 const businessItems = computed(() => session.value.businessItems)
 const dayTail = computed(() => {
@@ -96,10 +104,12 @@ const dayTail = computed(() => {
 const dayText = computed(() => {
   if (state.value.stale) return '当日无快照 · 显示最近一次已记录状态'
   const tail = dayTail.value
-  return tail ? tail.label + outcomeSuffix(tail.outcome) : '当日无业务操作'
+  return tail ? tail.label + outcomeSuffix(tail) : '当日无业务操作'
 })
 
-function outcomeSuffix(outcome: BusinessItem['outcome']): string {
+function outcomeSuffix({ outcome, action }: BusinessItem): string {
+  if (outcome === 'accepted' && action === 'training.order.cancel') return '（已撤单）'
+  if (outcome === 'accepted' && action === 'training.order.create') return '（已挂单）'
   if (outcome === 'rejected') return '（拒单）'
   if (outcome === 'failed') return '（失败）'
   if (outcome === 'unknown') return '（结果未知）'
@@ -116,7 +126,7 @@ const metaShort = computed(() => {
   const file = compactFile.value
   const parts = [
     replayStockLabel.value ?? file.trainingKey ?? `会话 ${file.sessionId}`,
-    `${dayCount.value} 个交易日`,
+    `${dayCount.value} 个回放步`,
     `${businessItems.value.length} 条业务操作`,
   ]
   return parts.join(' · ')
@@ -160,7 +170,7 @@ const dateOffsetDays = computed(() => {
 })
 function realDateOf(date: string): string {
   const offset = dateOffsetDays.value
-  if (!offset) return date
+  if (!offset || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return date
   return new Date(Date.parse(`${date}T00:00:00Z`) + offset * MS_PER_DAY).toISOString().slice(0, 10)
 }
 const replayCode = computed(() => endedMeta.value?.code ?? state.value.training?.training.code ?? '未知代码')
@@ -304,10 +314,10 @@ watch(activeBusinessPos, pos => {
 })
 const windowItems = computed(() => {
   const items = businessItems.value
-  const list: Array<BusinessItem & { pos: number }> = []
+  const list: Array<{ item: BusinessItem; pos: number }> = []
   for (let pos = businessWindow.value.first - 1; pos <= businessWindow.value.last - 1; pos += 1) {
     const item = items[pos]
-    if (item) list.push({ ...item, pos })
+    if (item) list.push({ item, pos })
   }
   return list
 })
@@ -322,9 +332,10 @@ function showNextGroup(): void {
   windowAnchor.value = replayNextWindowAnchor(businessWindow.value, businessItems.value.length)
 }
 
-function onBusinessClick(item: BusinessItem & { pos: number }): void {
+function onBusinessClick(item: BusinessItem, pos: number): void {
   seekDay(item.dayIndex)
-  windowAnchor.value = item.pos + 1
+  selectedOpId.value = item.opId
+  windowAnchor.value = pos + 1
 }
 
 // 键盘仲裁与训练页同口径：输入态与组合键不抢；只读回放绝不写成交/编辑图形
@@ -374,13 +385,14 @@ onBeforeUnmount(() => {
 
     <p v-if="noCheckpoints" class="replay-empty">
       <strong>暂无可展示状态</strong>
-      <span>录制文件中没有检查点，无法回放图表与账户。</span>
+      <span>录制文件中没有检查点，无法回放图表与账户。阶段、成交与原订单未记录。</span>
     </p>
 
     <div v-else class="replay-body">
       <div class="replay-main">
         <div class="replay-status">
           <strong class="replay-day">{{ dayLabel }}</strong>
+          <span class="replay-phase">{{ state.phase === 'open' ? '开盘' : state.phase === 'close' ? '收盘' : '阶段未记录' }}</span>
           <div class="replay-tabs" role="tablist" aria-label="观察周期">
             <button
               v-for="timeframe in (['1D', '1W', '1M'] as const)"
@@ -471,7 +483,7 @@ onBeforeUnmount(() => {
           <template v-if="state.training">
             <p class="replay-account-title">
               {{ replayCode }} {{ replayName }}
-              · {{ realDateOf(state.date) }}
+              · {{ displayDate }}
             </p>
             <dl class="replay-account">
               <div><dt>总权益</dt><dd>{{ money(state.training.account.equity) }}</dd></div>
@@ -488,6 +500,8 @@ onBeforeUnmount(() => {
           </template>
           <p v-else class="replay-panel-empty">该日期没有账户快照。</p>
         </section>
+
+        <ReplayCheckpointFacts :snapshot="state.training" :training-in-step="state.trainingInStep" :orders="checkpointOrders(state.training)" />
 
         <section class="replay-panel replay-events">
           <h3>业务操作</h3>
@@ -511,16 +525,19 @@ onBeforeUnmount(() => {
               >下一组<ChevronDown :size="14" aria-hidden="true" /></button>
             </div>
             <ol class="replay-event-list">
-              <li v-for="item in windowItems" :key="item.seq">
+              <li v-for="{ item, pos } in windowItems" :key="item.seq">
                 <button
                   type="button"
-                  :class="{ active: item.dayIndex === dayIndex }"
-                  :aria-current="item.dayIndex === dayIndex ? 'true' : undefined"
-                  @click="onBusinessClick(item)"
+                  :class="{ active: item.opId === selectedOpId || (!selectedOpId && item.dayIndex === dayIndex) }"
+                  :aria-current="item.opId === selectedOpId ? 'true' : undefined"
+                  :title="item.dayIndex <= dayIndex ? item.label + outcomeSuffix(item) : undefined"
+                  @click="onBusinessClick(item, pos)"
                 >
-                  <span class="event-seq">{{ item.pos + 1 }}</span>
-                  <span class="event-text">{{ item.label }}{{ outcomeSuffix(item.outcome) }}</span>
+                  <span class="event-seq">{{ pos + 1 }}</span>
+                  <span v-if="item.dayIndex <= dayIndex" class="event-text">{{ item.label }}{{ outcomeSuffix(item) }}</span>
+                  <span v-else class="event-text">第 {{ item.dayIndex + 1 }} 步操作 · 跳转查看</span>
                 </button>
+                <p v-if="item.dayIndex === dayIndex && item.opId === selectedOpId && item.action === 'training.order.create'" class="submission-reason">提交理由：{{ item.submissionReason ?? '未记录' }}</p>
               </li>
             </ol>
           </template>
@@ -606,6 +623,8 @@ onBeforeUnmount(() => {
   min-width: 0;
   overflow: hidden;
 }
+.replay-phase { flex: none; border: 1px solid var(--surface-border,#d5dde7); padding: 1px 6px; border-radius: 3px; color: var(--text-secondary,#38596d); font-size: var(--font-size-xs); }
+.submission-reason { margin: 2px 6px 6px 40px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-sm); }
 .replay-day { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* CHART-INVERT-01 多空反转开关已改用全局 .indicator-toggle（2026-10-28 验收整改：与训练页
    副图开关同族样式；行内 flex/gap 由 .replay-status 的 gap 承担） */

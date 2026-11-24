@@ -31,3 +31,7 @@ KlineChart新增可选readOnly=false；新增emit operation:{action:Action,param
 ## 回放接口
 
 SessionReplay.vue props:{recording:RecordingFile} emit close:[]。单独只读图表，不引用Training及交易API。按checkpoint数据集显示，不调用TDX；事件列表支持选步、播放/暂停、倍速、暂停录制缺口提示。组件不改App，集成人接入。
+
+## 本人训练的理由与回放（REPLAY-FACTS-02 候选）
+
+手动买卖的可选 `reason` 与 `training.trade` 的 started 参数同源，属于当笔成交，不是事后的逐笔笔记。回放区分用户提交理由与系统拒绝／终止原因，未知方向和阶段不从现势行情或后续步骤推断。旧文件的缺失订单状态不是「零订单」；具体证据见[候选收据](../verification/2026-11/REPLAY-FACTS-02/README.md)。

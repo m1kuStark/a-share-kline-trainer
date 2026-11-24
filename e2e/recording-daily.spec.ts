@@ -150,13 +150,17 @@ test('按交易日回放：键盘步进、观察周期独立、画线终态与�
   await expect(page.locator('.replay-day')).toHaveText(`第 1 / 5 日 · ${DATES[0]}`)
   // 业务列表只有买卖与图形变更：主题切换不入列
   await expect(page.locator('.replay-event-list li')).toHaveCount(2)
-  await expect(page.locator('.replay-event-list li').first()).toContainText('买入 500股 @10.00')
+  const firstBusiness = page.locator('.replay-event-list li').first()
+  await expect(firstBusiness.getByRole('button')).toBeEnabled()
+  await expect(firstBusiness).not.toContainText(/买入|500股|@10\.00/)
+  await expect(firstBusiness.getByRole('button')).not.toHaveAttribute('title', /@10\.00/)
 
   // 键盘步进：空格=下一日，PageUp/PageDown=前后一日；键盘不改观察周期
   await page.locator('.replay-head h2').click()
   await page.keyboard.press('Space')
   await expect(page.locator('.replay-day')).toContainText('第 2 / 5 日')
   await expect(page.locator('.replay-day')).not.toContainText('第 3 / 5 日')
+  await expect(firstBusiness).toContainText('买入 500股 @10.00')
   // 当日终态=范围内最后检查点：终态权益 102000（成交后），非日初 101000
   await expect(page.locator('.replay-account dd').first()).toHaveText('102,000.00')
   await expect(page.getByRole('tab', { name: '日K' })).toHaveAttribute('aria-selected', 'true')
