@@ -71,7 +71,7 @@ export function chartStyles(t: UiTheme): DeepPartial<Styles> {
         // 最新价线方向色（国内口径红涨绿跌平灰）：klinecharts v10 线体与轴标签的
         // 颜色按 compareRule（默认相对前收）从 upColor/downColor/noChangeColor 取值，
         // line.color/text.backgroundColor 不参与方向色；默认值是国际惯例绿涨红跌，必须显式覆盖。
-        last: { upColor: '#ef4444', downColor: '#16a34a', noChangeColor: '#94a3b8', text: { color: '#ffffff' } },
+        last: { upColor: '#ef4444', downColor: '#16a34a', noChangeColor: '#94a3b8', text: { paddingLeft: 2, paddingRight: 2, color: '#ffffff' } },
       },
       tooltip: {
         // 标题行 "{ticker} · {period}"（training · 1天）无意义，隐藏；
@@ -95,12 +95,13 @@ export function chartStyles(t: UiTheme): DeepPartial<Styles> {
       tickText: { color: axisText },
     },
     yAxis: {
+      size: 'auto',
       axisLine: { color: lineColor },
-      tickLine: { color: lineColor },
-      tickText: { color: axisText },
+      tickLine: { length: 2, color: lineColor },
+      tickText: { marginStart: 1, marginEnd: 1, color: axisText },
     },
     crosshair: {
-      horizontal: { line: { color: crossColor }, text: { backgroundColor: crossColor, color: '#ffffff' } },
+      horizontal: { line: { color: crossColor }, text: { paddingLeft: 2, paddingRight: 2, backgroundColor: crossColor, color: '#ffffff' } },
       vertical: { line: { color: crossColor }, text: { backgroundColor: crossColor, color: '#ffffff' } },
     },
     // 用户画线全局默认样式（用户 D2 验收反馈）：1px 虚线、统一黄色；锚点常态/选中态引用同源常量。

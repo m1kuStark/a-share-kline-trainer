@@ -32,7 +32,19 @@ async function hasArrow(page: Page, timestamp: number, trade: TradeView, mirror 
   }, { png, p, buy: trade.side === 'buy' })
 }
 
-test('paints execution glyphs at the confirmed bars and hides only chart glyphs', async ({ page }) => {
+async function outsideWick(page:Page, timestamp:number, trade:TradeView) {
+  const badge=page.locator(`.trade-marker-badge[data-side="${trade.side}"]`)
+  if (await badge.count() !== 1) return false
+  return badge.evaluate((el,{timestamp, side})=>{
+    const h=(window as any).__trainerChart, bar=h.bars().find((b:any)=>b.timestamp===timestamp)
+    if (!bar) return false
+    const host=document.querySelector('.chart-host')!.getBoundingClientRect(), rect=el.getBoundingClientRect()
+    const p=h.pointToPixel(timestamp,side==='buy'?bar.low:bar.high)
+    const gap=side==='buy'?rect.top-host.top-p.y:p.y-(rect.bottom-host.top)
+    return Math.abs(rect.left+rect.width/2-host.left-p.x)<1 && gap>=2 && gap<=5
+  },{timestamp,side:trade.side})
+}
+test('places visible markers outside confirmed wicks and retains details with markers off', async ({ page }) => {
   test.setTimeout(120_000)
   const id = await start(page)
   for (const [path, data] of [['trade',{side:'buy',weightPct:10}],['next',{}],['trade',{side:'sell',shares:100}]] as const) {
@@ -45,15 +57,15 @@ test('paints execution glyphs at the confirmed bars and hides only chart glyphs'
   page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith('/next')) advances.push(req.url()) })
   // A native button inside the inert startup grid cannot receive keyboard focus.
   await expect(page.locator('.training-grid[inert]')).toHaveCount(0)
-  await expect(toggle(page)).toHaveAttribute('aria-pressed','false')
-  await toggle(page).focus(); await expect(toggle(page)).toBeFocused(); await page.keyboard.press('Space')
   await expect(toggle(page)).toHaveAttribute('aria-pressed','true')
+  await toggle(page).focus(); await expect(toggle(page)).toBeFocused(); await page.keyboard.press('Space')
+  await expect(toggle(page)).toHaveAttribute('aria-pressed','false'); await expect(rail(page)).toHaveCount(0); await page.keyboard.press('Space')
   await expect(page.locator('.training-current-date')).toContainText('2025-01-03')
   for (const [tab, timestamps] of [['日K',['2025-01-02','2025-01-03']], ['周K',['2024-12-30','2024-12-30']], ['月K',['2025-01-01','2025-01-01']]] as const) {
     await page.getByRole('tab', { name: tab, exact: true }).click()
     for (const [i, t] of trades.entries()) {
       const ts = Date.parse(timestamps[i]+'T00:00:00Z')
-      try { await expect.poll(() => hasArrow(page,ts,t), { message: `${tab} ${t.side} ${t.date}` }).toBe(true) }
+      try { await expect.poll(() => outsideWick(page,ts,t), { message: `${tab} ${t.side} ${t.date}` }).toBe(true) }
       catch (error) {
         const diag = await page.evaluate(({ts,t}) => { const h=(window as any).__trainerChart; return { last:h.bars().slice(-3), point:h.pointToPixel(ts,t.chartPrice??t.price), count:h.overlayCount('bsMark'), panes:h.panes() } }, {ts,t})
         console.log('FILL_DIAG', JSON.stringify({tab,t,ts,...diag})); await page.locator('.chart-host').screenshot({path:evidencePath('fill-diagnostic.png')}); throw error
@@ -62,17 +74,17 @@ test('paints execution glyphs at the confirmed bars and hides only chart glyphs'
   }
   await page.getByRole('tab', { name:'周K',exact:true }).click()
   await page.getByRole('button',{ name:'切换到浅色主题',exact:true }).click()
-  for (const t of trades) await expect.poll(() => hasArrow(page,Date.parse('2024-12-30T00:00:00Z'),t)).toBe(true)
+  for (const t of trades) await expect.poll(() => outsideWick(page,Date.parse('2024-12-30T00:00:00Z'),t)).toBe(true)
   await page.screenshot({path:evidencePath('fill-markers-week-light.png')})
   await page.getByRole('button',{ name:'切换到深色主题',exact:true }).click()
   await page.getByRole('tab', { name:'日K',exact:true }).click()
   const ts = Date.parse('2025-01-02T00:00:00Z')
   await page.getByRole('button',{name:'多空反转',exact:true}).click()
-  await expect.poll(() => hasArrow(page,ts,trades[0],true)).toBe(true)
+  await expect.poll(() => outsideWick(page,ts,trades[0])).toBe(true)
   await page.getByRole('button',{name:'多空反转',exact:true}).click()
   await page.screenshot({path:evidencePath('fill-markers-training.png')})
-  await toggle(page).click(); await expect.poll(() => hasArrow(page,ts,trades[0])).toBe(false)
-  await expect(rail(page)).toHaveCount(2); await rail(page).first().click()
+  await toggle(page).click(); await expect.poll(() => outsideWick(page,ts,trades[0])).toBe(false)
+  await expect(rail(page)).toHaveCount(0); await page.getByRole('button',{name:'成交与笔记'}).click()
   await expect(page.locator('.trade-marker-details')).toBeVisible()
   expect(advances).toEqual([])
   expect(await page.evaluate(() => (window as any).__trainerChart.drawings())).toHaveLength(0)
@@ -94,15 +106,16 @@ test('replay paints only fills already present in the current frame', async ({ p
   await expect(firstDay).toBeDisabled()
   await expect(page.getByRole('button', { name:'下一日',exact:true })).toBeEnabled()
   await toggle(page).focus(); await expect(toggle(page)).toBeFocused(); await page.keyboard.press('Space')
-  await expect(toggle(page)).toHaveAttribute('aria-pressed','true'); await expect(firstDay).toBeDisabled()
+  await expect(toggle(page)).toHaveAttribute('aria-pressed','false'); await expect(firstDay).toBeDisabled(); await page.keyboard.press('Space')
   await page.getByRole('button',{name:'跳到最后一天'}).click(); await expect(rail(page)).toHaveCount(1)
   const ts = Date.parse('2025-01-03T00:00:00Z')
-  await expect.poll(() => hasArrow(page,ts,trade)).toBe(true)
+  await expect.poll(() => outsideWick(page,ts,trade)).toBe(true)
+  await rail(page).click(); const panel=page.locator('.trade-marker-details'); await panel.getByRole('tab',{name:'笔记'}).click(); await expect(panel.getByText(/只读回放/)).toBeVisible(); await expect(panel.locator('textarea')).toHaveCount(0)
   await page.getByRole('button',{name:'回到第一天'}).click(); await expect(rail(page)).toHaveCount(0)
-  await expect.poll(() => hasArrow(page,ts,trade)).toBe(false)
+  await expect.poll(() => outsideWick(page,ts,trade)).toBe(false)
 })
 
-test('uses the adjusted chart price after a dividend and keeps the raw fill price on the rail', async ({ page }) => {
+test('uses the adjusted chart price after a dividend on demand and keeps the raw fill price in details', async ({ page }) => {
   const id = await start(page, '2024-12-19')
   expect((await page.request.post(`/api/trainings/${id}/trade`, { data: { side: 'buy', shares: 100 } })).ok()).toBe(true)
   expect((await page.request.post(`/api/trainings/${id}/next`)).ok()).toBe(true)
@@ -112,11 +125,10 @@ test('uses the adjusted chart price after a dividend and keeps the raw fill pric
   expect(trade.date).toBe('2024-12-19')
   expect(trade.price - trade.chartPrice!).toBeCloseTo(23.882, 2)
   await page.goto('/')
-  await toggle(page).click()
+  await rail(page).click(); await page.getByRole('button',{name:'定位成交价'}).click()
   const timestamp = Date.parse('2024-12-19T00:00:00Z')
   await expect.poll(() => hasArrow(page, timestamp, trade)).toBe(true)
   expect(await hasArrow(page, timestamp, { ...trade, chartPrice: trade.price })).toBe(false)
-  await rail(page).click()
   const price = page.locator('.trade-marker-details .details-facts div', { hasText: '成交价' }).locator('dd')
   await expect(price).toHaveText(`${trade.price.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 元`)
 })

@@ -30,7 +30,7 @@ MA-01：主图顶部“MA 设置”按钮打开原生模态dialog，绘图取点
 
 `Training.loadVersion` 防过期周期请求，图表 `dataVersion` 防旧动态历史响应写回；`chart.setPeriod` 跟随日/周/月，形成中周期按当前周期归属锚点。`updateMarkerRail` 等布局后上报 `viewportDates`：实际可见末根、已载入末根和是否在最新端。页面据此区分日期与周/月周期，不能把横轴外推刻度或周一起点当截止日。
 
-历史成交使用服务端 `chartPrice`。底部 B/S 标记条按周期与像素列聚合。可单独开启主图成交点，箭尖标示已披露 K 线上的图表成交价，只读、不可选中，不改变底部明细；成本线使用账户同源成本。刷新行情走原训练读取边界，回到最新只调用 `resetView`，不推进日期。
+历史成交使用服务端 `chartPrice`。影线外 B/S 按周期柱和方向聚合；按聚合后的短标宽度同时检查左右界，放不下整标不渲染；命中区和小标共用 DOM 几何，绘图或取点时不拦截手势。「成交与笔记」在现有顶栏，独立于标记开关和视口。随机时间的遮蔽与揭示复用图表日期格式；明细组件只接收带展示标签的视图，原始 date/seq 仍作为笔记键、选择和定位依据。精确价只在选定成交并请求定位后显示，不能作为用户图形编辑；成本线使用账户同源成本。刷新行情走原训练读取边界，回到最新只调用 `resetView`，不推进日期。
 
 ## 多空反转（CHART-INVERT-01，2026-10-26 用户拍板）
 
@@ -45,7 +45,7 @@ MA-01：主图顶部“MA 设置”按钮打开原生模态dialog，绘图取点
 | 图表 host | wheel（非 passive）；pointerdown capture；mousedown capture/bubble；dblclick；contextmenu | `onUnmounted` 对应移除 |
 | 图表 window | pointermove；pointerup 手势处理；pointerup 历史记录；pointercancel 分隔取消；keydown capture；pointerdown capture 全局关闭 | 两处 `onUnmounted` 成对移除 |
 | 图表区间统计 | window blur取消未完成统计选择/菜单；pointercancel沿已有入口取消 | 对应onUnmounted移除blur；无额外持久化或计时器 |
-| 图表实例与尺寸 | visible-range 订阅；ResizeObserver；待执行微任务 | 库公开 `dispose(host)`；observer disconnect；微任务检查 `disposed` |
+| 图表实例与尺寸 | visible-range / pane-drag 订阅；宿主与主图 Canvas 的 ResizeObserver；价格轴重投影的 requestAnimationFrame 及微任务 | 库公开 `dispose(host)`；observer disconnect；取消重投影帧；微任务检查 `disposed` |
 | 图表录制与回放 | 150ms尾沿捕获/用户视窗操作计时器；回放恢复requestAnimationFrame | `cancelChartCapture()`、`cancelViewportOperation()`、`cancelReplayRestore()`；只读/卸载/程序恢复时不发捕获反馈 |
 | Training | keydown；pagehide；document visibilitychange；保存/短提示计时器 | 卸载移除、清计时器并尝试 flush |
 | App / dataStatus | window focus；document visibilitychange；状态轮询；提醒动画计时器 | 卸载移除并 `cancelDataWatchers()`、清动画计时器 |

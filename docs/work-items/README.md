@@ -1,5 +1,7 @@
 # 任务与阶段
 
+- [CHART-SPACE-02](tasks/CHART-SPACE-02.md)：迁移成交与逐笔笔记，回收底轨和纵轴空间。 独立候选，未合入。
+
 - [CHART-CONTRAST-01](tasks/CHART-CONTRAST-01.md)：#8 浅色模式只把 DIF/K 白线换成黑线；保留黄、紫和线宽。 #64 已合入，用户已确认。
 - [ENG-RECON-03](tasks/ENG-RECON-03.md)：回填本项验收及主线提交，不代表整版验收。
 

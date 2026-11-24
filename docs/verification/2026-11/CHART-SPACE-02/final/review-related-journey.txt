@@ -1,0 +1,11 @@
+
+Running 4 tests using 1 worker
+
+(node:30060) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 e2e\journey.spec.ts:40:1 › Act5 买入推进卖出结算 (8.4s)
+  ok 2 e2e\m3-tools.spec.ts:273:1 › M3 D26-D29 编辑移动撤销重做删除清空保留交易标记 (9.2s)
+  ok 3 e2e\m3-tools.spec.ts:344:1 › M3 D14 取消取点与画线模式热键隔离 (9.6s)
+  ok 4 e2e\m3-tools.spec.ts:367:1 › M3 D23 文本多行样式编辑取消与输入热键隔离 (10.3s)
+
+  4 passed (39.1s)
