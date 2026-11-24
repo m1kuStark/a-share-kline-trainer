@@ -9,7 +9,7 @@ import type { Bar, OrderView, Timeframe, TradeView } from '../api'
 import { orderTriggerDirection } from '../api'
 import { DrawingHistory, serializeDrawings, applyDrawingPrices, type Drawing } from '../drawingState'
 import { adoptDrawings, advanceRenderedBasis, isDrawingPriceBasis, projectDrawings, sameDrawingPriceBasis, type DrawingPriceBasis } from '../drawingPriceBasis'
-import { mirrorBars, mirrorDrawings, mirrorPrice, unmirrorDrawings, unmirrorPrice } from '../priceMirror'
+import { mirrorBar, mirrorBars, mirrorDrawings, mirrorPrice, unmirrorDrawings, unmirrorPrice } from '../priceMirror'
 import { VIEWPORT_CAPTURE_THROTTLE_MS, buildChartCapture, captureView, mergePeriodDrawings, toCaptureBars, type CaptureSourceBar } from '../recording/chartCapture'
 import { MASKED_DATE_TEXT, presentableDateString, revealedTickTimestamp } from '../randomDatePresentation'
 import type { ChartCapture } from '../recording/types'
@@ -22,9 +22,10 @@ import { nearestIndexByTimestamp, replayRestoreScrollDistance, replayRightOffset
 import TradeMarkerRail from '../TradeMarkerRail.vue'
 import MaSettingsDialog from './MaSettingsDialog.vue'
 import ChartQuote from './ChartQuote.vue'
-import RangeStatisticsDialog from './RangeStatisticsDialog.vue'
+import PriceRuler from './PriceRuler.vue'
+import { resolveRulerSnap, type RulerPoint } from '../priceRuler'
 import RangeMeasurement from './RangeMeasurement.vue'
-import { calculateTwoPointMeasurement, calculateRangeStatistics, type RangeStatistics, type StatisticsBar, type TwoPointMeasurement } from '../chartStatistics'
+import { calculateTwoPointMeasurement, type StatisticsBar } from '../chartStatistics'
 import { appMaSettings, maWarmup } from '../maSettings'
 import { registerDrawingOverlays } from '../drawingOverlays'
 import { drawingFigureGeometry } from '../drawingGeometry'
@@ -197,7 +198,6 @@ const quoteSlot = ref(false)
 onMounted(() => { quoteSlot.value = typeof document !== 'undefined' && document.getElementById('chart-quote-slot') !== null })
 type MeasurementRange = { from: number; to: number }
 const measurementRange = ref<MeasurementRange | null>(null)
-const measurementAnchor = ref<{ index: number } | null>(null)
 const measurementTick = ref(0)
 function dateFromTimestamp(timestamp: number): string {
   const date = new Date(timestamp)
@@ -212,13 +212,9 @@ function statisticsBarsSource(): Array<StatisticsBar> {
   const list = chart.getDataList() as Array<{ timestamp?: number; open: number; high: number; low: number; close: number; volume?: number; amount?: number }>
   return list.map(bar => {
     const date = typeof bar.timestamp === 'number' ? (barDateByTimestamp.get(bar.timestamp) ?? dateFromTimestamp(bar.timestamp)) : ''
-    const real = (value: number) => basis === null ? value : unmirrorPrice(value, basis)
     return {
+      ...(basis === null ? bar : mirrorBar(bar, basis)),
       date: datePresentation.hidden ? MASKED_DATE_TEXT : presentableDateString(date, datePresentation.shiftDays),
-      open: real(bar.open), close: real(bar.close),
-      // mirrorBar 高低语义对调：镜像域 high′=2P₀−low、low′=2P₀−high，反镜像时需还原换位
-      high: basis === null ? bar.high : unmirrorPrice(bar.low, basis),
-      low: basis === null ? bar.low : unmirrorPrice(bar.high, basis),
       volume: bar.volume, amount: bar.amount,
     }
   })
@@ -245,17 +241,9 @@ const measurementBox = computed(() => {
     },
   }
 })
-const measurementAnchorLine = computed(() => {
-  measurementTick.value
-  const anchor = measurementAnchor.value, plot = chart?.getSize('candle_pane', 'main')
-  if (!anchor || !plot || !chart) return null
-  const x = chart.convertToPixel({ dataIndex: anchor.index }, { paneId: 'candle_pane' }).x
-  return x === undefined || !Number.isFinite(x) ? null : { left: Math.max(plot.left, Math.min(x, plot.left + plot.width)), top: plot.top, height: plot.height }
-})
 function closeMeasurement(): void {
-  const active = measurementRange.value !== null || measurementAnchor.value !== null
-  measurementRange.value = null; measurementAnchor.value = null
-  if (active) emit('panelChange', false)
+  if (measurementRange.value || rulerOn.value) emit('panelChange', false)
+  measurementRange.value = null; rulerOn.value = false; rulerPoints.value = []; rulerDrag = null
 }
 function moveMeasurementEdge(payload: { edge: 'start' | 'end'; clientX: number }): void {
   const range = measurementRange.value, index = statisticsIndex(payload.clientX)
@@ -266,33 +254,25 @@ function moveMeasurementEdge(payload: { edge: 'start' | 'end'; clientX: number }
 }
 
 
-type StatisticsGesture = { pointerId: number; button: number; startX: number; index: number; end: number; moved: boolean }
-const statisticsArmed = ref(false)
+type StatisticsGesture = { pointerId: number; index: number }
 const statisticsRect = ref<{ left: number; top: number; width: number; height: number } | null>(null)
-const statisticsMenu = ref<{ x: number; y: number; from: number | null; to: number | null } | null>(null)
-const statisticsResult = ref<RangeStatistics | null>(null)
 let statisticsGesture: StatisticsGesture | null = null
 let suppressStatisticsContext = false
-function closeStatistics(restoreFocus = false): void {
-  const active = statisticsArmed.value || statisticsMenu.value || statisticsResult.value || statisticsGesture
-  statisticsArmed.value = false; statisticsMenu.value = null; statisticsResult.value = null
+function closeStatistics(): void {
+  if (statisticsGesture) emit('panelChange', false)
   statisticsGesture = null; statisticsRect.value = null
-  if (active) emit('panelChange', false)
-  if (restoreFocus) void nextTick(() => host.value?.focus({ preventScroll: true }))
 }
-function cancelStatisticsGesture(): void {
-  closeMeasurement()
-  if (statisticsGesture || statisticsArmed.value || statisticsMenu.value) closeStatistics()
-}
+function cancelStatisticsGesture(): void { closeMeasurement(); closeStatistics() }
 onMounted(() => window.addEventListener('blur', cancelStatisticsGesture))
 onUnmounted(() => window.removeEventListener('blur', cancelStatisticsGesture))
-function statisticsIndex(clientX: number): number | null {
+function statisticsIndex(clientX: number, clamp = true): number | null {
   if (!chart || !host.value) return null
   const plot = chart.getSize('candle_pane', 'main')
   if (!plot) return null
   const x = Math.max(plot.left, Math.min(clientX - host.value.getBoundingClientRect().left, plot.left + plot.width))
   const index = chart.convertFromPixel([{ x }], { paneId: 'candle_pane' })[0]?.dataIndex
   const count = chart.getDataList().length
+  if (!clamp && (index === undefined || index < 0 || index >= count)) return null
   return index === undefined || !Number.isFinite(index) || !count ? null : Math.max(0, Math.min(Math.round(index), count - 1))
 }
 
@@ -312,26 +292,53 @@ function updateStatisticsRect(end: number): void {
   const left = Math.max(plot.left, Math.min(a, b) - half), right = Math.min(plot.left + plot.width, Math.max(a, b) + half)
   statisticsRect.value = { left, top: plot.top, width: Math.max(1, right - left), height: plot.height }
 }
-function openStatisticsMenu(event: MouseEvent | PointerEvent, from: number | null, to: number | null): void {
-  const bounds = host.value?.getBoundingClientRect()
-  if (!bounds) return
-  statisticsMenu.value = { x: clampToHost(event.clientX - bounds.left, 190, bounds.width), y: clampToHost(event.clientY - bounds.top, 74, bounds.height), from, to }
-  emit('panelChange', true)
-  void nextTick(() => host.value?.parentElement?.querySelector<HTMLButtonElement>('.statistics-menu button')?.focus())
+// Temporary segment: use the same pane, bar series and mirror transform as drawing overlays.
+const rulerOn = ref(false), rulerSnap = ref(false), rulerPoints = ref<RulerPoint[]>([])
+let rulerDrag: { index: number; pointerId: number } | null = null
+const rulerPane = { paneId: 'candle_pane', absolute: true } as const
+const rulerPlot = computed(() => rulerOn.value ? chart?.getSize('candle_pane', 'main') : null)
+const projectedRuler = computed(() => rulerPoints.value.map(p => {
+  const pixel = chart!.convertToPixel({ dataIndex: p.position, value: displayValue(p.price) }, rulerPane)
+  return { ...p, x: pixel.x!, y: pixel.y! }
+}))
+function toggleRuler(): void {
+  const activate = !rulerOn.value
+  closePanels()
+  if (activate) { rulerOn.value = true; hideHoverCard(); emit('panelChange', true); host.value?.focus({ preventScroll: true }) }
 }
-function showStatistics(from: number, to: number): void {
-  // CHART-MEASURE-03：区间统计同样跟随当前周期的库内数据；镜像态逐项反镜像回真实价。
-  const result = calculateRangeStatistics(statisticsBarsSource(), from, to)
-  statisticsMenu.value = null; statisticsArmed.value = false
-  statisticsResult.value = result
-  if (!result) { closeStatistics(); emit('panelChange', false); return }
-  emit('panelChange', true)
+function rulerPointAt(event: PointerEvent): RulerPoint | null {
+  const plot = rulerPlot.value, rect = host.value?.getBoundingClientRect()
+  if (!chart || !plot || !rect) return null
+  const x = Math.max(plot.left, Math.min(plot.left + plot.width - 1, event.clientX - rect.left))
+  const y = Math.max(plot.top, Math.min(plot.top + plot.height - 1, event.clientY - rect.top))
+  const point = chart.convertFromPixel([{ x, y }], rulerPane)[0]
+  if (point?.dataIndex === undefined || point.value === undefined || !Number.isFinite(point.value)) return null
+  const i = point.dataIndex, centre = chart.convertToPixel({ dataIndex: i }, rulerPane).x!, width = chart.getBarSpace().bar
+  const basis = activeMirrorBasis(), bar = chart.getDataList()[i]
+  if (rulerSnap.value && bar) {
+    const real = basis === null ? bar : mirrorBar(bar, basis)
+    const candidates = ([['开',real.open],['高',real.high],['低',real.low],['收',real.close]] as const)
+      .map(([field,price]) => ({ field, price, y: chart!.convertToPixel({ value: displayValue(price) }, rulerPane).y! }))
+    const snap = resolveRulerSnap(candidates, y, x - centre, width)
+    if (snap) return { position: i, price: Number(snap.price.toFixed(2)), field: snap.field }
+  }
+  const price = basis === null ? point.value : unmirrorPrice(point.value, basis)
+  return { position: Number((i + (x - centre) / width).toFixed(2)), price: Number(price.toFixed(2)) }
 }
-function chooseStatistics(): void {
-  const menu = statisticsMenu.value
-  if (!menu) return
-  if (menu.from !== null && menu.to !== null) showStatistics(menu.from, menu.to)
-  else { statisticsMenu.value = null; statisticsArmed.value = true; emit('panelChange', true); host.value?.focus({ preventScroll: true }) }
+// Hit-test only the left button in the host arbiter. The visual dots never own right-click or pan.
+function grabRulerPoint(event: PointerEvent): boolean {
+  if (rulerPoints.value.length !== 2 || !host.value) return false
+  const rect = host.value.getBoundingClientRect()
+  const hits = projectedRuler.value.map((p,index) => ({ index, distance: Math.hypot(p.x + rect.left - event.clientX, p.y + rect.top - event.clientY) }))
+    .filter(p => p.distance <= 12).sort((a,b) => a.distance - b.distance)
+  if (!hits[0]) return false
+  rulerDrag = { index: hits[0].index, pointerId: event.pointerId }
+  host.value.setPointerCapture(event.pointerId)
+  return true
+}
+function editRuler(index: number, key: 'price' | 'position', value: number): void {
+  const p = rulerPoints.value[index]
+  if (p && Number.isFinite(value)) rulerPoints.value[index] = { position: p.position, price: p.price, [key]: Number(value.toFixed(2)) }
 }
 // 位置钳制用的保守尺寸（≥实际 DOM 尺寸；只影响翻侧/钳制的提前量，不影响正确性）
 const HOVER_CARD_W = 150
@@ -427,7 +434,7 @@ function placeHoverCard(anchorX: number, anchorY: number, model: HoverCardModel)
 // 停留计时以 dataIndex 为键：同一根 K 线内的指针微动只更新锚点（不重置计时），
 // 已可见时随十字线实时重摆；移到另一根＝取消计时＋隐藏＋重新计时。
 function scheduleHoverCard(dataIndex: number, anchorX: number, anchorY: number): void {
-  if (measurementRange.value || measurementAnchor.value) return
+  if (measurementRange.value || rulerOn.value) return
   if (hoverPendingIndex === dataIndex) {
     hoverPendingAnchor = { x: anchorX, y: anchorY }
     if (hoverCard.value) hoverCard.value = placeHoverCard(anchorX, anchorY, hoverCard.value.model)
@@ -651,7 +658,10 @@ async function loadEarlierBars(callback: (data: KLineData[], more?: DataLoadMore
     const result = await props.fetchEarlier(first.date, forMa ? Math.min(1000, maHistoryMissing()) : LOAD_CHUNK_BARS)
     if (disposed || version !== dataVersion) return
     const older = result.bars.map(toK)
-    if (older.length) { loadedData = [...older, ...loadedData]; rebuildBarTimestamps() }
+    if (older.length) {
+      cancelStatisticsGesture() // Prepending changes the meaning of every existing column index.
+      loadedData = [...older, ...loadedData]; rebuildBarTimestamps()
+    }
     result.hasMore = result.hasMore && older.length > 0
     hasMoreForward = result.hasMore
     // 前插喂库同样走镜像最后一跳（loadedData 事实源保持真实价）
@@ -1077,6 +1087,7 @@ function beginPaneResize(event: PointerEvent): void {
 }
 function onPaneResizeCancel(event: PointerEvent): void {
   if (statisticsGesture?.pointerId === event.pointerId) closeStatistics()
+  if (rulerDrag?.pointerId === event.pointerId) rulerDrag = null
   if (event.pointerId === paneResizePointerId) paneResizePointerId = null
 }
 function onPointerDown(event: PointerEvent): void {
@@ -1094,38 +1105,21 @@ function onPointerDown(event: PointerEvent): void {
     event.preventDefault(); event.stopPropagation()
     return
   }
-  if (event.button === 0 && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
-    && !props.drawTool && !props.multiSelect && paneResizePointerId === null && !axisScaleDrag && statisticsHit(event)) {
-    const index = statisticsIndex(event.clientX)
-    if (index !== null) {
-      hideHoverCard()
-      if (statisticsGesture || statisticsArmed.value || statisticsMenu.value || statisticsResult.value) closeStatistics()
-      const anchor = measurementAnchor.value
-      measurementAnchor.value = null; measurementRange.value = null
-      if (anchor) measurementRange.value = { from: Math.min(anchor.index, index), to: Math.max(anchor.index, index) }
-      else measurementAnchor.value = { index }
-      measurementTick.value += 1
-      emit('panelChange', true)
-      event.preventDefault(); event.stopPropagation()
-      return
-    }
+  if (rulerOn.value && event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && statisticsHit(event)) {
+    if (grabRulerPoint(event)) { event.preventDefault(); event.stopPropagation(); return }
+    const point = rulerPointAt(event)
+    if (point) rulerPoints.value = rulerPoints.value.length === 1 ? [...rulerPoints.value, point] : [point]
+    event.preventDefault(); event.stopPropagation(); return
   }
-
   if (event.button === 2) suppressStatisticsContext = !!props.drawTool
-  if (!props.drawTool && !props.multiSelect && paneResizePointerId === null && !axisScaleDrag && statisticsHit(event)
-    && (event.button === 2 || (event.button === 0 && statisticsArmed.value))) {
+  if (event.button === 2 && !props.drawTool && !props.multiSelect && paneResizePointerId === null && !axisScaleDrag && statisticsHit(event)) {
     hostRect = host.value?.getBoundingClientRect() ?? null
-    if (event.button === 2 && hitTestUserOverlay(event.clientX, event.clientY)) return
-    const index = statisticsIndex(event.clientX)
+    if (hitTestUserOverlay(event.clientX, event.clientY)) return
+    const index = statisticsIndex(event.clientX, false)
     if (index !== null) {
-      const armed = statisticsArmed.value
       closePanels(); hideHoverCard()
-      statisticsArmed.value = armed
-      statisticsGesture = { pointerId: event.pointerId, button: event.button, startX: event.clientX, index, end: index, moved: false }
-      if (event.button === 2) suppressStatisticsContext = true
-      emit('panelChange', true)
-      event.preventDefault(); event.stopPropagation()
-      return
+      statisticsGesture = { pointerId: event.pointerId, index }; suppressStatisticsContext = true
+      emit('panelChange', true); event.preventDefault(); event.stopPropagation(); return
     }
   }
   if (event.button !== 0 || !chart) return
@@ -1159,13 +1153,17 @@ function onPointerDown(event: PointerEvent): void {
   const rect = selectionRect(); if (rect) { rect.style.left = `${selectStartX}px`; rect.style.width = '0px'; rect.style.display = 'block'; if (plotBounds) { rect.style.top = `${plotBounds.top}px`; rect.style.height = `${Math.max(0, plotBounds.bottom - plotBounds.top)}px` } }
 }
 function onPointerMove(event: PointerEvent): void {
+  if (rulerDrag?.pointerId === event.pointerId) {
+    const point = rulerPointAt(event)
+    if (point) rulerPoints.value[rulerDrag.index] = point
+    return
+  }
   if (statisticsGesture) {
     if (event.pointerId !== statisticsGesture.pointerId) return
     const end = statisticsIndex(event.clientX)
     if (end !== null) {
-      statisticsGesture.end = end
-      statisticsGesture.moved ||= Math.abs(event.clientX - statisticsGesture.startX) >= 6
-      if (statisticsGesture.moved || statisticsArmed.value) updateStatisticsRect(end)
+      if (statisticsGesture.index !== end) updateStatisticsRect(end)
+      else statisticsRect.value = null
     }
     return
   }
@@ -1231,11 +1229,15 @@ function onTimeAxisPanCancel(event: PointerEvent): void {
 }
 
 function onPointerUp(event: PointerEvent): void {
-  if (statisticsGesture && event.pointerId === statisticsGesture.pointerId && event.button === statisticsGesture.button) {
-    const gesture = statisticsGesture
-    statisticsGesture = null
-    if (gesture.button === 2) openStatisticsMenu(event, gesture.moved ? gesture.index : null, gesture.moved ? gesture.end : null)
-    else showStatistics(gesture.index, gesture.end)
+  if (rulerDrag?.pointerId === event.pointerId) { rulerDrag = null; return }
+  if (statisticsGesture && event.pointerId === statisticsGesture.pointerId && event.button === 2) {
+    const from = statisticsGesture.index, to = statisticsHit(event) ? statisticsIndex(event.clientX, false) : null
+    closeStatistics()
+    if (to !== null && from !== to) {
+      measurementRange.value = { from: Math.min(from,to), to: Math.max(from,to) }
+      measurementTick.value++; emit('panelChange', true)
+      void nextTick(() => host.value?.parentElement?.querySelector<HTMLElement>('.range-measure-panel')?.focus({ preventScroll: true }))
+    }
     return
   }
   if (timeAxisPan && event.pointerId === timeAxisPan.pointerId) {
@@ -1340,14 +1342,14 @@ function distanceToSegment(px: number, py: number, a: { x: number; y: number }, 
   return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy))
 }
 function onGlobalWheelCancel(event: WheelEvent): void {
-  if (!measurementRange.value && !measurementAnchor.value) return
+  if (!statisticsGesture && !measurementRange.value && !rulerOn.value) return
   // 面板内滚动查看统计不禁用测量；图表/边界上的滚轮等同平移手势，取消测量
-  if ((event.target as Element | null)?.closest?.('.range-measure-panel')) return
-  closeMeasurement()
+  if ((event.target as Element | null)?.closest?.('.range-measure-panel,.ruler-panel')) return
+  cancelStatisticsGesture()
 }
 
 function onWheel(event: WheelEvent): void {  event.preventDefault()
-  closeMeasurement()
+  cancelStatisticsGesture()
   // 价格轴上滚轮＝klinecharts 原生纵轴比例缩放（不平移）；其余区域滚轮＝K 线平移
   if (isOverPriceAxis(event.clientX, event.clientY)) return
   // CHART-ZOOM-01：Ctrl+滚轮缩放（以视图右端为锚，与键盘 ↑/↓ 同一 zoomBy 口径）；普通滚轮保持平移。
@@ -1362,7 +1364,7 @@ function onWheel(event: WheelEvent): void {  event.preventDefault()
 
 // CHART-ZOOM-01：关闭 klinecharts 内置键盘热键（其 Shift+←/→ 会与应用平移快捷键重复执行）——应用快捷键系统唯一权威
 onMounted(() => { if (!host.value) return;
-  chart = init(host.value, { locale: 'zh-CN', timezone: 'Asia/Shanghai', styles: chartStyles(theme.value), hotkey: { enabled: false } }) as RuntimeChart | null; if (!chart) return; const layout = (chart as unknown as { _chartStore?: { getLayoutOptions?: () => { barSpaceLimit?: { min?: number; max?: number } } } })._chartStore?.getLayoutOptions?.(); if (layout?.barSpaceLimit) { layout.barSpaceLimit.min = 0.1; layout.barSpaceLimit.max = BAR_SPACE_MAX; } chart.setSymbol({ ticker: 'training', pricePrecision: 2, volumePrecision: 0 }); chart.setPeriod({ type: 'day', span: 1 }); chart.setOffsetRightDistance(RIGHT_MARGIN); chart.setZoomEnabled(false); chart.setLeftMinVisibleBarCount(MIN_COUNT); chart.setRightMinVisibleBarCount(1); chart.createIndicator({ name: 'MA', calcParams: [25, 60, 144], paneId: 'candle_pane', styles: { lines: [{ color: '#f5a623' }, { color: '#54b8cc' }, { color: '#c793e0' }] } }, true); applySubchartPanes(); chart.subscribeAction('onVisibleRangeChange', () => { closeMeasurement(); emit('visibleCount', visibleCount()); updateAnchorDots(); scheduleChartCapture() }); chart.subscribeAction('onCrosshairChange', onCrosshairAction); host.value.addEventListener('mouseleave', hideHoverCard); host.value.addEventListener('wheel', onWheel, { passive: false }); host.value.addEventListener('pointerdown', onPointerDown, true); host.value.addEventListener('mousedown', onHostMouseDown, true); host.value.addEventListener('mousedown', onHostMouseDownBubble, false); host.value.addEventListener('dblclick', onPaneDblClick); host.value.addEventListener('contextmenu', suppressNativeContextMenu); window.addEventListener('pointermove', onPointerMove); window.addEventListener('pointerup', onPointerUp); window.addEventListener('wheel', onGlobalWheelCancel, true); window.addEventListener('pointercancel', onTimeAxisPanCancel); window.addEventListener('blur', cancelTimeAxisPan); window.addEventListener('keydown', onPanelKeydown, true); window.addEventListener('pointerdown', onGlobalPointerDown, true); feedData(); resetView(false); if (import.meta.env.MODE === 'journey') { (window as unknown as { __trainerChart?: unknown }).__trainerChart = { measurement: () => measurementRange.value ? { from: measurementRange.value.from, to: measurementRange.value.to, count: measurementRange.value.to - measurementRange.value.from + 1 } : null, overlayCount: (name?: string) => chart!.getOverlays(name ? { name } : {}).filter(overlay => !overlay.isDrawing()).length, selectedCount: () => multiSelectedIds.value.length, mode: () => ({ draw: props.drawTool ?? null, multiSelect: props.multiSelect ?? false, axisScaleDrag }), yRange: () => (chart!.getYAxes({ paneId: 'candle_pane' })[0] as unknown as { getRange: () => unknown } | undefined)?.getRange?.() ?? null, hitTest: (clientX: number, clientY: number) => { hostRect = host.value?.getBoundingClientRect() ?? null; return hitTestUserOverlay(clientX, clientY)?.id ?? null }, overlayInfo: (index: number) => { const o = (chart!.getOverlays() as unknown as Array<{ id: string; paneId: string; styles?: { line?: { color?: string } } }>)[index]; return o ? { id: o.id, paneId: o.paneId, lineColor: o.styles?.line?.color ?? null } : null }, singleSelected: () => selectedOverlayId.value, clickSelectedId: () => ((chart as unknown as { getChartStore: () => { getClickOverlayInfo: () => { overlay: { id: string } | null } } }).getChartStore().getClickOverlayInfo()?.overlay?.id ?? null) } } })
+  chart = init(host.value, { locale: 'zh-CN', timezone: 'Asia/Shanghai', styles: chartStyles(theme.value), hotkey: { enabled: false } }) as RuntimeChart | null; if (!chart) return; const layout = (chart as unknown as { _chartStore?: { getLayoutOptions?: () => { barSpaceLimit?: { min?: number; max?: number } } } })._chartStore?.getLayoutOptions?.(); if (layout?.barSpaceLimit) { layout.barSpaceLimit.min = 0.1; layout.barSpaceLimit.max = BAR_SPACE_MAX; } chart.setSymbol({ ticker: 'training', pricePrecision: 2, volumePrecision: 0 }); chart.setPeriod({ type: 'day', span: 1 }); chart.setOffsetRightDistance(RIGHT_MARGIN); chart.setZoomEnabled(false); chart.setLeftMinVisibleBarCount(MIN_COUNT); chart.setRightMinVisibleBarCount(1); chart.createIndicator({ name: 'MA', calcParams: [25, 60, 144], paneId: 'candle_pane', styles: { lines: [{ color: '#f5a623' }, { color: '#54b8cc' }, { color: '#c793e0' }] } }, true); applySubchartPanes(); chart.subscribeAction('onVisibleRangeChange', () => { cancelStatisticsGesture(); emit('visibleCount', visibleCount()); updateAnchorDots(); scheduleChartCapture() }); chart.subscribeAction('onCrosshairChange', onCrosshairAction); host.value.addEventListener('mouseleave', hideHoverCard); host.value.addEventListener('wheel', onWheel, { passive: false }); host.value.addEventListener('pointerdown', onPointerDown, true); host.value.addEventListener('mousedown', onHostMouseDown, true); host.value.addEventListener('mousedown', onHostMouseDownBubble, false); host.value.addEventListener('dblclick', onPaneDblClick); host.value.addEventListener('contextmenu', suppressNativeContextMenu); window.addEventListener('pointermove', onPointerMove); window.addEventListener('pointerup', onPointerUp); window.addEventListener('wheel', onGlobalWheelCancel, true); window.addEventListener('pointercancel', onTimeAxisPanCancel); window.addEventListener('blur', cancelTimeAxisPan); window.addEventListener('keydown', onPanelKeydown, true); window.addEventListener('pointerdown', onGlobalPointerDown, true); feedData(); resetView(false); if (import.meta.env.MODE === 'journey') { (window as unknown as { __trainerChart?: unknown }).__trainerChart = { measurement: () => measurementRange.value ? { from: measurementRange.value.from, to: measurementRange.value.to, count: measurementRange.value.to - measurementRange.value.from + 1 } : null, overlayCount: (name?: string) => chart!.getOverlays(name ? { name } : {}).filter(overlay => !overlay.isDrawing()).length, selectedCount: () => multiSelectedIds.value.length, mode: () => ({ draw: props.drawTool ?? null, multiSelect: props.multiSelect ?? false, axisScaleDrag }), yRange: () => (chart!.getYAxes({ paneId: 'candle_pane' })[0] as unknown as { getRange: () => unknown } | undefined)?.getRange?.() ?? null, hitTest: (clientX: number, clientY: number) => { hostRect = host.value?.getBoundingClientRect() ?? null; return hitTestUserOverlay(clientX, clientY)?.id ?? null }, overlayInfo: (index: number) => { const o = (chart!.getOverlays() as unknown as Array<{ id: string; paneId: string; styles?: { line?: { color?: string } } }>)[index]; return o ? { id: o.id, paneId: o.paneId, lineColor: o.styles?.line?.color ?? null } : null }, singleSelected: () => selectedOverlayId.value, clickSelectedId: () => ((chart as unknown as { getChartStore: () => { getClickOverlayInfo: () => { overlay: { id: string } | null } } }).getChartStore().getClickOverlayInfo()?.overlay?.id ?? null) } } })
 onUnmounted(() => { cancelChartCapture(); cancelReplayRestore(); cancelViewportOperation(); cancelHoverTimer(); host.value?.removeEventListener('wheel', onWheel); host.value?.removeEventListener('mouseleave', hideHoverCard); host.value?.removeEventListener('pointerdown', onPointerDown, true); host.value?.removeEventListener('mousedown', onHostMouseDown, true); host.value?.removeEventListener('mousedown', onHostMouseDownBubble, false); host.value?.removeEventListener('dblclick', onPaneDblClick); host.value?.removeEventListener('contextmenu', suppressNativeContextMenu); window.removeEventListener('pointermove', onPointerMove); window.removeEventListener('pointerup', onPointerUp); window.removeEventListener('wheel', onGlobalWheelCancel, true); window.removeEventListener('pointercancel', onTimeAxisPanCancel); window.removeEventListener('blur', cancelTimeAxisPan); window.removeEventListener('keydown', onPanelKeydown, true); window.removeEventListener('pointerdown', onGlobalPointerDown, true); if (host.value) dispose(host.value); chart = null })
 // 画线模式机：工具激活＝创建无 points 的 overlay 进入库内交互取点（step 模式，逐点点击）；
 // 取点期间锁定拖拽平移，避免取点与视图平移互相干扰；退出/切换工具前取消未完成的取点。
@@ -1588,15 +1590,10 @@ function confirmTextPanel(): void {
 }
 // 菜单/面板打开期间：Esc 关闭；训练热键拦截防误操作（capture 先于 Training 的 window 冒泡监听）
 function onPanelKeydown(event: KeyboardEvent): void {
-  if (measurementRange.value || measurementAnchor.value) {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMeasurement(); return }
-    event.preventDefault(); event.stopPropagation(); return
-  }
-  if (statisticsArmed.value || statisticsGesture || statisticsMenu.value || statisticsResult.value) {
-    event.stopPropagation()
-    if (event.key === 'Escape') { event.preventDefault(); closeStatistics(true) }
-    else if (!statisticsResult.value && !['Enter', ' ', 'Tab'].includes(event.key)) event.preventDefault()
-    return
+  if (measurementRange.value || rulerOn.value || statisticsGesture) {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelStatisticsGesture(); host.value?.focus({ preventScroll: true }); return }
+    if ((event.target as Element | null)?.closest?.('.ruler-panel,.range-measure-panel')) return
+    event.stopPropagation(); if (event.key !== 'Tab') event.preventDefault(); return
   }
   if (maSettingsOpen.value) return // Native modal owns focus, Esc and editable number inputs.
   if (!ctxMenu.value && !editPanel.value && !textPanel.value) return
@@ -1630,10 +1627,8 @@ function onPanelTitlePointerUp(): void { panelDragging.value = false }
 // 点击菜单/面板以外区域时关闭（capture 阶段，先于其他处理）
 function onGlobalPointerDown(event: PointerEvent): void {
   const overlayTarget = event.target as HTMLElement | null
-  if (overlayTarget?.closest('.range-measure-panel, .range-measure-handle')) return
-  if (!(event.button === 0 && event.shiftKey && statisticsHit(event))) closeMeasurement()
-  if (statisticsMenu.value && !(event.target as HTMLElement | null)?.closest('.statistics-menu')) closeStatistics()
-  if (statisticsArmed.value && !statisticsHit(event)) closeStatistics()
+  if (overlayTarget?.closest('.range-measure-panel,.range-measure-handle,.ruler-panel,.ruler-handle,.ruler-trigger')) return
+  if (!(rulerOn.value && event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && statisticsHit(event))) closeMeasurement()
   if (!ctxMenu.value && !editPanel.value && !textPanel.value) return
   const target = event.target as HTMLElement | null
   if (target?.closest('.ctx-menu, .overlay-edit-panel, .text-edit-panel')) return
@@ -1745,10 +1740,6 @@ function overlayHitGeometry(overlay: OverlayLike): { anchors: Array<{ x: number;
 function suppressNativeContextMenu(event: MouseEvent): void {
   event.preventDefault()
   if (suppressStatisticsContext) { suppressStatisticsContext = false; return }
-  if (!props.drawTool && !props.multiSelect && statisticsHit(event)) {
-    hostRect = host.value?.getBoundingClientRect() ?? null
-    if (!hitTestUserOverlay(event.clientX, event.clientY)) { closePanels(); openStatisticsMenu(event, null, null); return }
-  }
   if (props.readOnly || props.drawTool) return
   hostRect = host.value?.getBoundingClientRect() ?? null
   const hit = hitTestUserOverlay(event.clientX, event.clientY)
@@ -1775,8 +1766,8 @@ let timeAxisPan: { pointerId: number; lastX: number } | null = null
 //    （框选时所有画线整体上下移动的根因）；
 // ③ 轴上按下与画线命中照常放行给库（轴缩放起点/画线选中拖拽不受影响），画线模式的取点交互也不受影响
 function onHostMouseDown(event: MouseEvent): void {
-  if (measurementRange.value || measurementAnchor.value) { event.preventDefault(); event.stopPropagation(); return }
-  if (statisticsGesture || statisticsArmed.value) { event.preventDefault(); event.stopPropagation(); return }
+  if (measurementRange.value || rulerOn.value) { event.preventDefault(); event.stopPropagation(); return }
+  if (statisticsGesture) { event.preventDefault(); event.stopPropagation(); return }
   // 中键合成的左键 mousedown：直接放行给库（跳过本拦截器与冒泡修补，避免自我拦截）
   if ((event as MouseEvent & { __klineSynthetic?: boolean }).__klineSynthetic) return
   if (event.button === 0 && (paneResizePointerId !== null || isOverPaneSeparator(event))) return
@@ -1904,7 +1895,7 @@ onMounted(() => {
   window.addEventListener('pointerup', completePointerAction)
   window.addEventListener('pointercancel', onPaneResizeCancel)
   chart?.subscribeAction('onVisibleRangeChange', updateMarkerRail)
-  markerResizeObserver = new ResizeObserver(() => { closeMeasurement(); enforceVisibleLimit(); updateMarkerRail() })
+  markerResizeObserver = new ResizeObserver(() => { cancelStatisticsGesture(); enforceVisibleLimit(); updateMarkerRail() })
   if (host.value) markerResizeObserver.observe(host.value)
   updateMarkerRail()
   if (props.savedDrawings && props.bars.length) restoreDrawings(props.savedDrawings.filter(item => (item.timeframe ?? '1D') === props.timeframe), true)
@@ -1999,6 +1990,7 @@ watch(theme, value => {
 // （fedTimeframe 未变），撤销历史不清；恢复后补一次捕获（数据版本已变）。
 watch(() => props.priceMirror, (_on, wasOn) => {
   if (!chart || disposed) return
+  cancelStatisticsGesture()
   const wasBasis = wasOn ? mirrorBasisP0 : null
   const snapshot = restoredDrawings ? drawingsAt(wasBasis) : null
   feedData()
@@ -2025,16 +2017,13 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
   <ChartQuote v-else :period-label="periodLabel" :quote="quote" :source="quoteIndex === null ? '最近已知K线' : '光标K线'" />
   <div class="chart-wrap">
     <button class="ma-settings-trigger" aria-label="设置均线" title="设置主图均线周期和颜色" :disabled="!!props.drawTool" @click="openMaSettings">MA 设置</button>
+    <button type="button" class="ma-settings-trigger ruler-trigger" aria-label="价格尺" :aria-pressed="rulerOn" title="价格尺：左击主图任意两点；区间统计请按住右键拖动" :disabled="!!props.drawTool || props.multiSelect" @click="toggleRuler">价格尺</button>
+    <PriceRuler v-if="rulerOn && rulerPlot" :points="projectedRuler" :plot="rulerPlot" :snap="rulerSnap" @toggle-snap="rulerSnap = !rulerSnap" @edit="editRuler" @close="closeMeasurement" @keydown.stop />
     <MaSettingsDialog v-if="maSettingsOpen" @close="closeMaSettings" />
     <button v-if="maHistoryError" class="ma-history-error" role="alert" @click="ensureMaHistory">{{ maHistoryError }}，点击重试</button>
-    <div ref="host" class="chart-host" tabindex="-1" :class="{ 'statistics-selecting': statisticsArmed || statisticsGesture }"></div>
+    <div ref="host" class="chart-host" tabindex="-1" :class="{ 'statistics-selecting': rulerOn || statisticsRect }"></div>
     <RangeMeasurement v-if="measurementRange && measurementModel && measurementBox" :box="measurementBox.box" :panel="measurementBox.panel" :model="measurementModel" :period="periodLabel" @close="closeMeasurement" @edge-move="moveMeasurementEdge" />
-    <div v-if="statisticsArmed" class="statistics-hint" role="status">拖选要统计的 K 线区间，Esc 取消</div>
     <div v-if="statisticsRect" class="statistics-selection" :style="{ left: `${statisticsRect.left}px`, top: `${statisticsRect.top}px`, width: `${statisticsRect.width}px`, height: `${statisticsRect.height}px` }"></div>
-    <div v-if="statisticsMenu" class="ctx-menu statistics-menu" role="menu" aria-label="图表区间菜单" :style="{ left: `${statisticsMenu.x}px`, top: `${statisticsMenu.y}px` }" @pointerdown.stop @mousedown.stop @contextmenu.prevent>
-      <button role="menuitem" @click="chooseStatistics">区间统计{{ statisticsMenu.from === null ? '…' : `（${Math.abs(statisticsMenu.to! - statisticsMenu.from) + 1}根）` }}</button>
-    </div>
-    <RangeStatisticsDialog v-if="statisticsResult" :statistics="statisticsResult" :period="periodLabel" @close="closeStatistics(true)" />
     <div v-if="orderTooltip" class="order-tooltip" :style="{ left: `${orderTooltip.x}px`, top: `${orderTooltip.y}px` }" role="status">{{ orderTooltip.text }}</div>
     <!-- M6-03 悬浮信息卡：日期＋开/高/低/收＋涨幅（红涨/绿跌/零灰）；纯信息层不拦截指针 -->
     <div v-if="hoverCard" class="hover-card" data-testid="hover-card" :style="{ left: `${hoverCard.x}px`, top: `${hoverCard.y}px` }">
@@ -2087,6 +2076,8 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
 </template>
 
 <style scoped>
+.ma-settings-trigger.ruler-trigger { right:158px }
+.ruler-trigger[aria-pressed=true] { outline:2px solid #329dad }
 .ma-settings-trigger { position: absolute; top: 5px; right: 90px; z-index: 4; border: 1px solid var(--surface-border); border-radius: 4px; padding: 3px 8px; background: var(--control-background); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .ma-settings-trigger:disabled { opacity: .5; cursor: default; }
 .ma-settings-trigger:focus-visible { outline: 2px solid #54b8cc; }
@@ -2099,10 +2090,7 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
    （占满剩余）＋成交标记带 40px；Teleport 与内联两种形态共用同一份样式，不再有空网格行。 */
 .chart-frame { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .statistics-selection { position: absolute; pointer-events: none; z-index: 5; border: 1px solid #54b8cc; background: #54b8cc25; box-sizing: border-box; }
-.statistics-hint { position: absolute; z-index: 6; top: 35px; left: 8px; padding: 5px 8px; font-size: 12px; background: var(--surface-background, #fff); color: var(--text-primary, #25364b); border: 1px solid #54b8cc; pointer-events: none; }
 .statistics-selecting { cursor: crosshair; }
-.statistics-menu { max-width: calc(100% - 8px); }
-.statistics-menu button:focus-visible { outline: 2px solid #54b8cc; }
 .chart-wrap { position: relative; flex: 1 1 0; width: 100%; min-width: 0; min-height: 0; overflow: hidden; user-select: none; }
 /* 挂单悬浮信息层：只引用全局已定义的设计令牌（--surface-*、--text-*），深浅主题随令牌自动切换。
    此前引用未定义的 --surface-raised 导致深色主题下回落到浅色（用户 1.2.3 反馈）；纯信息层不拦截指针。 */
