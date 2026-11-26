@@ -11,10 +11,13 @@ const props = defineProps<{
   /** fixed 定位样式（由标记条按徽标位置换算，钳制在视口内） */
   position: Record<string, string>
   trainingId?: number
+  readOnly: boolean
+  canLocate: boolean
 }>()
 
 const emit = defineEmits<{
   select: [seq: number]
+  locate: []
   togglePin: []
   pin: []
   close: []
@@ -29,34 +32,50 @@ const emit = defineEmits<{
 // 必须随 props.selected 响应：setup 期 const 会把首次方向固定（F1：B→S 标题不更新）
 const sideLabel = computed(() => (props.selected.side === 'buy' ? '买入' : '卖出'))
 const activeTab = ref<'trade' | 'note'>('trade')
-const noteText = ref('')
+const draft = ref('')
 const noteError = ref('')
 const noteStorageKey = computed(() => `trainer.trade-note.${props.trainingId ?? 'current'}.${props.selected.date}.${props.selected.seq}`)
-let noteRequest = 0
+// Selection, edits (even an edit back to empty), and saves invalidate older UI feedback.
+let noteRevision = 0
+const noteText = computed({
+  get: () => draft.value,
+  set(value: string) { ++noteRevision; draft.value = value },
+})
 async function loadNote(): Promise<void> {
-  const request = ++noteRequest
+  const revision = ++noteRevision
+  draft.value = ''; noteError.value = ''
+  if (props.readOnly) return
   if (props.trainingId !== undefined) {
     try {
       const result = await fetchTradeNote(props.trainingId, props.selected.seq)
-      if (request === noteRequest) noteText.value = result.note
+      if (revision === noteRevision) draft.value = result.note
       return
-    } catch { /* fallback keeps the panel usable when the server is unavailable */ }
+    } catch { /* fall back to this trade's local copy only if the draft is untouched */ }
   }
-  try { if (request === noteRequest) noteText.value = localStorage.getItem(noteStorageKey.value) ?? '' } catch { noteText.value = '' }
+  if (revision !== noteRevision) return
+  try { draft.value = localStorage.getItem(noteStorageKey.value) ?? '' } catch { /* no readable cache */ }
 }
-watch([noteStorageKey, () => props.trainingId], () => { void loadNote() }, { immediate: true })
+watch([noteStorageKey, () => props.readOnly], () => { void loadNote() }, { immediate: true })
 function showNote(): void {
   activeTab.value = 'note'
   emit('pin')
 }
 async function saveNote(): Promise<void> {
+  if (props.readOnly) return
+  const revision = ++noteRevision
+  const key = noteStorageKey.value
+  const submitted = draft.value
   noteError.value = ''
   if (props.trainingId !== undefined) {
-    try { await persistTradeNote(props.trainingId, props.selected.seq, noteText.value) }
-    catch { noteError.value = '笔记保存失败，请检查连接后重试'; return }
+    try { await persistTradeNote(props.trainingId, props.selected.seq, submitted) }
+    catch {
+      if (revision === noteRevision) noteError.value = '笔记保存失败，请检查连接后重试'
+      return
+    }
   }
-  try { localStorage.setItem(noteStorageKey.value, noteText.value) } catch { /* storage unavailable */ }
-  emit('saveNote', noteText.value)
+  // Cache the acknowledged submission even after switching trades; never unpin the new draft.
+  try { localStorage.setItem(key, submitted) } catch { /* storage unavailable */ }
+  if (revision === noteRevision) emit('saveNote', submitted)
 }
 </script>
 
@@ -108,6 +127,8 @@ async function saveNote(): Promise<void> {
           <dd>{{ fact.value }}</dd>
         </div>
       </dl>
+      <button v-if="activeTab === 'trade'" type="button" :disabled="!canLocate" @click="emit('locate')">定位成交价</button>
+      <p v-else-if="props.readOnly" role="note">只读回放；录像不包含交易笔记。</p>
       <div v-else class="details-note">
         <label for="trade-marker-note">本次交易笔记</label>
         <textarea id="trade-marker-note" v-model="noteText" rows="5" placeholder="记录买卖理由、盘面观察或复盘要点" />

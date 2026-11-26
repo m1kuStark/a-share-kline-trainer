@@ -621,7 +621,7 @@ describe('M4 history/report interaction contract', () => {
     expect(chart).toMatch(/showLastMark/)
     expect(chart).toMatch(/const showLastMark = !hasPhasePrice\(props\.currentPrice\)/)
     expect(overlays).toMatch(/createYAxisFigures:/)
-    expect(chart).toMatch(/applyLastPriceStyle\(\)\s*\n\s*updateMarkerRail\(\)/)
+    expect(chart).toMatch(/applyLastPriceStyle\(\)\s*\n\s*updateMarkerLayout\(\)/)
     // 条件单标记悬浮信息：悬停驱动（无按键移动命中显示、离开隐藏），纯信息层不拦截指针
     expect(chart).toMatch(/hitPendingOrders\(/)
     expect(chart).toMatch(/showOrderTooltip\(/)

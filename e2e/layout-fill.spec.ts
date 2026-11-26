@@ -32,7 +32,7 @@ type Pane = { id: string; name: string; width: number; height: number; top: numb
 type LayoutSnapshot = {
   frame: Box
   host: Box
-  rail: Box
+  hasRail: boolean
   quote: Box | null
   quoteInFrame: boolean
   containerContentTop: number
@@ -68,7 +68,7 @@ async function layout(page: Page): Promise<LayoutSnapshot> {
     return {
       frame: box(frameEl),
       host: box(document.querySelector('.chart-host')!),
-      rail: box(document.querySelector('.trade-marker-rail')!),
+      hasRail: !!document.querySelector('.trade-marker-rail'),
       quote: quoteEl ? box(quoteEl) : null,
       quoteInFrame: quoteEl ? frameEl.contains(quoteEl) : false,
       containerContentTop: containerEl.getBoundingClientRect().top + containerEl.clientTop,
@@ -96,7 +96,7 @@ async function settle(page: Page): Promise<void> {
   let previous = ''
   await expect.poll(async () => {
     const m = await layout(page)
-    const key = JSON.stringify([m.frame.height, m.host.height, m.rail.height, m.frameDisplay, m.gridRows, m.panes.map(pane => [pane.id, pane.height, pane.top])])
+    const key = JSON.stringify([m.frame.height, m.host.height, m.hasRail, m.frameDisplay, m.gridRows, m.panes.map(pane => [pane.id, pane.height, pane.top])])
     const stable = key === previous
     previous = key
     return stable
@@ -112,7 +112,7 @@ function expectNoEmptyRow(m: LayoutSnapshot, label: string): void {
   near(m.frame.bottom, m.containerContentBottom, `${label}: frame 底边 vs 面板内容底边`)
   near(m.frame.y, m.containerContentTop, `${label}: frame 顶边 vs 面板内容顶边`)
   const children = [...m.children].sort((a, b) => a.top - b.top)
-  expect(children.length, `${label}: frame 直接布局子元素数量`).toBeGreaterThanOrEqual(2)
+  expect(children.length, `${label}: frame 直接布局子元素数量`).toBe(m.quoteInFrame ? 2 : 1)
   near(children[0]!.top, m.frame.y, `${label}: 首个子元素顶边 vs frame 顶边`)
   near(children[children.length - 1]!.bottom, m.frame.bottom, `${label}: 末个子元素底边 vs frame 底边`)
   for (let i = 0; i + 1 < children.length; i++) {
@@ -152,10 +152,10 @@ function expectViewportClean(m: LayoutSnapshot, label: string): void {
 function expectTrainingFill(m: LayoutSnapshot, label: string): void {
   expect(m.quoteInFrame, `${label}: 训练页行情条不在图表 frame 内（Teleport 到状态条）`).toBe(false)
   expectNoEmptyRow(m, label)
-  near(m.rail.height, 40, `${label}: 成交标记带保持 40px`)
-  near(m.host.height, m.frame.height - m.rail.height, `${label}: 图表宿主高度 = frame 高度 − 成交标记带高度`)
+  expect(m.hasRail).toBe(false)
+  near(m.host.height, m.frame.height, `${label}: 图表宿主高度 = frame 高度`)
   near(m.host.y, m.frame.y, `${label}: 图表宿主顶边`)
-  near(m.host.bottom, m.rail.y, `${label}: 图表宿主底边 vs 成交标记带顶边`)
+  near(m.host.bottom, m.frame.bottom, `${label}: 图表宿主底边 vs frame 底边`)
   expect(m.host.width, `${label}: 图表宿主宽度`).toBeGreaterThan(0)
   expectPanesFillHost(m, label)
 }
@@ -263,7 +263,7 @@ test('fill invariants survive MACD toggle, maximize/restore and window resize', 
 })
 
 // 回放页无 #chart-quote-slot：ChartQuote 内联在 frame 流内（Quote 内联形态）。
-// 铺满不变量：frame 无空行，host = frame − 行情条高度 − 成交标记带高度。
+// 铺满不变量：frame 无空行，host = frame − 行情条高度。
 test('replay page keeps the inline quote and fills the frame without an empty row', async ({ page }) => {
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 1366, height: 705 })
@@ -288,8 +288,8 @@ test('replay page keeps the inline quote and fills the frame without an empty ro
   expect(m.quoteInFrame, '回放页行情条内联在 frame 流内').toBe(true)
   expect(m.quote).not.toBeNull()
   expectNoEmptyRow(m, 'replay-inline')
-  near(m.rail.height, 40, 'replay-inline: 成交标记带保持 40px')
-  near(m.host.height, m.frame.height - m.quote!.height - m.rail.height, 'replay-inline: 图表宿主高度 = frame 高度 − 行情条高度 − 成交标记带高度')
+  expect(m.hasRail).toBe(false)
+  near(m.host.height, m.frame.height - m.quote!.height, 'replay-inline: 图表宿主高度 = frame 高度 − 行情条高度')
   near(m.host.y, m.frame.y + m.quote!.height, 'replay-inline: 图表宿主顶边')
   expectPanesFillHost(m, 'replay-inline')
   expect(m.scroll.width, 'replay-inline: 页面无横向溢出').toBeLessThanOrEqual(m.scroll.innerWidth + 1)

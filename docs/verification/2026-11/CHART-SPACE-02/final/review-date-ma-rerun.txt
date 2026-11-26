@@ -1,0 +1,8 @@
+
+> a-share-kline-trainer@1.3.8 journey
+> tsx scripts/runtime.ts journey e2e/ma-settings.spec.ts e2e/random-mask-axis.spec.ts --grep MA drafts validate|mask axis: hidden while --retries=0
+
+Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\.runs\run-61342630-b062-4b67-bb4e-63d8c40e3461\manifest.json
+Evidence retained: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\.runs\run-61342630-b062-4b67-bb4e-63d8c40e3461\artifacts
+EPERM: operation not permitted, rename 'D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\.runs\run-61342630-b062-4b67-bb4e-63d8c40e3461\tdx-snapshot.partial-93b4742a-4a68-4a5e-952c-da45a24031e1' -> 'D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\.runs\run-61342630-b062-4b67-bb4e-63d8c40e3461\tdx-snapshot'
+native exit 1

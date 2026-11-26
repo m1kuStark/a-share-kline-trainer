@@ -56,7 +56,7 @@ await page.locator(".suggestions button").first().click()
   await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()
   // 注意：expect(promise).resolves 不做重试，此处成交→快照刷新→refreshMarks 有异步链，改轮询断言
   await page.keyboard.press('b')
-  await expect.poll(() => page.evaluate(() => (window as any).__trainerChart.overlayCount('bsMark')), { timeout: 5000 }).toBe(1)
+  await expect(page.locator('.trade-marker-badge')).toHaveCount(1)
   await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()
   // Space 推进：当前日期前进
   const metaBefore = await page.locator('.training-current-date').innerText()
