@@ -6,6 +6,7 @@ type PixelPoint = RulerPoint & { x: number; y: number }
 const props = defineProps<{ points: PixelPoint[]; snap: boolean; plot: { left: number; top: number; width: number; height: number } }>()
 const emit = defineEmits<{ close: []; toggleSnap: []; edit: [index: number, key: 'price' | 'position', value: number] }>()
 const diff = computed(() => props.points.length === 2 ? priceDifference(props.points[0]!.price, props.points[1]!.price) : null)
+const trend = computed(() => !diff.value || diff.value.change === 0 ? 'flat' : diff.value.change > 0 ? 'up' : 'down')
 const labels = ['A', 'B']
 // Dock opposite the selected points. Keep the location stable while editing a field.
 const dockLeft = computed(() => !!props.points[0] && props.points[0].x > props.plot.left + props.plot.width / 2)
@@ -29,7 +30,7 @@ function edit(index: number, key: 'price' | 'position', event: Event) {
           <label><input type="number" step="0.01" :aria-label="`${labels[i]} 价格`" :value="p.price" @change="edit(i,'price',$event)" @keydown.enter="($event.target as HTMLInputElement).blur()"><small v-if="p.field">{{ p.field }}</small></label>
         </div>
       </template>
-      <p v-if="diff" class="ruler-result"><span>B − A</span> <strong>{{ statisticsNumber(diff.change, '', true) }}</strong> · {{ statisticsNumber(diff.pct, '%', true) }}</p>
+      <p v-if="diff" class="ruler-result" :class="trend"><span>B − A</span> <strong>{{ statisticsNumber(diff.change, '', true) }}</strong> · {{ statisticsNumber(diff.pct, '%', true) }}</p>
     </section>
   </div>
 </template>

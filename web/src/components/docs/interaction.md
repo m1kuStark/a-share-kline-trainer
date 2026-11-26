@@ -4,7 +4,7 @@
 
 ## 指针入口
 
-CHART-RULER-02：主图宿主 `onPointerDown` 只在显式价格尺活动时接管普通左击。第一次取 A，第二次取 B；完成后 `grabRulerPoint` 在半径 12px 内选最近端点，捕获指针，沿现有 window move/up/cancel 移动或释放。小点和 SVG 不接指针，所以在端点上按右键也能交回统计。`rulerPointAt` 与画线共用主图坐标投影，吸附仅看当前柱；手工改价按真实值重新投影。
+CHART-RULER-02：主图宿主 `onPointerDown` 只在显式价格尺活动时接管普通左击。第一次取 A，第二次取 B；完成后 `grabRulerPoint` 在半径 12px 内选最近端点，捕获指针，沿现有 window move/up/cancel 移动或释放。小点和 SVG 不接指针，所以在端点上按右键也能交回统计。`rulerPointAt` 与画线共用主图坐标投影；吸附按当前柱的整根宽度和约 10px 纵向容差判定，开启吸附即重算已放 A/B，手工改价按真实值重新投影。
 
 CHART-ANALYSIS / RULER-02：训练页把常驻行情条放入状态行，回放页内联；十字光标/键盘更新 `quoteIndex`，移开恢复最近已知 K 线。主图非画线命中处右键按下，沿已有 window move/up 链更新临时框；跨柱松手直接显示 `RangeStatisticsDialog`。静止右击、Shift 两击都不启动统计，图形右击仍走 `openCtxMenu`。`RangeMeasurement` 两侧边界可调，读数窗不使用会挡住边界的原生模态框。`panelChange` 和键盘捕获隔离训练热键；失焦、数据重载、主图滚轮、可视范围变化都同时清除已完成读数和在途 `statisticsGesture`；历史前插在改动 `loadedData` 及回调喂库之前取消，旧柱序不会与新序列混算。面板内滚轮只滚字段列表。取消后松右键不出结果，下一次右拖可重新统计。
 
@@ -20,7 +20,7 @@ MA-01：主图顶部“MA 设置”按钮打开原生模态dialog，绘图取点
 6. 普通模式的价格轴左键设 `axisScaleDrag`，持续移动被重路由成轴内合成 `mousemove`，直到释放。绘图区空白先主动解除库持久选中：多选模式启动矩形选图，普通模式启动时间范围缩放，并拦截库原生平移，避免手动轴叠加纵向移动。
 7. CHART-PAN-01：`x_axis_pane` 上的普通左键在 pointerdown capture 最先裁决并独占本次手势（`timeAxisPan`），进入后拦截库 mousedown/框选/测量/多选；window 既有 pointermove/up 链负责按像素 `scrollByDistance` 平移与释放，不新增监听器；`readOnly` 回放不限制该平移。
 
-主图、VOL、MACD 的绘图区同权，时间轴排除。多选框选不缩放；关闭多选会清空集合和自绘锚点。选中层为 18px 黄芯白圈，随选中、可见范围和拖动重算，线体保留原色。hover 只改变指针。
+主图、VOL、MACD 的绘图区同权，时间轴排除。多选框选不缩放；关闭多选会清空集合和自绘锚点。选中层为 10px 黄芯白圈，随选中、可见范围和拖动重算，线体保留原色；普通画线端点常态 8px、选中 11px。hover 只改变指针。
 
 源码复核待验证：当前 `onHostMouseDown` 的 Ctrl/多选分支位于价格轴判断之前，`paneIdAt` 只按 y 判 pane，分支内没有排除价格轴；不能据旧说明声称“多选下轴拖拽已保证可用”。应以真实事件核对该组合，再决定是否调整守卫顺序。
 
@@ -28,7 +28,7 @@ MA-01：主图顶部“MA 设置”按钮打开原生模态dialog，绘图取点
 
 `zoomBy`、`resetView`、框选向左/向右四条程序化缩放路径调用 `restoreYAxisAutoFit()`；手动轴冻结不能带入新范围。`chartNavigation.ts` 提供840上限，图表按主画布宽度钳柱宽，并在范围变化微任务和ResizeObserver后再次校正。MA-01训练页按启用的最大MA周期预热，至少200根，默认首批1040根；修改成长周期时按缺口主动forward前插，失败可重试。普通向左浏览仍按300根加载，加载量不等于同屏量。库forward前插自锚定，禁止再补偿滚动。
 
-`Training.loadVersion` 防过期周期请求，图表 `dataVersion` 防旧动态历史响应写回；`chart.setPeriod` 跟随日/周/月，形成中周期按当前周期归属锚点。`updateMarkerRail` 等布局后上报 `viewportDates`：实际可见末根、已载入末根和是否在最新端。页面据此区分日期与周/月周期，不能把横轴外推刻度或周一起点当截止日。
+`Training.loadVersion` 防过期周期请求，图表 `dataVersion` 防旧动态历史响应写回；`chart.setPeriod` 跟随日/周/月，形成中周期按当前周期归属锚点。`updateMarkerLayout` 等布局后上报 `viewportDates`：实际可见末根、已载入末根和是否在最新端。页面据此区分日期与周/月周期，不能把横轴外推刻度或周一起点当截止日。
 
 历史成交使用服务端 `chartPrice`。影线外 B/S 按周期柱和方向聚合；按聚合后的徽标宽度同时检查左右界，放不下整徽标不渲染；命中区与徽标共用 DOM 几何，绘图或取点时不拦截手势。徽标常显，点击即打开该笔详情与笔记，不再有顶栏「成交与笔记」入口或标记开关。随机时间的遮蔽与揭示复用图表日期格式；明细组件只接收带展示标签的视图，原始 date/seq 仍作为笔记键、选择和定位依据。精确价只在选定成交并请求定位后显示，不能作为用户图形编辑；成本线使用账户同源成本。刷新行情走原训练读取边界，回到最新只调用 `resetView`，不推进日期。
 

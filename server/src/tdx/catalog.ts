@@ -26,6 +26,8 @@ export interface CatalogRefreshResult {
   failures: CatalogMarketFailure[]
   /** 新增：目录不存在且缓存从无记录的市场（未安装的可选市场，维持既有"视为无文件"语义） */
   absentMarkets: TdxMarket[]
+  /** 扫描完成后发现数据根已被替换：本次结果未落库，调用方应以新根重试 */
+  cancelled?: boolean
 }
 
 interface CachedStockRow {
@@ -196,8 +198,23 @@ export function applyCatalogChanges(database: DatabaseSync, changes: CatalogChan
   }
 }
 
-export async function refreshStockCatalog(database: DatabaseSync, tdxRoot: string): Promise<CatalogRefreshResult> {
+export async function refreshStockCatalog(
+  database: DatabaseSync,
+  tdxRoot: string,
+  options: { beforeCommit?: () => boolean } = {},
+): Promise<CatalogRefreshResult> {
   const changes = await scanCatalogChanges(database, tdxRoot)
+  // 扫描期间数据根可能已热切换：旧根的扫描结果绝不能提交到新根之上。
+  // 在开启事务前同步检查，检查与提交之间没有 await。
+  if (options.beforeCommit && !options.beforeCommit()) {
+    return {
+      stocks: readCachedStocks(database),
+      stats: changes.stats,
+      failures: changes.failures,
+      absentMarkets: changes.absentMarkets,
+      cancelled: true,
+    }
+  }
   database.exec('BEGIN')
   try {
     applyCatalogChanges(database, changes)

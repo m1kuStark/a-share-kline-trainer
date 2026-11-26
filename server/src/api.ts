@@ -295,6 +295,10 @@ export async function registerApi(
   let adjustmentRefresh: Promise<Awaited<ReturnType<typeof refreshAdjustmentCache>>> | null = null
   // 搜索索引随目录引用一次构建（UI-03）：目录刷新整体替换引用后下一次查询才重建
   let searchIndexCache: { source: unknown; index: StockSearchIndex } | null = null
+  // 数据根代际：热切换后递增，旧根的目录/权息扫描不得再提交或回填缓存。
+  let dataGeneration = 0
+  // R1 协调器必须早于 save-choice 注册：保存后的即时切换要在同一请求内作废旧任务与旧状态。
+  const dataRefresh = createDataRefreshCoordinator(database, config)
 
   function searchIndexFor(stocks: NonNullable<typeof stockCache>): StockSearchIndex {
     if (!searchIndexCache || searchIndexCache.source !== stocks) {
@@ -309,26 +313,39 @@ export async function registerApi(
     // request (or after an explicit process restart). Reusing the immutable
     // snapshot keeps successive typeahead requests in memory and lets the
     // already-built pinyin index serve them without disk I/O.
-    if (stockCache) return stockCache
-    if (!stockRefresh) {
-      stockRefresh = refreshStockCatalog(database, config.tdxRoot)
-        .then(result => {
-          stockCache = result.stocks
-          return result
-        })
-        .finally(() => { stockRefresh = null })
+    for (;;) {
+      if (!config.tdxRoot) return []
+      if (stockCache) return stockCache
+      const generation = dataGeneration
+      const root = config.tdxRoot
+      if (!stockRefresh) {
+        stockRefresh = refreshStockCatalog(database, root, { beforeCommit: () => dataGeneration === generation })
+          .then(result => {
+            // 扫描跨过了热切换：旧根结果既不落库也不回填缓存，由循环以新根重试。
+            if (dataGeneration === generation && !result.cancelled) stockCache = result.stocks
+            return result
+          })
+          .finally(() => { stockRefresh = null })
+      }
+      const result = await stockRefresh
+      if (result.cancelled || dataGeneration !== generation) continue
+      return stockCache ?? result.stocks
     }
-    await stockRefresh
-    return stockCache ?? []
   }
 
   async function ensureAdjustmentCache() {
-    if (!config.tdxRoot) return { refreshed: false, events: 0 }
-    if (!adjustmentRefresh) {
-      adjustmentRefresh = refreshAdjustmentCache(database, config.tdxRoot)
-        .finally(() => { adjustmentRefresh = null })
+    for (;;) {
+      if (!config.tdxRoot) return { refreshed: false, events: 0 }
+      const generation = dataGeneration
+      const root = config.tdxRoot
+      if (!adjustmentRefresh) {
+        adjustmentRefresh = refreshAdjustmentCache(database, root, { beforeCommit: () => dataGeneration === generation })
+          .finally(() => { adjustmentRefresh = null })
+      }
+      const result = await adjustmentRefresh
+      if (result.cancelled || dataGeneration !== generation) continue
+      return result
     }
-    return adjustmentRefresh
   }
 
   // 全局错误映射：业务错误（HttpError）与 Fastify 内建 4xx 都返回真实 message，
@@ -462,11 +479,25 @@ export async function registerApi(
     try {
       const saved = await saveTdxChoice(config.dataDir, root, options.setup?.inspectOne)
       lastSavedChoice = { root: saved.root, previous }
+      // 预览/验收热切换：没有启动器也能立即换目录；训练进行中不切换，
+      // 避免把正在进行的一局换到另一份行情上。
+      const applied = !!config.tdxHotSwitch && !getActiveTraining(database)
+      if (applied) {
+        config.tdxRoot = saved.root
+        config.tdxSource = 'saved-choice'
+        // 旧根的目录/权息扫描与刷新任务不能跨切换继续发布；已在途的 promise 由各自
+        // beforeCommit/generation 屏障自行作废，保留槽位以免新请求取到半成品缓存。
+        dataGeneration++
+        dataRefresh.invalidate()
+        stockCache = null
+        searchIndexCache = null
+      }
       return {
         saved: true,
         root: saved.root,
         savedAt: saved.savedAt,
-        apply: describeApplyAvailability(),
+        apply: applied ? { available: false, reason: '已即时生效，无需重启' } : describeApplyAvailability(),
+        ...(applied ? { applied: true } : {}),
       }
     } catch (error) {
       // saveTdxChoice 复验失败：旧文件原样保留，错误信息已含具体问题
@@ -476,11 +507,19 @@ export async function registerApi(
 
   /** 保存后能否在本会话内完成受控重启生效；不能时给出一句话原因 */
   function describeApplyAvailability(): { available: boolean; reason?: string } {
-    if (!config.runId || !process.env.TRAINER_LAUNCHER_CJS) {
-      return { available: false, reason: '当前为手动/开发运行方式，保存的目录将在下次启动服务时生效' }
-    }
     if (config.tdxSource === 'env' || config.tdxSource === 'explicit-config') {
       return { available: false, reason: '当前行情目录来自环境变量/配置文件的显式指定，保存的选择不会覆盖它' }
+    }
+    if (config.tdxHotSwitch) {
+      // 隔离预览的 saved-choice 属于本次 runDir；重启换新 runDir 后不会自动继承，
+      // 所以不能承诺“下次启动生效”，只承诺结束当前训练后再次保存即时生效。
+      if (getActiveTraining(database)) {
+        return { available: false, reason: '有进行中的训练，结束后再保存即可立即生效；重启预览不会保留这次选择' }
+      }
+      return { available: false, reason: '当前热切换运行方式未应用这次保存，请重新保存或重启后在设置中确认' }
+    }
+    if (!config.runId || !process.env.TRAINER_LAUNCHER_CJS) {
+      return { available: false, reason: '当前为手动/开发运行方式，保存的目录不会自动采用；请在安装版或托管启动器中应用' }
     }
     if (getActiveTraining(database)) {
       return { available: false, reason: '有进行中的训练，结束后再切换数据目录' }
@@ -1327,7 +1366,6 @@ export async function registerApi(
   })
 
   // ===== R1 统一日线更新服务：状态查询 + 手动/启动/激活共用的单飞行刷新任务 =====
-  const dataRefresh = createDataRefreshCoordinator(database, config)
   // SETUP-DRAIN-01：202 返回后的完整刷新任务纳入排空等待（源头 track，无竞态窗口）
   drainGate?.registerTaskSource(() => dataRefresh.pendingTasks())
 

@@ -202,6 +202,9 @@ describe('M2 chart interaction contract', () => {
     expect(source).toMatch(/function deselectLibrarySelected\(\): void/)
     expect(source).toMatch(/deselectLibrarySelected\(\)/)
     expect(source).toMatch(/class="anchor-dot"/)
+    // 用户 m00798：端点覆盖 K 线，多选自绘端点收小到价格尺同量级（10px 视觉、1px 描边、左上偏移半宽）
+    expect(source).toMatch(/\.anchor-dot \{[^}]*width: 10px; height: 10px; border: 1px solid #ffffff/)
+    expect(source).toMatch(/left: `\$\{dot\.x - 5\}px`, top: `\$\{dot\.y - 5\}px`/)
     expect(source).toMatch(/if \(multiSelectedIds\.value\.length\) updateAnchorDots\(\)/)
     expect(source).not.toMatch(/DRAW_MULTI_SELECT_COLOR/)
     expect(source).not.toMatch(/applySelectionVisual|clearSelectionVisual/)
@@ -220,8 +223,8 @@ describe('M2 chart interaction contract', () => {
     expect(source).toMatch(/watch\(\(\) => props\.multiSelect, on => \{ if \(!on\) clearMultiSelection\(\) \}\)/)
     const themeSource = await readFile(new URL('../../web/src/theme.ts', import.meta.url), 'utf8')
     // 锚点常态/选中态常量同源（theme 全局默认供库 hover/click 选中锚点引用；多选视觉走自绘层，颜色与之一致）
-    expect(themeSource).toMatch(/export const DRAW_POINT_DEFAULT = \{ color: DRAW_DEFAULT_COLOR, borderColor: '#ffffff', borderSize: 1, radius: 5 \}/)
-    expect(themeSource).toMatch(/export const DRAW_POINT_ACTIVE = \{ color: DRAW_DEFAULT_COLOR, borderColor: '#ffffff', borderSize: 2, radius: 7 \}/)
+    expect(themeSource).toMatch(/export const DRAW_POINT_DEFAULT = \{ color: DRAW_DEFAULT_COLOR, borderColor: '#ffffff', borderSize: 1, radius: 3 \}/)
+    expect(themeSource).toMatch(/export const DRAW_POINT_ACTIVE = \{ color: DRAW_DEFAULT_COLOR, borderColor: '#ffffff', borderSize: 1, radius: 4\.5 \}/)
     const trainingSource = await readFile(trainingPath, 'utf8')
     expect(trainingSource).toMatch(/:multi-select="multiSelectMode"/)
     expect(trainingSource).toMatch(/function toggleMultiSelectMode\(\): void/)

@@ -1,4 +1,5 @@
 import { startTrainingFromForm, settleThroughConfirmation } from './training-flow'
+import { evidencePath } from './runtime'
 import { expect, test, type Page } from '@playwright/test'
 
 // Playwright 用户旅程（真实受信任事件，与用户输入同构）。
@@ -362,6 +363,10 @@ test('Act4b Ctrl+点选累加与批量删除', async ({ page }) => {
   for (const color of lineColors) expect(color).toBeNull()
   // 多选成员锚点层：选中 2 条 × 每条 2 端点＝4 个锚点全部可见（box 选中的画线库不绘制锚点，自绘层负责视觉反馈）
   await expect(page.locator('.anchor-dot')).toHaveCount(4)
+  // 用户 m00798：端点缩到价格尺量级（10×10），不再遮挡 K 线
+  const anchorBox = await page.locator('.anchor-dot').first().boundingBox()
+  expect(anchorBox?.width).toBe(10); expect(anchorBox?.height).toBe(10)
+  await page.screenshot({ path: evidencePath('drawing-anchor-10px.png') })
   // Delete 批量删除
   await page.keyboard.press('Delete')
   await expect.poll(() => page.evaluate(() => (window as any).__trainerChart.overlayCount('segment') + (window as any).__trainerChart.overlayCount('rayLine') + (window as any).__trainerChart.overlayCount('straightLine'))).toBe(1)

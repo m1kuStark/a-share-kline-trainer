@@ -16,8 +16,9 @@ export const theme = ref<UiTheme>(initialTheme())
 export const DRAW_DEFAULT_COLOR = '#f5c343'
 // 锚点常态/选中态样式常量（同源：chartStyles 全局默认与多选选中标识两处必须引用同一值）。
 // 多选选中标识＝锚点呈选中态（变大变亮），线体颜色绝不变动（用户 D4 验收拍板：变色会与用户自定义颜色冲突）
-export const DRAW_POINT_DEFAULT = { color: DRAW_DEFAULT_COLOR, borderColor: '#ffffff', borderSize: 1, radius: 5 }
-export const DRAW_POINT_ACTIVE = { color: DRAW_DEFAULT_COLOR, borderColor: '#ffffff', borderSize: 2, radius: 7 }
+// 用户 m00798：画线端点不得盖住 K 线，常态 8px、选中态 11px，接近价格尺的小圆点。
+export const DRAW_POINT_DEFAULT = { color: DRAW_DEFAULT_COLOR, borderColor: '#ffffff', borderSize: 1, radius: 3 }
+export const DRAW_POINT_ACTIVE = { color: DRAW_DEFAULT_COLOR, borderColor: '#ffffff', borderSize: 1, radius: 4.5 }
 
 // 主图图例（candle tooltip）M6-03 起不再显示开高低收——OHLC 与涨幅并入悬浮信息卡
 // （停留 1 秒触发，KlineChart 内实现）；左上角只剩 MA(25,60,144) 数值（库内 indicator

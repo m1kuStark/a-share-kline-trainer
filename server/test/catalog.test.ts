@@ -48,6 +48,29 @@ describe('SQLite stock catalog cache', () => {
     }
   })
 
+  it('does not commit a scan when the data root changed before commit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'tdx-catalog-cancel-'))
+    const directory = join(root, 'vipdoc', 'sh', 'lday')
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(directory, 'sh600519.day'), dayRecord(20260901))
+    const database = new DatabaseSync(':memory:')
+    migrateDatabase(database)
+
+    try {
+      const cancelled = await refreshStockCatalog(database, root, { beforeCommit: () => false })
+      expect(cancelled.cancelled).toBe(true)
+      expect(cancelled.stocks).toEqual([])
+      expect(database.prepare('SELECT COUNT(*) AS n FROM stocks').get()).toMatchObject({ n: 0 })
+      // 未被作废的同一扫描仍可正常提交，证明取消只发生在提交闸门而非扫描失败。
+      const committed = await refreshStockCatalog(database, root)
+      expect(committed.cancelled).toBeUndefined()
+      expect(committed.stocks).toEqual([expect.objectContaining({ code: '600519', lastDate: '2026-09-01' })])
+    } finally {
+      database.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('removes cache rows when the source file disappears', async () => {
     const root = await mkdtemp(join(tmpdir(), 'tdx-catalog-remove-'))
     const directory = join(root, 'vipdoc', 'sz', 'lday')

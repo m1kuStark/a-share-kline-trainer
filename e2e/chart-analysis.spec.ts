@@ -447,6 +447,74 @@ test('RULER-FREE 同柱空白两价可拖、可精确改位置和价格，不显
   await page.screenshot({ path: evidencePath('price-ruler-edit.png') }); await page.keyboard.press('Escape'); await expect(panel).not.toBeVisible()
 })
 
+test('RULER-SNAP-OFFSET 整根柱内横向偏移仍吸附高/低，结果按涨跌着色', async ({ page }) => {
+  await openChart(page)
+  const real = await bars(page), panel = page.getByRole('group', { name: '价格尺读数' }), host = (await page.locator('.chart-host').boundingBox())!
+  const sample = await page.evaluate(() => {
+    const hook = (window as any).__trainerChart, list = hook.bars(), range = hook.visibleRange(), plot = hook.paneRects().candle, width = hook.viewportMetrics().width
+    for (let i = Math.max(1, Math.ceil(range.from) + 1); i < Math.min(list.length, range.to) - 1; i++) {
+      const bar = list[i], high = hook.pointToPixel(bar.timestamp, bar.high), low = hook.pointToPixel(bar.timestamp, bar.low)
+      const next = hook.pointToPixel(list[i + 1].timestamp, bar.close)
+      const barWidth = Math.abs(next.x - hook.pointToPixel(bar.timestamp, bar.close).x)
+      if (high.x < 120 || high.x > width - 260 || barWidth < 4) continue
+      if (Math.min(high.y, low.y) < 48 || Math.max(high.y, low.y) > plot.height - 24) continue
+      if (low.y - high.y < 24) continue
+      const others = [bar.open, bar.close].map(v => hook.pointToPixel(bar.timestamp, v).y)
+      // The 4px test offsets must land nearer to high/low than to any other OHLC pixel.
+      if (Math.min(...others.map(y => Math.abs(high.y - y)), Math.abs(low.y - high.y)) < 14) continue
+      if (Math.min(...others.map(y => Math.abs(low.y - y)), Math.abs(low.y - high.y)) < 14) continue
+      return { i, high, low, barWidth }
+    }
+    throw Error('No visible bar with enough vertical range for an offset snap test')
+  })
+  const dx = Math.min(2.5, Math.max(1, sample.barWidth / 2 - 0.5))
+  const click = (p: {x:number;y:number}) => page.mouse.click(host.x + p.x + dx, host.y + p.y)
+  await page.getByRole('button', { name: '价格尺', exact: true }).click(); await panel.getByLabel('吸附 OHLC').check()
+  await click({ x: sample.high.x, y: sample.high.y - 4 }); await click({ x: sample.low.x, y: sample.low.y + 4 })
+  expect(Number(await panel.getByLabel('A 价格').inputValue())).toBe(Number(real[sample.i]!.high.toFixed(2)))
+  expect(Number(await panel.getByLabel('B 价格').inputValue())).toBe(Number(real[sample.i]!.low.toFixed(2)))
+  await expect(panel.locator('small')).toHaveText(['高','低'])
+  const result = panel.locator('.ruler-result')
+  await expect(result).toHaveClass(/\bdown\b/)
+  // 暗色面板的下跌色 token；不拿页面同名 class 自比较，避免两边一起错也通过。
+  expect(await result.evaluate(el => getComputedStyle(el).color)).toBe('rgb(82, 179, 148)')
+  await page.screenshot({ path: evidencePath('ruler-snap-offset.png') })
+})
+
+test('RULER-SNAP-RETRO 自由尺点后在面板勾选吸附立即按同柱最近 OHLC 重算', async ({ page }) => {
+  await openChart(page)
+  const real = await bars(page), panel = page.getByRole('group', { name: '价格尺读数' }), host = (await page.locator('.chart-host').boundingBox())!
+  const sample = await page.evaluate(() => {
+    const hook = (window as any).__trainerChart, list = hook.bars(), range = hook.visibleRange()
+    for (let i = Math.max(1, Math.ceil(range.from)); i < Math.min(list.length, range.to); i++) {
+      const b = list[i], high = hook.pointToPixel(b.timestamp, b.high), low = hook.pointToPixel(b.timestamp, b.low)
+      if (high.x < 120 || high.x > hook.viewportMetrics().width - 260 || low.y - high.y < 24) continue
+      const others = [b.open, b.close].map(v => hook.pointToPixel(b.timestamp, v).y)
+      // The 6px free points must still be nearer to high/low than to any other OHLC pixel.
+      if (Math.min(...others.map(y => Math.abs(high.y - y)), Math.abs(low.y - high.y)) < 10) continue
+      if (Math.min(...others.map(y => Math.abs(low.y - y)), Math.abs(low.y - high.y)) < 10) continue
+      return { i, high, low }
+    }
+    throw Error('No visible bar for retroactive snap test')
+  })
+  await page.getByRole('button', { name: '价格尺', exact: true }).click()
+  await expect(panel.getByLabel('吸附 OHLC')).not.toBeChecked()
+  await page.mouse.click(host.x + sample.high.x, host.y + sample.high.y - 6)
+  await page.mouse.click(host.x + sample.low.x, host.y + sample.low.y + 6)
+  const freeA = Number(await panel.getByLabel('A 价格').inputValue()), freeB = Number(await panel.getByLabel('B 价格').inputValue())
+  expect(freeA).not.toBe(Number(real[sample.i]!.high.toFixed(2)))
+  expect(freeB).not.toBe(Number(real[sample.i]!.low.toFixed(2)))
+  await panel.getByLabel('吸附 OHLC').check()
+  await expect.poll(async () => Number(await panel.getByLabel('A 价格').inputValue())).toBe(Number(real[sample.i]!.high.toFixed(2)))
+  await expect.poll(async () => Number(await panel.getByLabel('B 价格').inputValue())).toBe(Number(real[sample.i]!.low.toFixed(2)))
+  await expect(panel.locator('small')).toHaveText(['高','低'])
+  await expect(panel.locator('.ruler-result')).toHaveClass(/\bdown\b/)
+  await page.screenshot({ path: evidencePath('ruler-snap-retro-down.png') })
+  await panel.getByLabel('B 价格').fill(String(real[sample.i]!.high + 10)); await panel.getByLabel('B 价格').press('Enter')
+  await expect(panel.locator('.ruler-result')).toHaveClass(/\bup\b/)
+  await page.screenshot({ path: evidencePath('ruler-snap-retro-up.png') })
+})
+
 test('RULER-SNAP 真实刻度与镜像邻近高收：只有明确最近的价吸附，关闭后允许右侧留白', async ({ page }) => {
   await openChart(page)
   const real = await bars(page), panel = page.getByRole('group', { name: '价格尺读数' }), host = (await page.locator('.chart-host').boundingBox())!
@@ -531,7 +599,10 @@ test('RULER-ABS 普通与镜像的非 OHLC 绝对实价：同柱空白与右侧�
     const tolerance = xy.unit + 0.005 + 1e-8 // one physical CSS pixel of linear price axis plus rounding to cents
     expect(Number.isFinite(tolerance)).toBe(true);expect(tolerance).toBeLessThan(Math.abs(expectedB-expectedA)/4)
     for (const blank of [false,true]) {
-      const xA = blank ? xy.width-12 : xy.a.x, xB = blank ? xy.width-32 : xy.b.x
+      // CHART-SPACE-02 reduced the right margin from 80px to 24px: the only trailing blank
+      // is a narrow strip beyond the last bar centre, so stay inside it while still proving
+      // that both points are past the newest bar.
+      const xA = blank ? xy.width-8 : xy.a.x, xB = blank ? xy.width-16 : xy.b.x
       if (blank) expect(Math.min(xA,xB)).toBeGreaterThan(xy.lastX+5)
       await page.getByRole('button',{name:'价格尺',exact:true}).click();await expect(panel.getByLabel('吸附 OHLC')).not.toBeChecked()
       await page.mouse.click(host.x+xA,host.y+xy.a.y);await page.mouse.click(host.x+xB,host.y+xy.b.y)
@@ -542,6 +613,29 @@ test('RULER-ABS 普通与镜像的非 OHLC 绝对实价：同柱空白与右侧�
       await expect(panel.locator('small')).toHaveCount(0);await page.keyboard.press('Escape')
     }
   }
+})
+
+test('SETTLE-OVERLAY 结算层覆盖悬浮画线工具栏', async ({ page }) => {
+  await openChart(page)
+  const toolbar = page.locator('.draw-toolbar.is-floating')
+  await expect(toolbar).toBeVisible()
+  const box = (await toolbar.boundingBox())!
+  const hitBefore = await page.evaluate(({x,y}) => !!document.elementFromPoint(x,y)?.closest('.draw-toolbar'), { x: box.x + 60, y: box.y + 30 })
+  expect(hitBefore).toBe(true)
+  await page.getByRole('button', { name: '提前结算' }).click()
+  const end = page.getByRole('dialog', { name: '结束训练' })
+  await end.getByRole('button', { name: '确认结算' }).click()
+  const result = page.getByRole('dialog', { name: '训练结算' })
+  await expect(result).toBeVisible()
+  // The floating toolbar keeps its DOM and position; the settlement layer must own the hit test.
+  const hit = await page.evaluate(({x,y}) => {
+    const el = document.elementFromPoint(x,y)
+    return { mask: !!el?.closest('.settle-mask'), toolbar: !!el?.closest('.draw-toolbar'), tag: el?.tagName ?? null }
+  }, { x: box.x + 60, y: box.y + 30 })
+  expect(hit.mask).toBe(true)
+  expect(hit.toolbar).toBe(false)
+  await page.screenshot({ path: evidencePath('settle-overlay.png') })
+  await result.getByRole('button', { name: '留在当前界面' }).click()
 })
 
 test('RULER-PREPEND 延迟历史返回时取消已按住的右拖，不能把旧柱序交给新序列', async ({page}) => {

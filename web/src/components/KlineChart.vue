@@ -327,7 +327,7 @@ function rulerPointAt(event: PointerEvent): RulerPoint | null {
     const real = basis === null ? bar : mirrorBar(bar, basis)
     const candidates = ([['开',real.open],['高',real.high],['低',real.low],['收',real.close]] as const)
       .map(([field,price]) => ({ field, price, y: chart!.convertToPixel({ value: displayValue(price) }, rulerPane).y! }))
-    const snap = resolveRulerSnap(candidates, y, x - centre, width)
+    const snap = resolveRulerSnap(candidates, y, x - centre, width, point.value)
     if (snap) return { position: i, price: Number(snap.price.toFixed(2)), field: snap.field }
   }
   const price = basis === null ? point.value : unmirrorPrice(point.value, basis)
@@ -343,6 +343,27 @@ function grabRulerPoint(event: PointerEvent): boolean {
   rulerDrag = { index: hits[0].index, pointerId: event.pointerId }
   host.value.setPointerCapture(event.pointerId)
   return true
+}
+function resnapRulerPoints(): void {
+  const basis = activeMirrorBasis(), list = chart?.getDataList()
+  if (!list) return
+  rulerPoints.value = rulerPoints.value.map(p => {
+    const i = Math.max(0, Math.min(list.length - 1, Math.round(p.position))), bar = list[i]
+    if (!bar) return { ...p, field: undefined }
+    const real = basis === null ? bar : mirrorBar(bar, basis)
+    const candidates = ([['开',real.open],['高',real.high],['低',real.low],['收',real.close]] as const)
+      .map(([field,price]) => ({ field, price }))
+    // Toggling snap is an explicit conversion: keep the point's price identity and
+    // choose the OHLC value closest to what the user already placed.
+    const best = candidates.reduce((a,b) => Math.abs(b.price - p.price) < Math.abs(a.price - p.price) ? b : a)
+    return { position: i, price: Number(best.price.toFixed(2)), field: best.field }
+  })
+}
+function toggleRulerSnap(): void {
+  rulerSnap.value = !rulerSnap.value
+  // Turning snap on converts the points that are already placed. Turning it off keeps
+  // their snapped OHLC labels (and prices) until the user moves or edits an endpoint.
+  if (rulerSnap.value) resnapRulerPoints()
 }
 function editRuler(index: number, key: 'price' | 'position', value: number): void {
   const p = rulerPoints.value[index]
@@ -1705,7 +1726,7 @@ function typeLabel(name: string): string {
 function isMultiSelected(id: string): boolean { return multiSelectedIds.value.includes(id) }
 // 多选成员的端点视觉＝自绘锚点层（anchor-dot）：库 drawDefaultFigures 只为 hover/click 选中态绘制锚点，
 // box 选中的画线两者皆非、锚点根本不渲染（point 样式覆盖因此无效——用户验收实证）。dot 位置随
-// 选中集合变化/可见范围变化/指针拖动实时重算，视觉与库单选选中态锚点一致（黄芯白圈 18px）。
+// 选中集合变化/可见范围变化/指针拖动实时重算，视觉与库单选选中态锚点一致（黄芯白圈 10px）。
 const anchorDots = ref<Array<{ key: string; x: number; y: number }>>([])
 function updateAnchorDots(): void {
   if (!chart) { anchorDots.value = []; return }
@@ -2071,7 +2092,7 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
     </div>
   </Teleport>
   <div class="chart-wrap">
-    <PriceRuler v-if="rulerOn && rulerPlot" :points="projectedRuler" :plot="rulerPlot" :snap="rulerSnap" @toggle-snap="rulerSnap = !rulerSnap" @edit="editRuler" @close="closeMeasurement" @keydown.stop />
+    <PriceRuler v-if="rulerOn && rulerPlot" :points="projectedRuler" :plot="rulerPlot" :snap="rulerSnap" @toggle-snap="toggleRulerSnap" @edit="editRuler" @close="closeMeasurement" @keydown.stop />
     <MaSettingsDialog v-if="maSettingsOpen" @close="closeMaSettings" />
     <button v-if="maHistoryError" class="ma-history-error" role="alert" @click="ensureMaHistory">{{ maHistoryError }}，点击重试</button>
     <div ref="host" class="chart-host" tabindex="-1" :class="{ 'statistics-selecting': rulerOn || statisticsRect }"></div>
@@ -2094,7 +2115,7 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
       <button @click="removeViaMenu">{{ ctxMenu.batch ? `删除画线（${multiSelectedIds.length}）` : '删除画线' }}</button>
     </div>
     <!-- 多选成员锚点层：box 选中的画线库不绘制锚点（仅 hover/click 选中态绘制），自绘端点与单选选中态同视觉 -->
-    <div v-for="dot in anchorDots" :key="dot.key" class="anchor-dot" :style="{ left: `${dot.x - 9}px`, top: `${dot.y - 9}px` }"></div>
+    <div v-for="dot in anchorDots" :key="dot.key" class="anchor-dot" :style="{ left: `${dot.x - 5}px`, top: `${dot.y - 5}px` }"></div>
     <div v-if="editPanel" class="overlay-edit-panel" :style="{ left: `${editPanel.x}px`, top: `${editPanel.y}px` }">
       <div class="panel-title" title="按住标题栏拖动面板" @pointerdown="onPanelTitlePointerDown" @pointermove="onPanelTitlePointerMove" @pointerup="onPanelTitlePointerUp">编辑划线<span v-if="editForms.length > 1" class="panel-count">（{{ editForms.length }} 个）</span></div>
       <div v-if="editForms.length > 1" class="edit-tabs">
@@ -2195,8 +2216,8 @@ body.dark .overlay-edit-panel input[type='color'] { background: var(--control-ba
 body.dark .overlay-edit-panel .panel-actions button { background: var(--control-background); border-color: var(--surface-border); color: var(--text-secondary); }
 body.dark .overlay-edit-panel .panel-actions button:first-child { background: var(--surface-selected); border-color: var(--surface-border); color: var(--text-primary); }
 .multi-rect { position: absolute; border: 1px dashed #38bdf8; background: rgba(56,189,248,.08); pointer-events: none; z-index: 5; }
-/* 多选成员锚点：黄芯白圈 18px，与库单选选中态锚点（activeRadius 7 + border 2）同视觉；随 updateAnchorDots 重算 */
-.anchor-dot { position: absolute; width: 18px; height: 18px; border: 2px solid #ffffff; border-radius: 50%; background: #f5c343; pointer-events: none; z-index: 6; box-sizing: border-box; }
+/* 多选成员锚点：黄芯白圈 10px，与普通端点常态 8px/选中 11px 同一量级；随 updateAnchorDots 重算 */
+.anchor-dot { position: absolute; width: 10px; height: 10px; border: 1px solid #ffffff; border-radius: 50%; background: #f5c343; pointer-events: none; z-index: 6; box-sizing: border-box; }
 .edit-tabs { display: flex; flex-wrap: wrap; gap: 3px; }
 .edit-tabs button { border: 1px solid #d7dfe7; background: #fafcfd; padding: 3px 8px; font-size: var(--font-size-xs); color: #5c7187; border-radius: 3px; }
 .edit-tabs button.active { border-color: #2e8191; background: #eaf5f6; color: #245a72; font-weight: 600; }
