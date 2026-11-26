@@ -44,7 +44,7 @@
   "verification_refs": [
     "docs/verification/2026-11/CHART-UX-04/README.md"
   ],
-  "integration_ref": null,
+  "integration_ref": "25843d83740bc980eb2675389cb676375dad0bbc",
   "acceptance_ref": null
 }
 ```
