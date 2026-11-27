@@ -119,12 +119,18 @@ export function createDataRefreshCoordinator(
   options: CreateRefreshCoordinatorOptions = {},
 ) {
   const timeoutMs = options.timeoutMs ?? REFRESH_TIMEOUT_MS
-  const tdxSource = options.tdxSource ?? createTdxSource(config.tdxRoot)
+  // Getter, not the startup value: saving a new data directory in a hot-switch preview
+  // must affect the next status query and refresh without rebuilding the coordinator.
+  const tdxSource = options.tdxSource ?? createTdxSource(() => config.tdxRoot)
   const nowFn = options.now ?? (() => new Date())
   // undefined=内置官方2026离线日历；null=显式无日历（freshness 保守 unknown）
   const calendarBundle: CalendarBundle | null = options.calendar === undefined ? OFFICIAL_SSE_2026_BUNDLE : options.calendar
   let running: RunningTask | null = null
   let lastState: Exclude<RefreshState, 'running'> = 'idle'
+  // 数据代际：热切换数据根后递增，旧根扫描的迟到写入与旧状态一并作废。
+  let dataGeneration = 0
+  // 切换数据根后、新任务成功发布前的状态保护：旧 refresh log 已不代表当前根。
+  let statusInvalidated = false
   // SETUP-DRAIN-01：在途刷新任务完整生命周期（含 202 返回后的 watchdog/catch/finally 写库）
   // 的可观测 Promise；排空控制器据此等待真实完成。running 置 null 不等于任务结束。
   const inFlightTaskPromises = new Set<Promise<void>>()
@@ -147,7 +153,19 @@ export function createDataRefreshCoordinator(
   function complete(taskId: string, state: RefreshState, entry: RefreshLogEntry | null): void {
     if (running?.id !== taskId) return
     running = null
-    if (entry && state !== 'running') lastState = state as Exclude<RefreshState, 'running'>
+    if (entry && state !== 'running') {
+      lastState = state as Exclude<RefreshState, 'running'>
+      // 新数据根的首个完整批次成功后，状态才重新以当前根为准；失败则继续保护态。
+      if (state !== 'failed') statusInvalidated = false
+    }
+  }
+
+  /** 热切换数据根：作废旧任务屏障、旧状态与在途结果，下一次状态查询不再读旧根日志。 */
+  function invalidate(): void {
+    dataGeneration++
+    running = null
+    lastState = 'idle'
+    statusInvalidated = true
   }
 
   function entryToLastResult(entry: RefreshLogEntry): NonNullable<DataStatusPayload['lastResult']> {
@@ -163,10 +181,13 @@ export function createDataRefreshCoordinator(
 
   async function runTask(taskId: string, source: DailySource): Promise<void> {
     let timedOut = false
-    // 迟到写入屏障：超时或任务已结束（含新任务接管）后，任何迟到步骤一律不得再写库。
+    const runGeneration = dataGeneration
+    // 迟到写入屏障：超时、任务已结束或数据根已热切换后，任何迟到步骤一律不得再写库。
     // 检查与整批事务之间没有任何 await（node:sqlite 同步执行），事件循环不会插入其他写入。
-    const barrierOpen = (): boolean => !timedOut && running?.id === taskId
+    const barrierOpen = (): boolean => !timedOut && running?.id === taskId && dataGeneration === runGeneration
     const watchdog = setTimeout(() => {
+      // 热切换后旧任务已被作废：超时也不得再写失败日志，否则会盖掉新根的成功批次。
+      if (running?.id !== taskId || dataGeneration !== runGeneration) return
       timedOut = true
       const entry: RefreshLogEntry = {
         finishedAt: new Date().toISOString(),
@@ -294,7 +315,13 @@ export function createDataRefreshCoordinator(
     if (running) return { taskId: running.id, state: 'running', joined: true }
     const taskId = randomUUID()
     running = { id: taskId }
+    const startGeneration = dataGeneration
     const selection = await selectSource(tdxSource)
+    // 选择来源期间可能发生热切换：不能用旧根来源启动任务。
+    if (dataGeneration !== startGeneration || running?.id !== taskId) {
+      if (running?.id === taskId) running = null
+      return null
+    }
     if (!selection.source) {
       running = null
       return null
@@ -310,7 +337,11 @@ export function createDataRefreshCoordinator(
 
   async function getStatus(): Promise<DataStatusPayload> {
     const selection = await selectSource(tdxSource)
-    const { last, lastSuccess } = loadRefreshLog(database)
+    // 切换数据根后旧日志属于上一份行情目录，不能继续驱动 lastResult/新鲜度。
+    const log = statusInvalidated
+      ? { last: null, lastSuccess: null }
+      : loadRefreshLog(database)
+    const { last, lastSuccess } = log
     const state: RefreshState = running ? 'running' : lastState
     const source: DataSourceInfoPayload = selection.source
       ? { kind: selection.source.kind, name: selection.source.name, available: true }
@@ -321,6 +352,9 @@ export function createDataRefreshCoordinator(
     if (!selection.source) {
       needsUpdate = false
       reason = '未检测到可用数据源：通达信数据目录不可用，且未配置在线数据源'
+    } else if (statusInvalidated) {
+      needsUpdate = true
+      reason = '已切换数据目录，请更新日线以建立新的数据基线'
     } else if (lastSuccess?.sourceMaxDate == null) {
       needsUpdate = true
       reason = '尚未完成首次数据扫描，建议执行一次“更新日线”'
@@ -347,6 +381,12 @@ export function createDataRefreshCoordinator(
       sourceMaxDate: lastSuccess?.sourceMaxDate ?? null,
       calendar: calendarBundle?.calendar,
     })
+    if (statusInvalidated) {
+      freshness = {
+        ...freshness,
+        reason: `已切换数据目录，尚未完成新的数据扫描，无法确认新鲜度。${COMPLETENESS_NOTE}。`,
+      }
+    }
     // 来源失效降级（有界结构探测，非全盘扫描）：配置了 TDX 来源且已有成功扫描时，
     // 只要当前 vipdoc 不可达（selection 退化为 none）或日线目录结构不可读，
     // 沿用上次扫描的结果宣称 current/stale 都会误导（来源失效≠市场数据过期，
@@ -390,6 +430,8 @@ export function createDataRefreshCoordinator(
   return {
     start,
     getStatus,
+    /** 数据根热切换：旧任务与新状态不得再发布。 */
+    invalidate,
     /** 当前在途刷新任务的完整 Promise 快照（SETUP-DRAIN-01 排空观测用） */
     pendingTasks: (): readonly Promise<void>[] => [...inFlightTaskPromises],
   }

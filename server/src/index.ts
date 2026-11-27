@@ -103,6 +103,9 @@ export async function startTrainerServer(): Promise<StartedTrainerServer> {
   const url = await app.listen({ port: config.port, host: config.host })
   const address = app.server.address()
   if (!address || typeof address === 'string') throw new Error('Server did not bind a TCP port')
+  // PORT=0（隔离运行）时实际端口由内核分配；受保护端点用 Host 校验，必须写回真实端口，
+  // 否则浏览器访问 127.0.0.1:<实际端口> 会被 HOST_MISMATCH 拒绝。
+  config.port = address.port
   void diagnostics.log.append({
     type: 'lifecycle', action: 'server.started', source: 'server',
     data: { version: serverVersion(), port: address.port },

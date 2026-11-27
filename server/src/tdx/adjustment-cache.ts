@@ -135,8 +135,13 @@ export function applyAdjustmentChanges(database: DatabaseSync, changes: Adjustme
 export async function refreshAdjustmentCache(
   database: DatabaseSync,
   tdxRoot: string,
-): Promise<{ refreshed: boolean; events: number }> {
+  options: { beforeCommit?: () => boolean } = {},
+): Promise<{ refreshed: boolean; events: number; cancelled?: boolean }> {
   const changes = await scanAdjustmentChanges(database, tdxRoot)
+  // 与目录刷新同一保护：热切换后旧根扫描不得提交。检查与事务开启之间没有 await。
+  if (options.beforeCommit && !options.beforeCommit()) {
+    return { refreshed: false, events: 0, cancelled: true }
+  }
   database.exec('BEGIN IMMEDIATE')
   try {
     applyAdjustmentChanges(database, changes)

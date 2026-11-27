@@ -304,7 +304,7 @@ export interface SetupApplyAvailability {
   reason?: string
 }
 
-export function saveSetupChoice(root: string): Promise<{ saved: boolean; root: string; savedAt: string; apply: SetupApplyAvailability }> {
+export function saveSetupChoice(root: string): Promise<{ saved: boolean; root: string; savedAt: string; apply: SetupApplyAvailability; applied?: boolean }> {
   return request('/api/setup/save-choice', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

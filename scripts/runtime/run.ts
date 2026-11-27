@@ -4,6 +4,7 @@ import { mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
+import { saveTdxChoice } from '../../server/src/setup/saved-choice.js'
 
 const exec = promisify(execFile)
 export type RunMode = 'journey' | 'dev' | 'verify'
@@ -20,6 +21,8 @@ export interface RunManifest {
   artifactsDir: string
   readyFile: string
   tdxRoot?: string
+  /** 预览热切换：保存目录后服务端立即生效（仍需 dataDir 保存选择） */
+  tdxHotSwitch?: boolean
   baseURL?: string
   port?: number
   commit: string
@@ -68,6 +71,7 @@ function validateManifest(value: unknown, path?: string): asserts value is RunMa
   }
   if (path && resolve(path) !== run.manifestPath) throw new Error('Runtime manifestPath does not match the file being read')
   if (run.tdxRoot !== undefined && (typeof run.tdxRoot !== 'string' || !isAbsolute(run.tdxRoot))) throw new Error('Invalid runtime tdxRoot')
+  if (run.tdxHotSwitch !== undefined && typeof run.tdxHotSwitch !== 'boolean') throw new Error('Invalid runtime tdxHotSwitch')
   if (run.port !== undefined && (!Number.isInteger(run.port) || run.port < 1 || run.port > 65535)) throw new Error('Invalid runtime port')
   if ((run.baseURL === undefined) !== (run.port === undefined)
     || (run.port !== undefined && run.baseURL !== `http://127.0.0.1:${run.port}`)) throw new Error('Invalid runtime baseURL')
@@ -95,7 +99,7 @@ export async function readRun(path: string): Promise<RunManifest> {
   return run
 }
 
-export async function createRun(root: string, mode: RunMode, options: { tdxRoot?: string } = {}): Promise<RunManifest> {
+export async function createRun(root: string, mode: RunMode, options: { tdxRoot?: string; tdxHotSwitch?: boolean } = {}): Promise<RunManifest> {
   root = await realpath(resolve(root))
   const runId = `run-${randomUUID()}`
   const runDir = join(root, '.runs', runId)
@@ -107,9 +111,13 @@ export async function createRun(root: string, mode: RunMode, options: { tdxRoot?
     schemaVersion: 1, runId, mode, root, runDir, manifestPath: join(runDir, 'manifest.json'),
     databasePath: join(runDir, 'trainer.sqlite'), webDir: join(runDir, 'web'), serverDir: join(runDir, 'server'),
     artifactsDir: join(runDir, 'artifacts'), readyFile: join(runDir, 'ready.json'),
-    ...(options.tdxRoot ? { tdxRoot: resolve(options.tdxRoot) } : {}), commit, createdAt: new Date().toISOString(),
+    ...(options.tdxRoot ? { tdxRoot: resolve(options.tdxRoot) } : {}),
+    ...(options.tdxHotSwitch ? { tdxHotSwitch: true } : {}), commit, createdAt: new Date().toISOString(),
   }
   await Promise.all([run.webDir, run.serverDir, run.artifactsDir].map(path => mkdir(path)))
+  // Seed the saved choice before the server starts, so a hot-switch preview opens
+  // on the same frozen data it was launched with and later saves can replace it.
+  if (run.tdxHotSwitch && run.tdxRoot) await saveTdxChoice(run.runDir, run.tdxRoot)
   await saveRun(run)
   return run
 }
@@ -121,7 +129,8 @@ export function runEnv(run: RunManifest): NodeJS.ProcessEnv {
     TRAINER_DB: run.databasePath, TRAINER_STATIC_DIR: run.webDir, TRAINER_READY_FILE: run.readyFile,
     TRAINER_BASE_URL: run.baseURL ?? '',
     TRAINER_VERIFY_DIR: run.artifactsDir,
-    TDX_ROOT: run.tdxRoot ?? '', OPEN_BROWSER: '0', HOST: '127.0.0.1', PORT: '0',
+    ...(run.tdxHotSwitch ? { TRAINER_DATA_DIR: run.runDir, TRAINER_TDX_HOT_SWITCH: '1' } : {}),
+    TDX_ROOT: run.tdxHotSwitch ? '' : run.tdxRoot ?? '', OPEN_BROWSER: '0', HOST: '127.0.0.1', PORT: '0',
   }
 }
 

@@ -911,6 +911,46 @@ describe('data status freshness integration', () => {
 // ===== SETUP-DRAIN-01：在途刷新任务完整生命周期可观测（202 返回后的后台 Promise） =====
 
 describe('SETUP-DRAIN-01: 在途刷新任务生命周期可观测', () => {
+  it('invalidate 作废旧任务且不写旧根日志，状态回到待更新基线', async () => {
+    const database = new DatabaseSync(':memory:')
+    migrateDatabase(database)
+    let releaseScan!: (outcome: ScanOutcome) => void
+    const unregister = registerOnlineSource(fakeOnlineSource('代际作废在线源', (): Promise<ScanOutcome> => new Promise<ScanOutcome>(resolve => { releaseScan = resolve })))
+    try {
+      const coordinator = createDataRefreshCoordinator(
+        database,
+        { host: '127.0.0.1', port: 0, databasePath: ':memory:', tdxRoot: null },
+        { timeoutMs: 5_000 },
+      )
+      expect(await coordinator.start()).not.toBeNull()
+      expect(coordinator.pendingTasks().length).toBe(1)
+
+      coordinator.invalidate()
+      const invalidatedStatus = await coordinator.getStatus() as unknown as StatusBody
+      expect(invalidatedStatus.state).toBe('idle')
+      expect(invalidatedStatus.needsUpdate).toBe(true)
+      expect(invalidatedStatus.reason).toContain('已切换数据目录')
+      expect(invalidatedStatus.lastResult).toBeNull()
+      expect(invalidatedStatus.lastCheckedAt).toBeNull()
+
+      // 旧扫描此时才返回：不得提交、不得写刷新日志、不得覆盖新状态。
+      releaseScan({
+        kind: 'online', name: '代际作废在线源', totalStocks: 0,
+        added: 0, removed: 0, revised: 0, sourceMaxDate: null, baseline: true, files: [],
+      } as ScanOutcome)
+      await waitFor(() => coordinator.pendingTasks().length === 0)
+
+      const settled = await coordinator.getStatus() as unknown as StatusBody
+      expect(settled.state).toBe('idle')
+      expect(settled.lastResult).toBeNull()
+      expect(settled.lastCheckedAt).toBeNull()
+      expect(settled.reason).toContain('已切换数据目录')
+    } finally {
+      unregister()
+      database.close()
+    }
+  })
+
   it('pendingTasks 在 start 后可见完整任务 Promise；完成/失败后清空；running 置 null 不等于任务结束', async () => {
     const database = new DatabaseSync(':memory:')
     migrateDatabase(database)

@@ -1,0 +1,110 @@
+{
+  "width": 1024,
+  "height": 680,
+  "edge": "154.0.4258.37",
+  "frameHeight": 580,
+  "hostHeight": 580,
+  "mainHeight": 233,
+  "plotWidth": 586,
+  "axisWidth": 58,
+  "rightGap": 26,
+  "rail": 0,
+  "ticks": [
+    "1,300.00",
+    "1,400.00",
+    "1,500.00",
+    "1,600.00",
+    "1,700.00",
+    "1,800.00",
+    "1,900.00"
+  ],
+  "panes": [
+    {
+      "id": "candle_pane",
+      "name": "candle_pane",
+      "width": 644,
+      "height": 233,
+      "left": 0,
+      "right": 0,
+      "top": 0,
+      "bottom": 0
+    },
+    {
+      "id": "indicator_pane_1795537035599_2",
+      "name": "VOL",
+      "width": 644,
+      "height": 106,
+      "left": 0,
+      "right": 0,
+      "top": 234,
+      "bottom": 0
+    },
+    {
+      "id": "indicator_pane_1795537035600_2",
+      "name": "MACD",
+      "width": 644,
+      "height": 106,
+      "left": 0,
+      "right": 0,
+      "top": 341,
+      "bottom": 0
+    },
+    {
+      "id": "indicator_pane_1795537035600_5",
+      "name": "KDJ",
+      "width": 644,
+      "height": 106,
+      "left": 0,
+      "right": 0,
+      "top": 448,
+      "bottom": 0
+    }
+  ],
+  "axes": [
+    {
+      "pane": "candle_pane",
+      "width": 58,
+      "ticks": [
+        "1,300.00",
+        "1,400.00",
+        "1,500.00",
+        "1,600.00",
+        "1,700.00",
+        "1,800.00",
+        "1,900.00"
+      ],
+      "required": 53
+    },
+    {
+      "pane": "VOL",
+      "width": 58,
+      "ticks": [
+        "3M",
+        "9M",
+        "15M"
+      ],
+      "required": 30.798828125
+    },
+    {
+      "pane": "MACD",
+      "width": 58,
+      "ticks": [
+        "-20.0000",
+        "40.0000",
+        "100.0000"
+      ],
+      "required": 57.1484375
+    },
+    {
+      "pane": "KDJ",
+      "width": 58,
+      "ticks": [
+        "0.0000",
+        "60.0000",
+        "120.0000"
+      ],
+      "required": 57.1484375
+    }
+  ],
+  "date": "2025-01-03"
+}

@@ -44,6 +44,22 @@ async function projectFixture() {
   return root
 }
 
+async function hotSwitchFixture() {
+  const root = await temporaryRoot()
+  const dataDir = join(root, 'run-data')
+  const tdxRoot = join(root, 'tdx-snapshot')
+  await mkdir(join(tdxRoot, 'vipdoc', 'sh', 'lday'), { recursive: true })
+  await mkdir(join(tdxRoot, 'T0002', 'hq_cache'), { recursive: true })
+  await mkdir(dataDir, { recursive: true })
+  const day = Buffer.alloc(32)
+  day.writeInt32LE(20260916, 0); day.writeInt32LE(1500, 4); day.writeInt32LE(1520, 8)
+  day.writeInt32LE(1490, 12); day.writeInt32LE(1510, 16); day.writeFloatLE(1000, 20); day.writeInt32LE(100, 24)
+  await writeFile(join(tdxRoot, 'vipdoc', 'sh', 'lday', 'sh600519.day'), day)
+  await writeFile(join(dataDir, 'saved-tdx-choice.json'), JSON.stringify({
+    version: 1, root: tdxRoot, savedAt: '2026-11-26T00:00:00.000Z', inspectedAt: '2026-11-26T00:00:00.000Z',
+  }))
+  return { root, dataDir, tdxRoot }
+}
 describe('isolated runtime configuration', () => {
   it('refuses an identified run without every explicit writable path', async () => {
     vi.stubEnv('TRAINER_RUN_ID', 'test-run')
@@ -63,8 +79,32 @@ describe('isolated runtime configuration', () => {
     vi.stubEnv('PORT', '0')
     expect(await loadConfig()).toMatchObject({ port: 0, tdxRoot: null })
   })
-})
 
+  it('loads a saved data root for a hot-switch preview without scanning personal directories', async () => {
+    const { root, dataDir, tdxRoot } = await hotSwitchFixture()
+    vi.stubEnv('TRAINER_RUN_ID', 'hot-switch-run')
+    vi.stubEnv('TRAINER_DB', join(root, 'hot.sqlite'))
+    vi.stubEnv('TRAINER_STATIC_DIR', join(root, 'web'))
+    vi.stubEnv('TRAINER_READY_FILE', join(root, 'ready.json'))
+    vi.stubEnv('TRAINER_DATA_DIR', dataDir)
+    vi.stubEnv('TRAINER_TDX_HOT_SWITCH', '1')
+    vi.stubEnv('TDX_ROOT', '')
+    vi.stubEnv('PORT', '0')
+    expect(await loadConfig()).toMatchObject({
+      port: 0, tdxRoot, tdxSource: 'saved-choice', tdxHotSwitch: true, dataDir,
+    })
+  })
+
+  it('requires an explicit writable data directory for a hot-switch preview', async () => {
+    vi.stubEnv('TRAINER_RUN_ID', 'hot-switch-run')
+    vi.stubEnv('TRAINER_DB', join(await temporaryRoot(), 'hot.sqlite'))
+    vi.stubEnv('TRAINER_STATIC_DIR', join(await temporaryRoot(), 'web'))
+    vi.stubEnv('TRAINER_READY_FILE', join(await temporaryRoot(), 'ready.json'))
+    vi.stubEnv('TRAINER_DATA_DIR', '')
+    vi.stubEnv('TRAINER_TDX_HOT_SWITCH', '1')
+    await expect(loadConfig()).rejects.toThrow(/TRAINER_DATA_DIR/)
+  })
+})
 describe('runtime namespaces', () => {
   it('allocates concurrent manifests and ignores inherited writable paths', async () => {
     const { createRun, readRun, runEnv } = await import('../../scripts/runtime/run.js')
@@ -86,6 +126,20 @@ describe('runtime namespaces', () => {
     expect(runEnv(one).TRAINER_BASE_URL).toBe('http://127.0.0.1:43123')
   })
 
+  it('seeds and re-reads a hot-switch run without changing journey defaults', async () => {
+    const { createRun, readRun, runEnv } = await import('../../scripts/runtime/run.js')
+    const { root, tdxRoot } = await hotSwitchFixture()
+    const run = await createRun(root, 'dev', { tdxRoot, tdxHotSwitch: true })
+    expect(run.tdxHotSwitch).toBe(true)
+    expect(await readRun(run.manifestPath)).toMatchObject({ tdxHotSwitch: true, tdxRoot })
+    const env = runEnv(run)
+    expect(env).toMatchObject({ TRAINER_DATA_DIR: run.runDir, TRAINER_TDX_HOT_SWITCH: '1', TDX_ROOT: '' })
+    const stored = JSON.parse(await readFile(join(run.runDir, 'saved-tdx-choice.json'), 'utf8')) as { root: string }
+    expect(stored.root).toBe(tdxRoot)
+    const plain = await createRun(root, 'journey')
+    expect(runEnv(plain).TDX_ROOT).not.toBe(undefined)
+    expect(runEnv(plain).TRAINER_TDX_HOT_SWITCH).toBeUndefined()
+  })
   it('rejects manifests whose writable paths escape their run directory', async () => {
     const { createRun, readRun } = await import('../../scripts/runtime/run.js')
     const root = await temporaryRoot()

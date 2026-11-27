@@ -36,6 +36,9 @@ export interface AppConfig {
    *  训练数据目录设置（/api/settings/data-dir）写回该文件的 dataDir 字段，重启生效。
    *  可选字段：测试直接构造 AppConfig 时省略＝独立运行。 */
   launcherConfigPath?: string | null
+  /** 预览/验收专用热切换：运行中保存行情目录选择后立即生效，无需重启。
+   *  仅由 runtime preview 通过 TRAINER_TDX_HOT_SWITCH=1 显式开启；默认关闭。 */
+  tdxHotSwitch?: boolean
 }
 
 const TDX_SOURCE_LABELS: readonly TdxRootSource[] = ['env', 'explicit-config', 'saved-choice']
@@ -72,6 +75,9 @@ export async function loadConfig(): Promise<AppConfig> {
     }
   }
   const dataDir = explicitAbsolutePath('TRAINER_DATA_DIR')
+  // 热切换需要保存用户选择，因此必须由运行器显式指定可写运行目录；不接受猜测目录。
+  const tdxHotSwitch = !!runId && process.env.TRAINER_TDX_HOT_SWITCH?.trim() === '1'
+  if (tdxHotSwitch && !dataDir) throw new Error('TRAINER_DATA_DIR must be an explicit absolute path when TRAINER_TDX_HOT_SWITCH=1')
   const industryMapPath = explicitAbsolutePath('TRAINER_INDUSTRY_MAP')
   const databasePath = process.env.TRAINER_DB ?? join(homedir(), '.a-share-kline-trainer', 'trainer.sqlite')
   const configuredRoot = process.env.TDX_ROOT?.trim()
@@ -83,7 +89,15 @@ export async function loadConfig(): Promise<AppConfig> {
 
   let tdxRoot: string | null = null
   let tdxSource: TdxRootSource | null = null
-  if (runId) {
+  if (runId && tdxHotSwitch) {
+    // 预览/验收专用：仍不扫描默认安装目录，但允许读取运行目录里的显式选择，
+    // 这样设置页保存后可以立即刷新行情，而不必重启整个运行。
+    const savedChoice = await readSavedTdxChoice(dataDir!)
+    const effective = resolveEffectiveTdxRoot({ envTdxRoot: null, explicitConfigTdxRoot: null, savedChoice })
+    const validated = effective ? await discoverTdxRoot([effective.root]) : null
+    tdxRoot = validated?.root ?? null
+    tdxSource = tdxRoot ? effective!.source : null
+  } else if (runId) {
     // 启动器托管/隔离运行：目录与来源完全由启动器解析后注入；这里只做结构校验，
     // 绝不读取本机默认候选或 saved-choice（隔离与可测试性的根约束）。
     const discovery = configuredRoot ? await discoverTdxRoot([configuredRoot]) : null
@@ -121,5 +135,6 @@ export async function loadConfig(): Promise<AppConfig> {
     controlToken: process.env.TRAINER_CONTROL_TOKEN?.trim() || null,
     // 启动器托管运行注入其配置文件路径（绝对）；独立运行为 null，数据目录设置端点据此 409
     launcherConfigPath: explicitAbsolutePath('TRAINER_CONFIG_PATH'),
+    tdxHotSwitch,
   }
 }

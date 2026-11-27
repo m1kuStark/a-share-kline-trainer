@@ -1,0 +1,108 @@
+{
+  "rows": [
+    {
+      "id": "CHART-RULER-02-1",
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::RULER-ENTRY 右拖松手直接统计；静止右击和 Shift 两击均不选区",
+        "e2e/chart-analysis.spec.ts::right drag alone calculates inclusive ranges without requests or viewport/drawing changes",
+        "e2e/chart-analysis.spec.ts::statistics and persistent quote fit both themes and desktop sizes; drawing right-click retains priority"
+      ],
+      "status": "covered",
+      "ears": "WHEN 用户进入对应场景 THE SYSTEM SHALL 仅右键拖拽调用区间统计；静止右键保留其他功能，Shift 点击不启动选区。"
+    },
+    {
+      "id": "CHART-RULER-02-2",
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::RULER-FREE 同柱空白两价可拖、可精确改位置和价格，不显示成交量",
+        "e2e/chart-analysis.spec.ts::RULER-SNAP 真实刻度与镜像邻近高收：只有明确最近的价吸附，关闭后允许右侧留白",
+        "server/test/price-ruler.test.ts::keeps A→B sign independent of horizontal direction and refuses zero denominator"
+      ],
+      "status": "covered",
+      "ears": "WHEN 用户进入对应场景 THE SYSTEM SHALL 自由端点允许同柱、空白、反向；吸附可关闭、两端可拖动和精确编辑，仅计算价差涨幅。"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::right drag alone calculates inclusive ranges without requests or viewport/drawing changes"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 主图只用右拖统计含首尾 K 线。",
+      "status": "covered",
+      "id": "STATS-RANGE-CORE"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::recording replay supports statistics with no training writes"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 只读统计不改视图和画线或写训练。",
+      "status": "covered",
+      "id": "STATS-READONLY-NO-PERSIST"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::右键拖动 K 线形成区间统计：起止收盘/K线数/区间高低，拖动边界实时更新"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 整柱以当前周期的起止收盘、根数、高低计算。",
+      "status": "covered",
+      "id": "MEASURE-BAR-RANGE-FIELDS"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::右键拖动 K 线形成区间统计：起止收盘/K线数/区间高低，拖动边界实时更新"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 整柱统计的边界拖动实时重算。",
+      "status": "covered",
+      "id": "MEASURE-EDGE-DRAG-LIVE"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::RULER-FREE 同柱空白两价可拖、可精确改位置和价格，不显示成交量",
+        "e2e/chart-analysis.spec.ts::right drag alone calculates inclusive ranges without requests or viewport/drawing changes"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 整柱按日期归一，自由尺按 A 到 B 计算。",
+      "status": "covered",
+      "id": "MEASURE-REVERSE-NORMALIZE"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::RULER-ENTRY 右拖松手直接统计；静止右击和 Shift 两击均不选区"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 静止右键和 Shift 左击不建统计，只有右拖。",
+      "status": "covered",
+      "id": "MEASURE-ENTRY-REMOVED"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::RULER-PREPEND 延迟历史返回时取消已按住的右拖，不能把旧柱序交给新序列"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 视窗变更撤销在途右拖，不跨历史前插。",
+      "status": "covered",
+      "id": "MEASURE-PRECEDENCE-CLEANUP"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::RULER-ABS 普通与镜像的非 OHLC 绝对实价：同柱空白与右侧留白独立校验 A、B 和差额"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 镜像自由尺反算真实价。",
+      "status": "covered",
+      "id": "MEASURE-REAL-PRICE-MIRROR"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::recording replay supports statistics with no training writes"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 回放可统计，不写训练。",
+      "status": "covered",
+      "id": "MEASURE-REPLAY-READONLY"
+    },
+    {
+      "test_ids": [
+        "e2e/chart-analysis.spec.ts::RULER-CANCEL 右拖过程中滚轮作废旧选区；下次右拖有效，面板内滚轮只滚列表"
+      ],
+      "ears": "WHEN 本图表交互发生 THE SYSTEM SHALL 绘图与尺各守手势，滚轮作废旧选区。",
+      "status": "covered",
+      "id": "PAN-GESTURE-ARBITRATION"
+    }
+  ],
+  "schema_version": "harness-matrix-v1",
+  "spec_source": "维护者 2026-11-24 反馈；独立候选，不替换 main 的历史矩阵",
+  "module": "CHART-RULER-02"
+}

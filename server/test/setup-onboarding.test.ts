@@ -77,6 +77,7 @@ async function buildApp(
   stubs: StubSetup = {},
   configOverrides: Partial<AppConfig> = {},
   env: Record<string, string | undefined> = {},
+  captured?: { config?: AppConfig },
 ): Promise<FastifyInstance> {
   const previous: Array<[string, string | undefined]> = []
   for (const [key, value] of Object.entries(env)) previous.push([key, process.env[key]])
@@ -87,7 +88,9 @@ async function buildApp(
   const app = Fastify()
   const database = new DatabaseSync(':memory:')
   migrateDatabase(database)
-  await registerApi(app, makeConfig(configOverrides), database, {
+  const config = makeConfig(configOverrides)
+  if (captured) captured.config = config
+  await registerApi(app, config, database, {
     setup: {
       directoryPicker: stubs.directoryPicker,
       inspect: stubs.inspect ?? (async roots => roots.map(root => makeCheck(root))),
@@ -235,6 +238,29 @@ describe('POST /api/setup/save-choice', () => {
     } finally { await app.close() }
   })
 
+  it('applies a saved root immediately for a hot-switch preview without an active training', async () => {
+    const dataDir = await tempDataDir()
+    const captured: { config?: AppConfig } = {}
+    const app = await buildApp(
+      { inspectOne: async root => makeCheck(root) },
+      { dataDir, runId: 'run-00000000-0000-0000-0000-000000000009', tdxSource: 'saved-choice', tdxRoot: 'D:\\old_tdx', tdxHotSwitch: true },
+      {},
+      captured,
+    )
+    try {
+      const response = await app.inject({
+        method: 'POST', url: '/api/setup/save-choice', headers: BROWSER_HEADERS,
+        payload: { root: 'D:\\new_tdx' },
+      })
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({
+        saved: true, root: 'D:\\new_tdx', applied: true,
+        apply: { available: false, reason: '已即时生效，无需重启' },
+      })
+      expect(captured.config?.tdxRoot).toBe('D:\\new_tdx')
+      expect(captured.config?.tdxSource).toBe('saved-choice')
+    } finally { await app.close() }
+  })
   it('keeps the previous choice file and returns 400 when re-inspection fails', async () => {
     const dataDir = await tempDataDir()
     await writeFile(join(dataDir, 'saved-tdx-choice.json'), JSON.stringify({
