@@ -1,11 +1,11 @@
 # ENG-ACCEPT-01 可复用验收门禁与红灯盘点
 
-日期：2026-11-28（Asia/Shanghai）；任务：[ENG-ACCEPT-01](../../../work-items/tasks/ENG-ACCEPT-01.md)。工作树 `D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\ENG-ACCEPT-01`，分支 `task/ENG-ACCEPT-01`，基线 `e22fc554766982b1189994e228de4e795b2bb120`；Windows 10.0.26200 / Node v24.15.0。
+日期：2026-11-28（Asia/Shanghai）；任务：[ENG-ACCEPT-01](../../../work-items/tasks/ENG-ACCEPT-01.md)。工作树 `D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\ENG-ACCEPT-01`，分支 `task/ENG-ACCEPT-01`，代码提交 `0f10d9b08f45de7a5f65b796d987c5365cb131a3`（基线 `e22fc55`）；Windows 10.0.26200 / Node v24.15.0。
 
 ## 结论
 
 - 可复用最小验收运行器、最小 Playwright spec 模板、独立报告页与红灯清单已落盘。
-- 服务端门禁在本工作树通过：生产构建、独立 SQLite、冻结样本逐文件 SHA-256、manifest 所有权、health、`data-dir` 生效目录、进程清理全部确认，个人库前后指纹一致。
+- 服务端门禁在干净提交上通过：生产构建、独立 SQLite、冻结样本逐文件 SHA-256、manifest 所有权、health、`data-dir` 生效目录、进程清理全部确认，个人库前后指纹一致。
 - 条件单矩阵补了 6 个创建/范围快照测试和 1 个既有覆盖的显式绑定；剩余 3 个订单语义行与 1 个 proposed_default 未擅自实现。
 - runtime-isolation 取消用例仍是本机红灯：Windows 进程树清理延迟超过 20s 树杀与 45s 取消预算。未改产品语义、未删断言、未降低门禁。
 - 浏览器最小门禁未由本任务启动，按边界留给主代理串行执行。
@@ -15,26 +15,28 @@
 | 命令 | 退出码 | 结果 |
 |---|---|---|
 | `npm run acceptance:test` | 0 | 5 pass / 0 fail，约 392ms |
-| `node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\MySoftWares\TDX --title "ENG-ACCEPT-01 server gate" --no-browser` | 0 | `gate-20261127T174046Z-966e59b4`，passed，10015ms |
+| `node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\MySoftWares\TDX --title "ENG-ACCEPT-01 clean commit gate" --no-browser` | 0 | `gate-20261127T175054Z-ba88ccff`，干净提交，passed，8956ms |
 | `$env:TRAINER_DB='<worktree>\.runs\acceptance\test-trainer.sqlite'; node node_modules/vitest/vitest.mjs run server/test/conditional-orders.test.ts server/test/train-range-preview.test.ts --config server/vitest.config.ts --reporter=verbose` | 0 | 2 files / 35 tests passed，11.69s |
 | `node node_modules/vitest/vitest.mjs run server/test/runtime-isolation.test.ts --config server/vitest.config.ts --reporter=verbose` | 1 | 18 tests，1 failed / 17 passed，48.61s |
+| `npm run docs:impact -- --base e22fc55 --task ENG-ACCEPT-01` | 0 | 18 个变更路径，0 errors / 0 warnings |
+| `npm run docs:check` / `npm run docs:status -- --check` | 1 | `docs/status.md` 生成区已过期；按边界由集成人回填 |
 | `node node_modules/tsx/dist/cli.mjs scripts/acceptance/report.ts --root .` | 运行中 | 报告页 `http://127.0.0.1:4789/`，`/health` 返回 ok |
 
-首次门禁尝试 `gate-20261127T174017Z-3dcbe5fb` 因 `verifyFrozenSnapshot is not defined` 失败；补 import 后重跑通过，失败与复跑证据均保留。字面命令、环境与退出码另见 [result.json](result.json)。
+首次门禁尝试 `gate-20261127T174017Z-3dcbe5fb` 因 `verifyFrozenSnapshot is not defined` 失败；补 import 后重跑通过，失败与复跑证据均保留。提交前门禁 `gate-20261127T174046Z-966e59b4` 因改动未提交而把 `target-clean` 记为 warning；提交后在干净树复跑得到 `ba88ccff`。字面命令、环境与退出码另见 [result.json](result.json)。
 
-## 服务端门禁证据
+## 干净提交门禁证据
 
-`gate-20261127T174046Z-966e59b4`：
+`gate-20261127T175054Z-ba88ccff`：
 
-- branch/commit：`task/ENG-ACCEPT-01` @ `e22fc554766982b1189994e228de4e795b2bb120`
-- run：`run-3677f184-7d9c-4ff5-9ac8-a7c98a26187e`，URL `http://127.0.0.1:14333`，pid 65812
-- 构建：production，约 8s
-- 冻结快照：cutoff 2026-09-16，6 个文件，25,236,656 bytes，逐文件 SHA-256 复核
-- 检查：15 项全部通过（tdx-source、target-branch、target-clean warning、environment、run-manifest、database-isolated、snapshot-frozen、manifest-owner、build、server-healthy、effective-dir、manifest-roundtrip、browser skipped、personal-db、cleanup）
+- branch/commit：`task/ENG-ACCEPT-01` @ `0f10d9b08f45de7a5f65b796d987c5365cb131a3`，dirty=false
+- run：`run-feba6594-5c26-4e0c-a97a-93e4f48f00b1`，URL `http://127.0.0.1:1084`，pid 20416
+- 构建：production，7s
+- 冻结快照：cutoff 2026-09-16，6 个文件，24.07 MB，逐文件 SHA-256 复核
+- 检查：15 项全部通过（tdx-source、target-branch、environment、run-manifest、database-isolated、snapshot-frozen、manifest-owner、build、server-healthy、effective-dir、manifest-roundtrip、browser skipped、personal-db、cleanup；无 target-clean warning）
 - 清理：serverStopped / pidReaped / healthClosed / readyFileRemoved / lockRemoved 均为 true，error=null
 - 个人库：运行前后指纹一致
 
-证据目录 `.runs/acceptance/gate-20261127T174046Z-966e59b4/`（gate.json、gate.md；不入 Git）。
+改动前门禁 `gate-20261127T174046Z-966e59b4`（commit `e22fc55` + 未提交改动，target-clean warning）同样 15 项通过，保留为首次通过证据。证据目录 `.runs/acceptance/gate-*` 不入 Git。
 
 ## 条件单矩阵
 
@@ -43,7 +45,7 @@
 - `server/test/conditional-orders.test.ts`：3 个 tier 创建快照（close-only off、open_close off、open_close on）。
 - `server/test/train-range-preview.test.ts`：4 个 range/bars 创建快照（preset close-only off/on、preset open_close off、bars count5 open_close on）。
 
-剩余 open：CREATE-* 中除已补的 7 行外无；`ORDER-DOWN-LIMIT-REACHED`、`ORDER-RESOURCE-REJECT`、`ORDER-RAW-ADJUST` 需要更细的成交/资源/复权夹具，可能暴露产品缺陷，未在本任务实现；`ORDER-TPLUS1-SELL` 为 proposed_default，需用户确认。矩阵文件未编辑，test_ids 由集成人回填。
+剩余 open：`ORDER-DOWN-LIMIT-REACHED`、`ORDER-RESOURCE-REJECT`、`ORDER-RAW-ADJUST` 需要更细的成交/资源/复权夹具，可能暴露产品缺陷，未在本任务实现；`ORDER-TPLUS1-SELL` 为 proposed_default，需用户确认。矩阵文件未编辑，test_ids 由集成人回填。
 
 ## 已知红灯
 
@@ -58,9 +60,15 @@ npm run acceptance:gate -- --branch task/ENG-ACCEPT-01 --tdx-root D:\MySoftWares
 
 报告页 `http://127.0.0.1:4789/` 汇总以上门禁与红灯，数据源为 `.runs/acceptance/*/gate.json` 与 [red-lights.json](../../../../scripts/acceptance/red-lights.json)。
 
+## 文档与类型检查
+
+- `docs:impact`：0 errors / 0 warnings，18 个变更路径（10 个运行代码/配置/测试路径）。
+- `docs:check` 与 `docs:status -- --check`：1 error，均为 `docs/status.md` 生成区过期。新增任务卡与验证记录使派生状态变化，但按任务边界不编辑 `docs/status.md`，由集成人运行 `npm run docs:status` 后复跑。最初两条验收文档链接错误已修复。
+- 对 acceptance 脚本的 `tsc --noEmit`：仅 `scripts/runtime/run.ts:177` 的既有 `number|undefined` 类型错误；本任务新增/修改文件无类型错误，该文件未改动。
+
 ## 未执行与边界
 
 - 未启动浏览器 Journey；不能据此宣称用户可见流程或整轮 E2E 通过。
 - 未执行完整 `npm test`、`npm run build`、桌面与打包测试；本轮只覆盖门禁运行器与定向条件单测试。
 - 未修改共享矩阵、`docs/status.md`、`docs/work-items/README.md`，未合并/推送/发布。
-- 门禁证据绑定基线提交，但运行时工作树含本任务改动（target-clean 为 warning）；提交后应以最终提交复跑一次，消除 dirty 歧义。
+- 门禁证据绑定代码提交 `0f10d9b`；本验证 README 与 `result.json` 由后续文档提交收录，不改写测试事实。
