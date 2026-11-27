@@ -8,13 +8,14 @@
 - 服务端门禁在干净提交上通过：生产构建、独立 SQLite、冻结样本逐文件 SHA-256、manifest 所有权、health、`data-dir` 生效目录、进程清理全部确认，个人库前后指纹一致。
 - 条件单矩阵补了 6 个创建/范围快照测试和 1 个既有覆盖的显式绑定；剩余 3 个订单语义行与 1 个 proposed_default 未擅自实现。
 - runtime-isolation 取消用例仍是本机红灯：Windows 进程树清理延迟超过 20s 树杀与 45s 取消预算。未改产品语义、未删断言、未降低门禁。
-- 浏览器最小门禁未由本任务启动，按边界留给主代理串行执行。
+- 浏览器最小门禁已由 root 串行执行并通过：gate-20261127T175525Z-9b4f62f6，commit c368a51，14 项检查全过（含 browser、cleanup、personal-db），run-38491dea，端口 3453；整轮 Journey 仍未复验。
 
 ## 命令与结果
 
 | 命令 | 退出码 | 结果 |
 |---|---|---|
 | `npm run acceptance:test` | 0 | 5 pass / 0 fail，约 392ms |
+| `npm run acceptance:gate -- --branch task/ENG-ACCEPT-01 --tdx-root <冻结样本> --title "ENG-ACCEPT-01 browser gate"` | 0 | `gate-20261127T175525Z-9b4f62f6`，passed，14 项检查全过，run-38491dea，端口 3453 |
 | `node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\MySoftWares\TDX --title "ENG-ACCEPT-01 clean commit gate" --no-browser` | 0 | `gate-20261127T175054Z-ba88ccff`，干净提交，passed，8956ms |
 | `$env:TRAINER_DB='<worktree>\.runs\acceptance\test-trainer.sqlite'; node node_modules/vitest/vitest.mjs run server/test/conditional-orders.test.ts server/test/train-range-preview.test.ts --config server/vitest.config.ts --reporter=verbose` | 0 | 2 files / 35 tests passed，11.69s |
 | `node node_modules/vitest/vitest.mjs run server/test/runtime-isolation.test.ts --config server/vitest.config.ts --reporter=verbose` | 1 | 18 tests，1 failed / 17 passed，48.61s |
@@ -37,6 +38,13 @@
 - 个人库：运行前后指纹一致
 
 改动前门禁 `gate-20261127T174046Z-966e59b4`（commit `e22fc55` + 未提交改动，target-clean warning）同样 15 项通过，保留为首次通过证据。证据目录 `.runs/acceptance/gate-*` 不入 Git。
+
+## 集成人串行浏览器门禁
+
+- 门禁：`gate-20261127T175525Z-9b4f62f6`，目标 `task/ENG-ACCEPT-01` @ `c368a51f1c1d018eb46743ad2befce54695e123e`，dirty=false。
+- 结果：passed；production 构建 7s；run `run-38491dea-ff00-4842-90e5-c6dfd6e73371`，URL `http://127.0.0.1:3453`（已清理）。
+- 14 项检查全部通过，含 `browser`（`gate-browser.json`，3s）、`cleanup`、`personal-db` 前后指纹一致；冻结样本 6 个文件逐文件 SHA-256 一致。
+- 该门禁使用冻结样本，不触碰个人训练库；仍不替代整轮 `npm run journey -- --retries=0`。
 
 ## 条件单矩阵
 
@@ -68,7 +76,7 @@ npm run acceptance:gate -- --branch task/ENG-ACCEPT-01 --tdx-root D:\MySoftWares
 
 ## 未执行与边界
 
-- 未启动浏览器 Journey；不能据此宣称用户可见流程或整轮 E2E 通过。
+- 已启动最小浏览器门禁并通过；未启动整轮 Journey，不能据此宣称整轮 E2E 通过。
 - 未执行完整 `npm test`、`npm run build`、桌面与打包测试；本轮只覆盖门禁运行器与定向条件单测试。
 - 未修改共享矩阵、`docs/status.md`、`docs/work-items/README.md`，未合并/推送/发布。
 - 门禁证据绑定代码提交 `0f10d9b`；本验证 README 与 `result.json` 由后续文档提交收录，不改写测试事实。

@@ -75,21 +75,22 @@
       "changedCode": false
     },
     {
-      "id": "BROWSER-GATE-PENDING",
-      "title": "本分支浏览器门禁待 root 串行执行",
-      "status": "pending",
+      "id": "BROWSER-GATE-PASSED",
+      "title": "本分支浏览器最小门禁已由 root 串行通过",
+      "status": "passed",
       "category": "acceptance",
       "severity": "info",
-      "blocking": "未跑，不计绿。",
-      "summary": "运行器与最小 Playwright spec 模板已就绪；server 级自验通过（production 构建、独立 DB、冻结样本 SHA-256、health、effectiveDir、清理）。按任务边界未与其他分支并行启动浏览器。",
-      "command": "node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\\MySoftWares\\TDX --title \"ENG-ACCEPT-01 browser gate\"",
+      "blocking": "最小浏览器门禁已绿；整轮 Journey 仍未复验。",
+      "summary": "root 用冻结样本串行执行最小浏览器门禁：production 构建、独立 DB、health、effectiveDir、浏览器断言与进程清理全部通过。该门禁不替代整轮 Journey。",
+      "command": "npm run acceptance:gate -- --branch task/ENG-ACCEPT-01 --tdx-root <冻结样本> --title \"ENG-ACCEPT-01 browser gate\"",
       "evidence": [
-        "server 级自验：gate-20261127T174046Z-966e59b4（status passed，production 构建 8s，run-3677f184-7d9c-4ff5-9ac8-a7c98a26187e，http://127.0.0.1:14333，清理全部确认）",
-        "最小 spec：scripts/acceptance/templates/minimal-smoke.spec.ts",
-        "浏览器证据：gate-browser.log / gate-browser.json / gate-html / 截图自动收集"
+        "gate-20261127T175525Z-9b4f62f6：passed",
+        "target task/ENG-ACCEPT-01 @ c368a51f1c1d018eb46743ad2befce54695e123e；dirty=false",
+        "run-38491dea-ff00-4842-90e5-c6dfd6e73371；http://127.0.0.1:3453；production 构建 7s",
+        "14 项检查通过，含 browser（gate-browser.json，3s）、cleanup 与 personal-db 指纹一致"
       ],
-      "impact": "浏览器层未验证，不能宣称用户可见流程通过。",
-      "nextStep": "root 串行执行上面的命令；若失败保留 gate.json/gate.md 与 Playwright 日志。",
+      "impact": "用户可见最小流程已由浏览器验证；不替代整轮 E2E。",
+      "nextStep": "合入主线后由集成人回填矩阵 test_ids 与 docs/status；整轮 Journey 另排。",
       "changedCode": false
     }
   ]
