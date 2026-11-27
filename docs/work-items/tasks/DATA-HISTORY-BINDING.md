@@ -73,7 +73,7 @@ RED：`npx vitest run --config server/vitest.config.ts train-snapshot-read` 改�
 
 GREEN：同命令 exit 0、5 文件 24 用例全过；`build:server`、`typecheck:web`、`build:web` 均 exit 0；受影响 18 文件 271 用例 exit 0；全量 server 套件 158/160 文件、1867/1870 用例通过（仅 3 个既有环境失败：端口保留 2、运行器清理 1）；`docs:impact --base e22fc55 --task DATA-HISTORY-BINDING` 0 error/0 warning；`docs:check` 仅 `docs/status.md` 生成区过期待集成人回填。夹具内容哈希：A `a46e621b...450f64`、B `17954b0b...7d20ec`。完整命令、退出码、失败样本与 preview 证据见[验证记录](../../verification/2026-11/DATA-HISTORY-BINDING/README.md)。
 
-交互 preview：`TDX_ROOT=.runs/tdx-snapshot npm run agent:dev`，实际 `http://127.0.0.1:8067`（冒烟创建 1M 训练：snapshot ok、rows 6006、events 30、bars 1040，已放弃）。浏览器 Journey 待集成人串行执行：`npm run journey -- e2e/training-snapshot.spec.ts --retries=0`。
+交互 preview：`TDX_ROOT=.runs/tdx-snapshot npm run agent:dev`，当前 `http://127.0.0.1:6611`（run manifest commit `bfdd9e3`；冒烟创建 1M 训练：snapshot ok、rows 6006、events 30、bars 1040，已放弃）。浏览器 Journey 待集成人串行执行：`npm run journey -- e2e/training-snapshot.spec.ts --retries=0`。
 
 ## 边界（如实）
 

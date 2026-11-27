@@ -1,6 +1,6 @@
 # DATA-HISTORY-BINDING 验证记录
 
-任务 [DATA-HISTORY-BINDING](../../../work-items/tasks/DATA-HISTORY-BINDING.md)；基线 `e22fc55`；分支 `task/DATA-HISTORY-BINDING`，工作树 `D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\DATA-HISTORY-BINDING`。代码、测试、规格与本文为同一签名提交，提交指纹取 `git log -1 --format=%H -- docs/verification/2026-11/DATA-HISTORY-BINDING/README.md`。
+任务 [DATA-HISTORY-BINDING](../../../work-items/tasks/DATA-HISTORY-BINDING.md)；基线 `e22fc55`；分支 `task/DATA-HISTORY-BINDING`，工作树 `D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\DATA-HISTORY-BINDING`。代码、测试与规格见功能提交 `bfdd9e3`；本文（含 preview 地址修订）随其后签名 docs 提交，提交指纹取 `git log -1 --format=%H -- docs/verification/2026-11/DATA-HISTORY-BINDING/README.md`。
 
 ## 口径
 
@@ -50,7 +50,7 @@ TDX 真样本仅用于交互 preview（7 个文件、25,197,777 字节），复�
 
 ## 交互 preview
 
-命令：`TDX_ROOT=.runs/tdx-snapshot npm run agent:dev`。实际 URL `http://127.0.0.1:8067`（run manifest 与数据库在该 run 目录）。冒烟：GET / 200；创建 1M 训练 201，snapshot `state=ok`、rows 6006、events 30、id `fe834e44...2068`；bars 返回 1040 根；随后已 abandon，避免占用活动局。
+命令：`TDX_ROOT=.runs/tdx-snapshot npm run agent:dev`。当前 URL `http://127.0.0.1:6611`，run manifest `.runs/run-f9ad0670-e94f-4144-ac91-d0ea7ea82ab1/manifest.json`（`commit=bfdd9e3`，数据库在该 run 目录）。冒烟：GET / 200；创建 1M 训练 201，snapshot `state=ok`、rows 6006、events 30、contentSha256 `90c74e46...fd8d`；bars 1040 根；随后已 abandon。此前 `http://127.0.0.1:8067` 为同一工作树代码的预提交 preview，已停止。
 
 ## 迁移演练
 
