@@ -19,6 +19,13 @@ import { observedDefaultRules, parseTrainingRules, serializeTrainingRules, type 
 import { readCreationDefaultsFields, type CreationDefaults } from '../settings/creation-defaults.js'
 import { FEE_SETTING_KEYS, readFeeDefaultsFields } from '../settings/fee-defaults.js'
 import { industryByCode, loadIndustryCatalog } from '../tdx/industry.js'
+import { releaseUnusedSnapshot, retainTrainingSnapshot } from '../data/history/binding.js'
+import {
+  persistedFactsOf, snapshotEventsOf, snapshotIdOfRow, snapshotMarketDataOf, snapshotViewOf, type TrainingSnapshotMetaView,
+} from './snapshot-access.js'
+import { HttpError } from './http-error.js'
+
+export { HttpError }
 
 export type Tier = '1M' | '3M' | '6M' | '1Y' | '2Y'
 /** 范围模式训练在 tier 列中的哨兵值：绝不伪装成五档周期（TRAIN-02）。 */
@@ -35,12 +42,6 @@ export const VISIBLE_BARS = 840
 export const MA_WARMUP_BARS = 200
 // 服务端发放的 K 线上限：可见 840 根 + 左侧 MA 暖机余量；任何情况下不含推进日之后的数据。
 export const TRAINING_LOAD_BARS = VISIBLE_BARS + MA_WARMUP_BARS
-
-export class HttpError extends Error {
-  constructor(public statusCode: number, message: string, public code?: string) {
-    super(message)
-  }
-}
 
 export interface TrainingRow {
   id: number
@@ -80,6 +81,8 @@ export interface TrainingRow {
   random_mode: string | null
   /** M7-01：隐藏时间的会话级常量偏移（天）；NULL=不隐藏时间 */
   random_time_offset_days: number | null
+  /** DATA-HISTORY-BINDING：创建时定格的历史行情快照 ID；NULL＝改造前旧训练（创建版本不可证） */
+  snapshot_id: string | null
 }
 
 /** 训练查询响应的可选 range 对象：version/mode/requested/actual/指纹与notes（TRAIN-02 冻结合同）。 */
@@ -126,6 +129,8 @@ export interface TrainingMeta {
   /** 仅随机模式训练（M7-01）；运行中由隐藏层注入/由创建响应携带，结算后随隐藏停用而消失。
    * RF-05：remainingBars＝剩余未推进 K 线根数（隐藏日期时前端以剩余根数替代日期呈现）。 */
   random?: { dimension: RandomDimension; hideStock: boolean; hideTime: boolean; remainingBars?: number }
+  /** DATA-HISTORY-BINDING：本局历史行情的持久事实（快照 ID/状态，或旧局「创建版本不可证」） */
+  snapshot?: TrainingSnapshotMetaView
 }
 
 export interface AccountView {
@@ -194,7 +199,7 @@ function parseRangeNotes(raw: string | null): string[] {
   }
 }
 
-export function toMeta(row: TrainingRow): TrainingMeta {
+export function toMeta(row: TrainingRow, snapshot?: TrainingSnapshotMetaView): TrainingMeta {
   const masked = row.blind === 1 && row.status === 'running'
   const range = row.range_version === 1 && row.range_start && row.range_end
     ? {
@@ -233,6 +238,7 @@ export function toMeta(row: TrainingRow): TrainingMeta {
     createdAt: row.created_at,
     ...(rules ? { rules } : {}),
     ...(range ? { range } : {}),
+    ...(snapshot ? { snapshot } : {}),
   }
 }
 
@@ -357,17 +363,30 @@ export async function createTraining(database: DatabaseSync, config: AppConfig, 
   // 快照/交易无需再读文件，也杜绝把未来权息混进当前价格。
   await input.beforeCommit?.()
   const industry = await industrySnapshot(config, parsed.code)
-  const id = commitTrainingCreation(database, {
-    tier, code: parsed.code, name: stock.name, market: parsed.market,
-    startDate: startBar.date, plannedEnd: addMonths(startBar.date, TIER_MONTHS[tier]),
-    blind: input.blind ? 1 : 0, adjustMode, initialCash, createdAt,
-    currentDate: startBar.date,
-    currentClose: clockMode === 'open_close' ? null : startBar.close,
-    currentOpen: clockMode === 'open_close' ? startBar.open : null,
-    currentPhase: clockMode === 'open_close' ? 'open' : 'close', clockMode, ordersEnabled,
-    range: null, industry,
+  // DATA-HISTORY-BINDING：创建前把该股「日线原始数据＋权息事件」定格为不可变快照（内容哈希去重），
+  // 训练行只持久化快照 ID。此后再读任何行情都按快照，不回落到现势来源。
+  const retained = retainTrainingSnapshot(database, config, {
+    market: parsed.market, code: parsed.code, createdAt,
+    sourceKind: reader.kind, sourceVersion: await reader.readVersion(),
+    bars, events: await reader.readActions(parsed.market, parsed.code),
   })
-  return toMeta(loadTrainingRow(database, id))
+  try {
+    const id = commitTrainingCreation(database, {
+      tier, code: parsed.code, name: stock.name, market: parsed.market,
+      startDate: startBar.date, plannedEnd: addMonths(startBar.date, TIER_MONTHS[tier]),
+      blind: input.blind ? 1 : 0, adjustMode, initialCash, createdAt,
+      currentDate: startBar.date,
+      currentClose: clockMode === 'open_close' ? null : startBar.close,
+      currentOpen: clockMode === 'open_close' ? startBar.open : null,
+      currentPhase: clockMode === 'open_close' ? 'open' : 'close', clockMode, ordersEnabled,
+      range: null, industry, snapshotId: retained.id,
+    })
+    const created = loadTrainingRow(database, id)
+    return toMeta(created, snapshotViewOf(database, created, config))
+  } catch (error) {
+    if (!retained.reused) releaseUnusedSnapshot(database, config, retained.id)
+    throw error
+  }
 }
 
 export interface TrainingCreationRow {
@@ -403,6 +422,9 @@ export interface TrainingCreationRow {
   ordersEnabled: boolean
   /** M7-01 随机模式元数据；缺省=经典训练（两列写 NULL） */
   random?: { mode: string; offsetDays: number | null }
+  /** DATA-HISTORY-BINDING：创建时定格的历史行情快照 ID（内容寻址，侧车持久化）；
+   * 缺省＝旧测试/内部调用不绑定快照（训练成为「创建版本不可证」的旧局），生产创建链必传。 */
+  snapshotId?: string
 }
 
 export async function industrySnapshot(config: AppConfig, code: string): Promise<{ id: string; name: string; sha256: string } | null> {
@@ -466,12 +488,12 @@ export function commitTrainingCreation(database: DatabaseSync, row: TrainingCrea
           INSERT INTO trainings (
             tier, code, name, market, start_date, planned_end, status, blind,
             adjust_mode, initial_cash, created_at, current_date, current_close, industry_id, industry_name, industry_source_sha256, rules_json,
-            random_mode, random_time_offset_days
-          ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            random_mode, random_time_offset_days, snapshot_id
+          ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           row.tier, row.code, row.name, row.market, row.startDate, row.plannedEnd,
           row.blind, adjustMode, initialCash, row.createdAt, row.currentDate, row.currentClose, row.industry?.id ?? null, row.industry?.name ?? null, row.industry?.sha256 ?? null, rulesJson,
-          row.random?.mode ?? null, row.random?.offsetDays ?? null,
+          row.random?.mode ?? null, row.random?.offsetDays ?? null, row.snapshotId ?? null,
         )
       : database.prepare(`
           INSERT INTO trainings (
@@ -479,15 +501,15 @@ export function commitTrainingCreation(database: DatabaseSync, row: TrainingCrea
             adjust_mode, initial_cash, created_at, current_date, current_close,
             range_version, range_mode, requested_start, requested_end, range_start, range_end,
             range_bar_count, range_source_fingerprint, range_notes, industry_id, industry_name, industry_source_sha256, rules_json,
-            random_mode, random_time_offset_days
-          ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            random_mode, random_time_offset_days, snapshot_id
+          ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           row.tier, row.code, row.name, row.market, row.startDate, row.plannedEnd,
           row.blind, adjustMode, initialCash, row.createdAt, row.currentDate, row.currentClose,
           row.range.mode, row.range.requestedStart, row.range.requestedEnd,
           row.startDate, row.plannedEnd, row.range.barCount, row.range.fingerprint, JSON.stringify(row.range.notes), row.industry?.id ?? null, row.industry?.name ?? null, row.industry?.sha256 ?? null,
           rulesJson,
-          row.random?.mode ?? null, row.random?.offsetDays ?? null,
+          row.random?.mode ?? null, row.random?.offsetDays ?? null, row.snapshotId ?? null,
         )
     const id = Number(result.lastInsertRowid)
     database.prepare(`
@@ -553,7 +575,13 @@ interface PlannedRange {
 interface RangeSnapshot {
   market: TdxMarket
   code: string
+  /** 可见（≤完整数据日）日线：指纹与计划只用这一段 */
   bars: DayBar[]
+  /** 来源全部日线：训练历史快照按原始数据定格（可见段只是截止日的投影） */
+  allBars: DayBar[]
+  events: AdjustmentEvent[]
+  sourceKind: string
+  sourceVersion: string | null
   fingerprint: string
 }
 
@@ -663,7 +691,11 @@ async function readRangeSnapshot(database: DatabaseSync, config: AppConfig, mark
   }
   const cutoff = shanghaiCompleteDataDate(now)
   const visible = bars.filter(bar => bar.date <= cutoff)
-  return { market, code, bars: visible, fingerprint: rangeFingerprint(market, code, visible, events) }
+  return {
+    market, code, bars: visible, allBars: bars, events,
+    sourceKind: reader.kind, sourceVersion: await reader.readVersion(),
+    fingerprint: rangeFingerprint(market, code, visible, events),
+  }
 }
 
 function parseRangeSymbol(value: string): { market: TdxMarket; code: string } {
@@ -791,42 +823,64 @@ async function createRangeTraining(database: DatabaseSync, config: AppConfig, in
 
   await input.beforeCommit?.()
   const industry = await industrySnapshot(config, parsed.code)
-  const id = commitTrainingCreation(database, {
-    tier: RANGE_TIER_SENTINEL, code: parsed.code, name: stock.name, market: parsed.market,
-    startDate: plan.startDate, plannedEnd: plan.endDate,
-    blind: input.blind ? 1 : 0, adjustMode, initialCash, createdAt: now.toISOString(),
-    previewAdjustMode: stored.adjustMode,
-    currentDate: plan.startDate,
-    currentClose: clockMode === 'open_close' ? null : startBar.close,
-    range: {
-      mode: plan.mode,
-      requestedStart: plan.requestedStart,
-      requestedEnd: plan.requestedEnd,
-      barCount: plan.barCount,
-      fingerprint: snapshot.fingerprint,
-      notes: plan.notes,
-    },
-    industry,
-    currentOpen: clockMode === 'open_close' ? startBar.open : null,
-    currentPhase: clockMode === 'open_close' ? 'open' : 'close',
-    clockMode, ordersEnabled,
+  // DATA-HISTORY-BINDING：与预览复核同一次读取的日线/权息定格为快照（含截止日之后的原始记录，
+  // 可见段只影响指纹与计划）；此后读取、推进、画线都按快照。
+  const retained = retainTrainingSnapshot(database, config, {
+    market: parsed.market, code: parsed.code, createdAt: now.toISOString(),
+    sourceKind: snapshot.sourceKind, sourceVersion: snapshot.sourceVersion,
+    bars: snapshot.allBars, events: snapshot.events,
   })
-  return toMeta(loadTrainingRow(database, id))
+  try {
+    const id = commitTrainingCreation(database, {
+      tier: RANGE_TIER_SENTINEL, code: parsed.code, name: stock.name, market: parsed.market,
+      startDate: plan.startDate, plannedEnd: plan.endDate,
+      blind: input.blind ? 1 : 0, adjustMode, initialCash, createdAt: retained.contents.createdAt,
+      previewAdjustMode: stored.adjustMode,
+      currentDate: plan.startDate,
+      currentClose: clockMode === 'open_close' ? null : startBar.close,
+      range: {
+        mode: plan.mode,
+        requestedStart: plan.requestedStart,
+        requestedEnd: plan.requestedEnd,
+        barCount: plan.barCount,
+        fingerprint: snapshot.fingerprint,
+        notes: plan.notes,
+      },
+      industry,
+      currentOpen: clockMode === 'open_close' ? startBar.open : null,
+      currentPhase: clockMode === 'open_close' ? 'open' : 'close',
+      clockMode, ordersEnabled, snapshotId: retained.id,
+    })
+    const created = loadTrainingRow(database, id)
+    return toMeta(created, snapshotViewOf(database, created, config))
+  } catch (error) {
+    if (!retained.reused) releaseUnusedSnapshot(database, config, retained.id)
+    throw error
+  }
 }
 
 // 训练 K 线：先按推进日截断、再前复权（基准=推进日）、后聚合；任何情况下不含推进日之后的数据。
 async function buildTrainingSeries(database: DatabaseSync, config: AppConfig, id: number, timeframe: Timeframe): Promise<KlineBar[]> {
   const row = loadTrainingRow(database, id)
-  const reader = await marketReader(database, config)
-  const daily = await reader.readBars(row.market as TdxMarket, row.code)
+  // DATA-HISTORY-BINDING：绑定了历史快照就只读快照（缺失/损坏 409/503 阻断，绝不回落现势）；
+  // 改造前旧局（无 snapshot_id）保留原读取路径，不补绑当前行情。
+  const historical = snapshotMarketDataOf(database, config, row)
   const current = row.current_date ?? row.start_date
-  const upto = daily.filter(bar => row.current_phase === 'open' ? bar.date < current : bar.date <= current)
-  let adjusted = upto
-  if (row.adjust_mode === 'forward') {
-    await reader.ensureCaches()
-    const events = await reader.readActions(row.market as TdxMarket, row.code)
-    adjusted = applyForwardAdjustment(upto, events, current)
+  let daily: DayBar[]
+  let events: AdjustmentEvent[] = []
+  if (historical) {
+    daily = historical.bars
+    events = historical.events
+  } else {
+    const reader = await marketReader(database, config)
+    daily = await reader.readBars(row.market as TdxMarket, row.code)
+    if (row.adjust_mode === 'forward') {
+      await reader.ensureCaches()
+      events = await reader.readActions(row.market as TdxMarket, row.code)
+    }
   }
+  const upto = daily.filter(bar => row.current_phase === 'open' ? bar.date < current : bar.date <= current)
+  const adjusted = row.adjust_mode === 'forward' ? applyForwardAdjustment(upto, events, current) : upto
   return aggregateBars(adjusted, timeframe)
 }
 
@@ -850,16 +904,24 @@ export async function trainingBarsBefore(database: DatabaseSync, config: AppConf
   return { bars, hasMore: earlier.length > bars.length }
 }
 
-function replayState(database: DatabaseSync, row: TrainingRow): AccountState {
+function replayState(database: DatabaseSync, row: TrainingRow, config?: AppConfig): AccountState {
   const tradeRows = database.prepare(
     'SELECT seq, trade_date AS date, side, shares, amount, fee FROM trades WHERE training_id = ? ORDER BY seq',
   ).all(row.id) as unknown as Array<{ seq: number; date: string; side: 'buy' | 'sell'; shares: number; amount: number; fee: number }>
   const eventRows = database.prepare(
     'SELECT seq, date, shares_delta, cash_delta, cost_delta FROM position_events WHERE training_id = ? ORDER BY seq',
   ).all(row.id) as unknown as Array<{ seq: number; date: string; shares_delta: number; cash_delta: number; cost_delta: number | null }>
-  const legacyAdjustments = new Map((eventRows.some(event => event.cost_delta === null)
-    ? loadAdjustmentEvents(database, row.market as 'sh' | 'sz' | 'bj', row.code)
-    : []).map(event => [event.date, event]))
+  // 旧流水恢复只用本局历史权息：绑定快照的局读快照（读不到时宁可不恢复，也不回落现势权息缓存）；
+  // 改造前的旧局保持原主库缓存路径。
+  let recoverEvents: AdjustmentEvent[] = []
+  if (eventRows.some(event => event.cost_delta === null)) {
+    if (snapshotIdOfRow(row)) {
+      try { recoverEvents = snapshotEventsOf(database, config, row) ?? [] } catch { recoverEvents = [] }
+    } else {
+      recoverEvents = loadAdjustmentEvents(database, row.market as 'sh' | 'sz' | 'bj', row.code)
+    }
+  }
+  const legacyAdjustments = new Map(recoverEvents.map(event => [event.date, event]))
   // 按日期归并成交与权息入账（同日先事件后成交；跨日事件只可能落在推进日，成交在事件之后）
   const merged: Array<{ date: string; seq: number; kind: 'trade' | 'event'; trade?: typeof tradeRows[number]; event?: typeof eventRows[number] }> = [
     ...tradeRows.map(trade => ({ date: trade.date, seq: trade.seq, kind: 'trade' as const, trade })),
@@ -930,7 +992,7 @@ export interface OrderInput {
   reason?: string
 }
 
-export function placeOrder(database: DatabaseSync, id: number, input: OrderInput): OrderView {
+export function placeOrder(database: DatabaseSync, id: number, input: OrderInput, config?: AppConfig): OrderView {
   const row = loadTrainingRow(database, id)
   if (row.status !== 'running') throw new HttpError(409, '训练已结束，无法挂单')
   if (row.orders_enabled !== 1) throw new HttpError(409, '本局未开启条件单')
@@ -954,7 +1016,7 @@ export function placeOrder(database: DatabaseSync, id: number, input: OrderInput
     stampDutyRate: rules.stampDutyRate,
     lotSize: rules.lotSize,
   }
-  const state = replayState(database, row)
+  const state = replayState(database, row, config)
   const boughtToday = sharesBoughtOn(database, id, row.current_date ?? row.start_date)
   const availableShares = rules.tPlusOne ? state.shares - boughtToday : state.shares
   // 多挂单占用校验：新单必须放进"扣除全部在途挂单后"的余量里——
@@ -998,12 +1060,12 @@ export function cancelOrder(database: DatabaseSync, id: number, orderId: number)
   return ordersOf(database, id).find(order => order.id === orderId)!
 }
 
-export function trainingSnapshot(database: DatabaseSync, id: number): TrainingSnapshot {
+export function trainingSnapshot(database: DatabaseSync, id: number, config?: AppConfig): TrainingSnapshot {
   const row = loadTrainingRow(database, id)
   const rules = trainingRulesOf(row)
   const close = row.current_phase === 'open' && row.current_open !== null
     ? row.current_open : (row.current_close ?? row.initial_cash)
-  const state = replayState(database, row)
+  const state = replayState(database, row, config)
   const boughtToday = sharesBoughtOn(database, row.id, row.current_date ?? row.start_date)
   const tradeRows = database.prepare(
     'SELECT seq, trade_date, side, price, shares, amount, fee, trade_phase, execution_type, reason, order_id FROM trades WHERE training_id = ? ORDER BY seq',
@@ -1038,7 +1100,7 @@ export function trainingSnapshot(database: DatabaseSync, id: number): TrainingSn
     }
   })
   return {
-    training: toMeta(row),
+    training: toMeta(row, snapshotViewOf(database, row, config)),
     account: {
       cash: state.cash,
       shares: state.shares,
@@ -1052,20 +1114,23 @@ export function trainingSnapshot(database: DatabaseSync, id: number): TrainingSn
   }
 }
 
-export function getActiveTraining(database: DatabaseSync): TrainingMeta | null {
+export function getActiveTraining(database: DatabaseSync, config?: AppConfig): TrainingMeta | null {
   const row = database.prepare(
     "SELECT * FROM trainings WHERE status = 'running' ORDER BY id DESC LIMIT 1",
   ).get() as unknown as TrainingRow | undefined
-  return row ? toMeta(row) : null
+  return row ? toMeta(row, snapshotViewOf(database, row, config)) : null
 }
 
 // 历史 B/S 标记换算到推进日的前复权基准；当前持仓成本由含权息入账的账户重放取得。
 // 前复权末日价格等于原始价，当前成本无需复权；用历史复权买价重放会丢失送转股数。
 // raw 或无有效权息时保持原有回退合同（chartPrice 为空、成本线用账户原值）。
-export function buildChartSpace(database: DatabaseSync, id: number, trades: TradeView[]): { trades: TradeView[]; costPrice: number | null } {
+export function buildChartSpace(database: DatabaseSync, id: number, trades: TradeView[], config?: AppConfig): { trades: TradeView[]; costPrice: number | null } {
   const row = loadTrainingRow(database, id)
   if (row.adjust_mode !== 'forward') return { trades, costPrice: null }
-  const events = loadAdjustmentEvents(database, row.market as 'sh' | 'sz' | 'bj', row.code)
+  // 绑定快照的局按创建时权息换算（读不到即抛 409/503，由 API 带持久事实返回）；
+  // 旧局保持主库 adj_factors 缓存路径。
+  const historical = snapshotEventsOf(database, config, row)
+  const events = (historical ?? loadAdjustmentEvents(database, row.market as 'sh' | 'sz' | 'bj', row.code))
     .filter(event => event.date <= (row.current_date ?? row.start_date))
   if (!events.length) return { trades, costPrice: null }
   const segments = buildForwardAdjustmentSegments(events)
@@ -1077,7 +1142,7 @@ export function buildChartSpace(database: DatabaseSync, id: number, trades: Trad
     const { a, b } = segmentFor(trade.date)
     return { ...trade, chartPrice: trade.price * a + b }
   })
-  const state = replayState(database, row)
+  const state = replayState(database, row, config)
   return { trades: chartTrades, costPrice: dilutedCostPrice(state) }
 }
 
@@ -1153,20 +1218,22 @@ export async function advanceTraining(
 ): Promise<{ snapshot: TrainingSnapshot; settled: boolean; bar: KlineBar | null }> {
   const row = loadTrainingRow(database, id)
   if (row.status !== 'running') throw new HttpError(409, '训练已结束，无法推进')
-  // DATA-04：日线与权息经统一读取入口（替代来源注册后，训练不再要求 TDX 目录存在）
-  const reader = await marketReader(database, config)
+  // DATA-HISTORY-BINDING：绑定快照的局只读创建时定格的历史行情——来源离线/换源/新数据都不影响；
+  // 缺版时带持久事实 409/503 阻断，绝不回落到现势。旧局沿用 DATA-04 统一读取入口。
+  const historical = snapshotMarketDataOf(database, config, row)
+  const reader = historical ? null : await marketReader(database, config)
   // 规则只读本局快照；legacy raw 历史权息缺失禁止推进（零副作用先决）。
   const rules = trainingRulesOf(row)
   assertTradablePolicy(rules)
   const observation = { status: row.status, currentDate: row.current_date ?? row.start_date, currentPhase: row.current_phase }
   await options.afterObserve?.()
-  const daily = await reader.readBars(row.market as TdxMarket, row.code)
+  const daily = historical ? historical.bars : await reader!.readBars(row.market as TdxMarket, row.code)
   const current = observation.currentDate
   const currentBar = daily.find(bar => bar.date === current)
   const next = daily.find(bar => bar.date > current && bar.date <= row.planned_end)
   // 权息缓存刷新是 async 只读扫描：留在短事务之外，事务内只做同步入账与提交。
-  if (rules.corporateActionPolicy === 'cash-shares-v1') {
-    await reader.ensureCaches()
+  if (!historical && rules.corporateActionPolicy === 'cash-shares-v1') {
+    await reader!.ensureCaches()
   }
   // 短 BEGIN IMMEDIATE 同步段：重读训练 status/current_date，与请求开始观测值比对；
   // 期间已推进/结束则 409 零写回滚，不能重复对同一天入账。事务内重新重放最新账户，
@@ -1180,13 +1247,13 @@ export async function advanceTraining(
     }
     if (fresh.clock_mode === 'open_close' && fresh.current_phase === 'open') {
       if (!currentBar) throw new HttpError(409, '当前交易日行情缺失，无法进入收盘阶段')
-      const state = replayState(database, fresh)
+      const state = replayState(database, fresh, config)
       database.prepare('UPDATE trainings SET current_phase = ?, current_open = ?, current_close = ? WHERE id = ?').run('close', currentBar.open, currentBar.close, id)
       database.prepare(`
         INSERT INTO equity_curve (training_id, date, equity) VALUES (?, ?, ?)
         ON CONFLICT(training_id, date) DO UPDATE SET equity = excluded.equity
       `).run(id, current, equityOf(state, currentBar.close))
-      await processPendingOrders(database, id, currentBar, 'close')
+      await processPendingOrders(database, id, currentBar, 'close', config)
       outcome = { settled: false, bar: { ...currentBar } }
     } else if (!next) {
       // 个股覆盖证明：找不到下一根时，只有两种可证明的完整覆盖允许自然到期——
@@ -1208,16 +1275,16 @@ export async function advanceTraining(
       database.prepare("UPDATE orders SET status = 'expired', status_reason = '训练结束' WHERE training_id = ? AND status = 'pending'").run(id)
       outcome = { settled: true, bar: null }
     } else {
-      let state = replayState(database, fresh)
+      let state = replayState(database, fresh, config)
       if (rules.corporateActionPolicy === 'cash-shares-v1') {
         // 权息入账按规则口径（cash-shares-v1）执行，raw/forward 新训练同权同责：
-        // 显示复权方式不改变真实现金/持股/成本。
-        const events = await reader.readActions(row.market as TdxMarket, row.code)
+        // 显示复权方式不改变真实现金/持股/成本。绑定快照的局读快照（含完整历史事件）。
+        const events = historical ? historical.events : await reader!.readActions(row.market as TdxMarket, row.code)
         state = applyPositionEvents(database, fresh, state, next.date, events)
       }
       const nextPhase = fresh.clock_mode === 'open_close' ? 'open' : 'close'
       database.prepare('UPDATE trainings SET current_date = ?, current_phase = ?, current_open = ?, current_close = ? WHERE id = ?').run(next.date, nextPhase, fresh.clock_mode === 'open_close' ? next.open : null, fresh.clock_mode === 'open_close' ? null : next.close, id)
-      await processPendingOrders(database, id, next, nextPhase)
+      await processPendingOrders(database, id, next, nextPhase, config)
       database.prepare(`
         INSERT INTO equity_curve (training_id, date, equity) VALUES (?, ?, ?)
         ON CONFLICT(training_id, date) DO UPDATE SET equity = excluded.equity
@@ -1230,7 +1297,7 @@ export async function advanceTraining(
     throw error
   }
   // 快照在提交之后读取（读事务与写事务分离，规则已校验有效）
-  return { snapshot: trainingSnapshot(database, id), ...outcome }
+  return { snapshot: trainingSnapshot(database, id, config), ...outcome }
 }
 
 export interface TradeInput {
@@ -1243,7 +1310,7 @@ export interface TradeInput {
   orderId?: number
 }
 
-export async function tradeTraining(database: DatabaseSync, id: number, input: TradeInput): Promise<{ snapshot: TrainingSnapshot; plan: TradePlan }> {
+export async function tradeTraining(database: DatabaseSync, id: number, input: TradeInput, config?: AppConfig): Promise<{ snapshot: TrainingSnapshot; plan: TradePlan }> {
   const row = loadTrainingRow(database, id)
   if (row.status !== 'running') throw new HttpError(409, '训练已结束，无法交易')
   if (input.side !== 'buy' && input.side !== 'sell') throw new HttpError(400, "side 必须是 'buy' 或 'sell'")
@@ -1261,7 +1328,7 @@ export async function tradeTraining(database: DatabaseSync, id: number, input: T
     stampDutyRate: rules.stampDutyRate,
     lotSize: rules.lotSize,
   }
-  const state = replayState(database, row)
+  const state = replayState(database, row, config)
   const boughtToday = sharesBoughtOn(database, id, row.current_date ?? row.start_date)
   const available = rules.tPlusOne ? state.shares - boughtToday : state.shares
 
@@ -1287,7 +1354,7 @@ export async function tradeTraining(database: DatabaseSync, id: number, input: T
     INSERT INTO equity_curve (training_id, date, equity) VALUES (?, ?, ?)
     ON CONFLICT(training_id, date) DO UPDATE SET equity = excluded.equity
   `).run(id, row.current_date ?? row.start_date, equityOf(after, close))
-  return { snapshot: trainingSnapshot(database, id), plan }
+  return { snapshot: trainingSnapshot(database, id, config), plan }
 }
 
 // 旧库迁移前的订单行没有 trigger_direction：按经典矩阵推导（限价挂 favorable 侧、止损挂不利侧），
@@ -1297,7 +1364,7 @@ function legacyTriggerDirection(order: Pick<OrderView, 'side' | 'orderType'>): '
   return order.orderType === 'limit' ? 'up' : 'down'
 }
 
-async function processPendingOrders(database: DatabaseSync, id: number, bar: KlineBar, phase: TrainingPhase): Promise<void> {
+async function processPendingOrders(database: DatabaseSync, id: number, bar: KlineBar, phase: TrainingPhase, config?: AppConfig): Promise<void> {
   const pending = ordersOf(database, id).filter(order => order.status === 'pending')
   for (const order of pending) {
     // V1.2.5 触发语义（用户反馈：挂单价未到就成交）：方向由挂单时冻结的 trigger_direction 决定——
@@ -1322,7 +1389,7 @@ async function processPendingOrders(database: DatabaseSync, id: number, bar: Kli
       price = order.orderType === 'limit' ? order.triggerPrice : bar.close
     }
     try {
-      await tradeTraining(database, id, { side: order.side, shares: order.shares, price, executionType: 'conditional', orderId: order.id, reason: order.reason ?? undefined })
+      await tradeTraining(database, id, { side: order.side, shares: order.shares, price, executionType: 'conditional', orderId: order.id, reason: order.reason ?? undefined }, config)
       const trade = database.prepare('SELECT id FROM trades WHERE training_id = ? ORDER BY seq DESC LIMIT 1').get(id) as { id: number }
       database.prepare("UPDATE orders SET status = 'filled', filled_date = ?, filled_phase = ?, filled_trade_id = ?, status_reason = NULL WHERE id = ?").run(bar.date, phase, trade.id, order.id)
     } catch (error) {
@@ -1331,7 +1398,7 @@ async function processPendingOrders(database: DatabaseSync, id: number, bar: Kli
   }
 }
 
-export function settleTraining(database: DatabaseSync, id: number): TrainingMeta {
+export function settleTraining(database: DatabaseSync, id: number, config?: AppConfig): TrainingMeta {
   const row = loadTrainingRow(database, id)
   if (row.status !== 'running') throw new HttpError(409, '训练已结束')
   // legacy raw 训练成绩未经验证：不允许用结算给出一份数据不完整的"成绩单"
@@ -1340,7 +1407,8 @@ export function settleTraining(database: DatabaseSync, id: number): TrainingMeta
     "UPDATE trainings SET status = 'settled', settle_date = ?, early_settle = 1 WHERE id = ?",
   ).run(row.current_date ?? row.start_date, id)
   database.prepare("UPDATE orders SET status = 'expired', status_reason = '训练结束' WHERE training_id = ? AND status = 'pending'").run(id)
-  return toMeta(loadTrainingRow(database, id))
+  const settled = loadTrainingRow(database, id)
+  return toMeta(settled, snapshotViewOf(database, settled, config))
 }
 
 /**
@@ -1357,6 +1425,12 @@ export async function retrainTraining(database: DatabaseSync, config: AppConfig,
   const bars = await reader.readBars(row.market as TdxMarket, row.code)
   const startBar = bars.find(bar => bar.date === row.start_date) ?? [...bars].reverse().find(bar => bar.date <= row.start_date)
   if (!startBar) throw new HttpError(409, `无法重新训练：找不到 ${row.start_date} 的起始行情`, 'RETRAIN_START_BAR_MISSING')
+  // 重练＝一次新的创建：按重练时点的行情重新定格快照（旧快照保留为事实记录，不再被引用）。
+  const retained = retainTrainingSnapshot(database, config, {
+    market: row.market, code: row.code, createdAt: new Date().toISOString(),
+    sourceKind: reader.kind, sourceVersion: await reader.readVersion(),
+    bars, events: await reader.readActions(row.market as TdxMarket, row.code),
+  })
 
   database.exec('BEGIN IMMEDIATE')
   try {
@@ -1365,7 +1439,7 @@ export async function retrainTraining(database: DatabaseSync, config: AppConfig,
     if (database.prepare("SELECT id FROM trainings WHERE status = 'running'").get()) {
       throw new HttpError(409, '已有进行中的训练，请先结束后再重新训练', 'TRAINING_ACTIVE')
     }
-    const createdAt = new Date().toISOString()
+    const createdAt = retained.contents.createdAt
     const result = database.prepare(`
       INSERT INTO trainings (
         tier, code, name, market, start_date, planned_end, status, blind,
@@ -1373,8 +1447,8 @@ export async function retrainTraining(database: DatabaseSync, config: AppConfig,
         range_version, range_mode, requested_start, requested_end, range_start, range_end,
         range_bar_count, range_source_fingerprint, range_notes,
         industry_id, industry_name, industry_source_sha256, rules_json,
-        random_mode, random_time_offset_days
-      ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        random_mode, random_time_offset_days, snapshot_id
+      ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       fresh.tier, fresh.code, fresh.name, fresh.market, fresh.start_date, fresh.planned_end,
       fresh.blind, fresh.adjust_mode, fresh.initial_cash, createdAt, fresh.start_date, startBar.close,
@@ -1386,6 +1460,7 @@ export async function retrainTraining(database: DatabaseSync, config: AppConfig,
       fresh.rules_json,
       fresh.random_mode,
       fresh.random_time_offset_days,
+      retained.id,
     )
     const newId = Number(result.lastInsertRowid)
     database.prepare('UPDATE trainings SET current_open = ?, current_phase = ?, clock_mode = ?, orders_enabled = ?, current_close = ? WHERE id = ?').run(
@@ -1399,9 +1474,10 @@ export async function retrainTraining(database: DatabaseSync, config: AppConfig,
     }
     database.prepare('DELETE FROM trainings WHERE id = ?').run(id)
     database.exec('COMMIT')
-    return trainingSnapshot(database, newId)
+    return trainingSnapshot(database, newId, config)
   } catch (error) {
     database.exec('ROLLBACK')
+    if (!retained.reused) releaseUnusedSnapshot(database, config, retained.id)
     throw error
   }
 }

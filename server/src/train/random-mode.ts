@@ -43,11 +43,13 @@ import { isDayDate, type DayBar } from '../tdx/dayfile.js'
 import { parseTdxSymbol } from '../tdx/symbol.js'
 import type { TdxMarket } from '../tdx/stocks.js'
 import type { ReaderCatalogEntry } from '../data/reader.js'
+import { releaseUnusedSnapshot, retainTrainingSnapshot } from '../data/history/binding.js'
 import {
   HttpError, MA_WARMUP_BARS, RANGE_TIER_SENTINEL, TIER_MONTHS, addMonths, commitTrainingCreation, industrySnapshot, marketReader,
   rangeFingerprint, shanghaiCompleteDataDate, toMeta,
   type RandomDimension, type TrainingCreationRow, type TrainingMeta, type TrainingRow,
 } from './engine.js'
+import { snapshotViewOf, type TrainingSnapshotMetaView } from './snapshot-access.js'
 
 export const RANDOM_DEFAULT_WINDOW_BARS = 250
 export const RANDOM_OFFSET_MAX_DAYS = 3650
@@ -179,10 +181,10 @@ export function transformRandomPayload(value: unknown, session: RandomSession): 
 }
 
 /** 创建响应等模块内直用：把真实 meta 按会话隐藏规则变换后返回 */
-function maskedMetaOf(database: DatabaseSync, row: TrainingRow): TrainingMeta {
+function maskedMetaOf(database: DatabaseSync, row: TrainingRow, snapshot?: TrainingSnapshotMetaView): TrainingMeta {
   const session = sessionOfRow(row)
-  if (!session) return toMeta(row)
-  let meta = toMeta(row)
+  if (!session) return toMeta(row, snapshot)
+  let meta = toMeta(row, snapshot)
   if (session.hideTime && session.offsetDays !== null) {
     const offset = session.offsetDays
     meta = {
@@ -572,28 +574,46 @@ export async function createRandomTraining(
   const endBar = picked.window[picked.window.length - 1]
   const offsetDays = picked !== null && dimension !== 'random_stock' ? drawOffsetDays(rng) : null
   const industry = await industrySnapshot(config, picked.code)
-  const id = commitTrainingCreation(database, {
-    tier: RANGE_TIER_SENTINEL, code: picked.code, name: picked.name, market: picked.market,
-    startDate: startBar.date, plannedEnd: endBar.date,
-    blind: 0, adjustMode, initialCash, createdAt: now.toISOString(),
-    currentDate: startBar.date,
-    currentClose: clockMode === 'open_close' ? null : startBar.close,
-    currentOpen: clockMode === 'open_close' ? startBar.open : null,
-    currentPhase: clockMode === 'open_close' ? 'open' : 'close',
-    clockMode, ordersEnabled,
-    range: {
-      mode: 'random',
-      requestedStart: startBar.date,
-      requestedEnd: endBar.date,
-      barCount: picked.window.length,
-      fingerprint: picked.fingerprint,
-      notes: picked.notes,
-    },
-    industry,
-    random: { mode: dimension, offsetDays },
+  // 历史行情绑定：随机会话与经典训练同口径——创建时对选中股票定格日线原始数据＋权息事件，
+  // 训练行只持久化快照 ID；此后一切行情派生读取按该快照，不回落现势来源。
+  const retained = retainTrainingSnapshot(database, config, {
+    market: picked.market,
+    code: picked.code,
+    createdAt: now.toISOString(),
+    sourceKind: reader.kind,
+    sourceVersion: await reader.readVersion(),
+    bars: await reader.readBars(picked.market, picked.code),
+    events: await reader.readActions(picked.market, picked.code),
   })
+  let id: number
+  try {
+    id = commitTrainingCreation(database, {
+      tier: RANGE_TIER_SENTINEL, code: picked.code, name: picked.name, market: picked.market,
+      startDate: startBar.date, plannedEnd: endBar.date,
+      blind: 0, adjustMode, initialCash, createdAt: retained.contents.createdAt,
+      currentDate: startBar.date,
+      currentClose: clockMode === 'open_close' ? null : startBar.close,
+      currentOpen: clockMode === 'open_close' ? startBar.open : null,
+      currentPhase: clockMode === 'open_close' ? 'open' : 'close',
+      clockMode, ordersEnabled,
+      range: {
+        mode: 'random',
+        requestedStart: startBar.date,
+        requestedEnd: endBar.date,
+        barCount: picked.window.length,
+        fingerprint: picked.fingerprint,
+        notes: picked.notes,
+      },
+      industry,
+      random: { mode: dimension, offsetDays },
+      snapshotId: retained.id,
+    })
+  } catch (error) {
+    if (!retained.reused) releaseUnusedSnapshot(database, config, retained.id)
+    throw error
+  }
   const row = database.prepare('SELECT * FROM trainings WHERE id = ?').get(id) as unknown as TrainingRow
-  return maskedMetaOf(database, row)
+  return maskedMetaOf(database, row, snapshotViewOf(database, row, config))
 }
 
 // ===== Fastify 挂接（api.ts 一行接入；钩子对非随机会话零改动直通） =====

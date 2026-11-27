@@ -7,13 +7,13 @@
 // 单写者约束：市场版本只允许由刷新协调器在整批发布成功后调用 recordMarketVersion 写入；
 // 其余方法全部只读。存储位置由调用方给定（生产派生自 TRAINER_DB 同目录 history-versions/）。
 
-import { mkdir } from 'node:fs/promises'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { ScanBaseline, ScanOutcome, ScannedFileState } from '../source.js'
 import { classifyContentChange } from './fingerprint.js'
 
-const SCHEMA_VERSION = 1
+const SCHEMA_VERSION = 2
 
 /** 单个日线文件最近一次记录的指纹（present=false＝该路径已从市场消失，指纹保留供再现时校验） */
 export interface FileFingerprint {
@@ -56,6 +56,20 @@ export interface MarketVersionFileEntry {
   rows: number | null
   maxDate: string | null
   sha256: string | null
+}
+
+/** 训练历史快照行（DATA-HISTORY-BINDING）：创建训练时定格的单只股票日线＋权息。 */
+export interface TrainingSnapshotRow {
+  id: string
+  market: string
+  code: string
+  createdAt: string
+  sourceKind: string
+  sourceVersion: string | null
+  rows: number
+  eventCount: number
+  sha256: string
+  payloadJson: string
 }
 
 export interface RetainedVersionRow {
@@ -122,6 +136,34 @@ interface RetainedRowRaw {
   events_json: string
 }
 
+interface SnapshotRowRaw {
+  id: string
+  market: string
+  code: string
+  created_at: string
+  source_kind: string
+  source_version: string | null
+  rows: number
+  event_count: number
+  sha256: string
+  payload_json: string
+}
+
+function snapshotRowToDomain(row: SnapshotRowRaw): TrainingSnapshotRow {
+  return {
+    id: row.id,
+    market: row.market,
+    code: row.code,
+    createdAt: row.created_at,
+    sourceKind: row.source_kind,
+    sourceVersion: row.source_version,
+    rows: row.rows,
+    eventCount: row.event_count,
+    sha256: row.sha256,
+    payloadJson: row.payload_json,
+  }
+}
+
 function retainedRowToDomain(row: RetainedRowRaw): RetainedVersionRow {
   return {
     id: row.id,
@@ -140,40 +182,62 @@ export class HistoryStore {
 
   /** 打开（必要时创建）侧车库；schema 版本不识别时明确报错，绝不猜着读旧库 */
   static async open(directory: string): Promise<HistoryStore> {
-    await mkdir(directory, { recursive: true })
+    return HistoryStore.openSync(directory)
+  }
+
+  /** 同步打开（写路径/读路径共用）：逐版本增量迁移，不重建表、不清空既有版本记录。 */
+  static openSync(directory: string): HistoryStore {
+    mkdirSync(directory, { recursive: true })
     const database = new DatabaseSync(join(directory, 'history.sqlite'))
-    database.exec('PRAGMA journal_mode = WAL')
-    const version = Number(database.prepare('PRAGMA user_version').get()?.user_version ?? 0)
-    if (version > SCHEMA_VERSION) {
+    try {
+      // 训练写路径与刷新协调器可能并发打开同一侧车：等锁而不是立刻 SQLITE_BUSY。
+      database.exec('PRAGMA busy_timeout = 5000')
+      database.exec('PRAGMA journal_mode = WAL')
+      const version = Number(database.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+      if (version > SCHEMA_VERSION) {
+        throw new Error(`历史版本保护库 schema 版本为 ${version}，高于当前支持的 ${SCHEMA_VERSION}；请升级程序后再试`)
+      }
+      if (version < 1) {
+        database.exec(`
+          CREATE TABLE IF NOT EXISTS market_versions (
+            id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, created_at TEXT NOT NULL,
+            source_max_date TEXT, baseline INTEGER NOT NULL,
+            total_stocks INTEGER NOT NULL, added INTEGER NOT NULL, removed INTEGER NOT NULL,
+            revised INTEGER NOT NULL, appended INTEGER NOT NULL, rewritten INTEGER NOT NULL,
+            unchanged INTEGER NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS version_files (
+            version_id TEXT NOT NULL, path TEXT NOT NULL, status TEXT NOT NULL,
+            size INTEGER, mtime_ms REAL, rows INTEGER, max_date TEXT, sha256 TEXT,
+            PRIMARY KEY (version_id, path)
+          );
+          CREATE TABLE IF NOT EXISTS file_fingerprints (
+            path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ms REAL NOT NULL,
+            rows INTEGER NOT NULL, max_date TEXT, sha256 TEXT, present INTEGER NOT NULL DEFAULT 1
+          );
+          CREATE TABLE IF NOT EXISTS retained_versions (
+            id TEXT PRIMARY KEY, market TEXT NOT NULL, code TEXT NOT NULL, created_at TEXT NOT NULL,
+            rows INTEGER NOT NULL, sha256 TEXT NOT NULL, day_bytes BLOB NOT NULL, events_json TEXT NOT NULL
+          );
+        `)
+      }
+      if (version < 2) {
+        // 训练历史快照：按 (market, code, sha256) 内容寻址去重；payload_json 为规范化不可变内容。
+        database.exec(`
+          CREATE TABLE IF NOT EXISTS training_snapshots (
+            id TEXT PRIMARY KEY, market TEXT NOT NULL, code TEXT NOT NULL, created_at TEXT NOT NULL,
+            source_kind TEXT NOT NULL, source_version TEXT, rows INTEGER NOT NULL,
+            event_count INTEGER NOT NULL, sha256 TEXT NOT NULL, payload_json TEXT NOT NULL,
+            UNIQUE (market, code, sha256)
+          );
+        `)
+      }
+      if (version < SCHEMA_VERSION) database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
+      return new HistoryStore(database)
+    } catch (error) {
       database.close()
-      throw new Error(`历史版本保护库 schema 版本为 ${version}，高于当前支持的 ${SCHEMA_VERSION}；请升级程序后再试`)
+      throw error
     }
-    if (version < SCHEMA_VERSION) {
-      database.exec(`
-        CREATE TABLE IF NOT EXISTS market_versions (
-          id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, created_at TEXT NOT NULL,
-          source_max_date TEXT, baseline INTEGER NOT NULL,
-          total_stocks INTEGER NOT NULL, added INTEGER NOT NULL, removed INTEGER NOT NULL,
-          revised INTEGER NOT NULL, appended INTEGER NOT NULL, rewritten INTEGER NOT NULL,
-          unchanged INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS version_files (
-          version_id TEXT NOT NULL, path TEXT NOT NULL, status TEXT NOT NULL,
-          size INTEGER, mtime_ms REAL, rows INTEGER, max_date TEXT, sha256 TEXT,
-          PRIMARY KEY (version_id, path)
-        );
-        CREATE TABLE IF NOT EXISTS file_fingerprints (
-          path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ms REAL NOT NULL,
-          rows INTEGER NOT NULL, max_date TEXT, sha256 TEXT, present INTEGER NOT NULL DEFAULT 1
-        );
-        CREATE TABLE IF NOT EXISTS retained_versions (
-          id TEXT PRIMARY KEY, market TEXT NOT NULL, code TEXT NOT NULL, created_at TEXT NOT NULL,
-          rows INTEGER NOT NULL, sha256 TEXT NOT NULL, day_bytes BLOB NOT NULL, events_json TEXT NOT NULL
-        );
-        PRAGMA user_version = ${SCHEMA_VERSION};
-      `)
-    }
-    return new HistoryStore(database)
   }
 
   close(): void {
@@ -328,6 +392,50 @@ export class HistoryStore {
       INSERT INTO retained_versions (id, market, code, created_at, rows, sha256, day_bytes, events_json)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(row.id, row.market, row.code, row.createdAt, row.rows, row.sha256, row.dayBytes, row.eventsJson)
+  }
+
+  // ===== 训练历史快照（DATA-HISTORY-BINDING）=====
+  insertTrainingSnapshot(row: TrainingSnapshotRow): void {
+    this.database.prepare(`
+      INSERT INTO training_snapshots (id, market, code, created_at, source_kind, source_version, rows, event_count, sha256, payload_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(row.id, row.market, row.code, row.createdAt, row.sourceKind, row.sourceVersion, row.rows, row.eventCount, row.sha256, row.payloadJson)
+  }
+
+  getTrainingSnapshot(id: string): TrainingSnapshotRow | null {
+    const row = this.database.prepare(`
+      SELECT id, market, code, created_at, source_kind, source_version, rows, event_count, sha256, payload_json
+      FROM training_snapshots WHERE id = ?
+    `).get(id) as unknown as SnapshotRowRaw | undefined
+    return row ? snapshotRowToDomain(row) : null
+  }
+
+  /** 内容寻址：同股同内容返回既有快照（跨重启去重），不存在返回 null。 */
+  findTrainingSnapshotByContent(market: string, code: string, sha256: string): TrainingSnapshotRow | null {
+    const row = this.database.prepare(`
+      SELECT id, market, code, created_at, source_kind, source_version, rows, event_count, sha256, payload_json
+      FROM training_snapshots WHERE market = ? AND code = ? AND sha256 = ?
+    `).get(market, code, sha256) as unknown as SnapshotRowRaw | undefined
+    return row ? snapshotRowToDomain(row) : null
+  }
+
+  listTrainingSnapshots(options: { market?: string; code?: string } = {}): TrainingSnapshotRow[] {
+    const rows = this.database.prepare(`
+      SELECT id, market, code, created_at, source_kind, source_version, rows, event_count, sha256, payload_json
+      FROM training_snapshots ORDER BY rowid
+    `).all() as unknown as SnapshotRowRaw[]
+    return rows.map(snapshotRowToDomain)
+      .filter(row => (options.market === undefined || row.market === options.market)
+        && (options.code === undefined || row.code === options.code))
+  }
+
+  deleteTrainingSnapshot(id: string): void {
+    this.database.prepare('DELETE FROM training_snapshots WHERE id = ?').run(id)
+  }
+
+  countTrainingSnapshots(): number {
+    const row = this.database.prepare('SELECT COUNT(*) AS total FROM training_snapshots').get() as unknown as { total: number }
+    return Number(row.total)
   }
 
   getRetainedVersion(id: string): RetainedVersionRow | null {

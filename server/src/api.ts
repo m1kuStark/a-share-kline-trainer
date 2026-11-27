@@ -350,10 +350,20 @@ export async function registerApi(
 
   // 全局错误映射：业务错误（HttpError）与 Fastify 内建 4xx 都返回真实 message，
   // 否则前端只能看到默认的 "Bad Request"，丢失具体原因。
+  // 训练历史快照缺失/损坏等失败：错误体除 error/code 外再下发持久事实（训练 id、代码、
+  // 起始日、推进日、创建时间、快照 ID），前端据此展示「在册记录」并阻断行情派生操作。
+  function failureBody(error: HttpError): Record<string, unknown> {
+    return {
+      error: error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.facts ? { facts: error.facts } : {}),
+    }
+  }
+
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof HttpError) {
       // 携带业务错误码的失败（如 RANGE 预览/RANGE_PREVIEW_STALE）把 code 一并下发，前端据此分流
-      return reply.code(error.statusCode).send(error.code ? { error: error.message, code: error.code } : { error: error.message })
+      return reply.code(error.statusCode).send(failureBody(error))
     }
     const statusCode = (error as { statusCode?: number }).statusCode
     if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) {
@@ -1121,9 +1131,9 @@ export async function registerApi(
   })
 
   app.get('/api/trainings/active', async () => {
-    const training = getActiveTraining(database)
+    const training = getActiveTraining(database, config)
     if (!training) return { training: null }
-    const snapshot = trainingSnapshot(database, training.id)
+    const snapshot = trainingSnapshot(database, training.id, config)
     return snapshot
   })
 
@@ -1184,7 +1194,7 @@ export async function registerApi(
     const { id } = request.params as { id: string }
     const trainingId = Number(id)
     if (!Number.isSafeInteger(trainingId) || trainingId < 1) throw new HttpError(400, 'id 必须是正整数')
-    return trainingSnapshot(database, trainingId)
+    return trainingSnapshot(database, trainingId, config)
   })
 
   app.get('/api/trainings/:id/drawings', async request => {
@@ -1215,7 +1225,7 @@ export async function registerApi(
     // M4-01 复盘防未来（roadmap §2.7）：进行中训练存在时，只允许访问它自己的 K 线
     // （推进日截断，天然无未来）；其他任何训练的历史 K 线一律 409 与历史/成绩单同一守卫码，
     // 杜绝经由旧局复盘旁路看到当前局盲区的行情。
-    const active = getActiveTraining(database)
+    const active = getActiveTraining(database, config)
     if (active && active.id !== id) {
       return reply.code(409).send({ error: '当前有进行中的训练，结束当前训练后可查看历史', code: 'HISTORY_ACTIVE_TRAINING' })
     }
@@ -1241,14 +1251,14 @@ export async function registerApi(
       try {
         chunk = await trainingBarsBefore(database, config, id, timeframe, query.before, count)
       } catch (error) {
-        if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message })
+        if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))
         throw error
       }
     }
     try {
-      const snapshot = trainingSnapshot(database, id)
+      const snapshot = trainingSnapshot(database, id, config)
       const bars = chunk ? chunk.bars : await trainingBars(database, config, id, timeframe, warmup)
-      const chart = buildChartSpace(database, id, snapshot.trades)
+      const chart = buildChartSpace(database, id, snapshot.trades, config)
       return {
         ...snapshot,
         trades: chart.trades,
@@ -1256,11 +1266,11 @@ export async function registerApi(
         timeframe,
         bars,
         // 画线前复权基准：bars 计算后读取（权息缓存已刷新）；与 bars 同次返回，不含未来权息。
-        drawingPriceBasis: drawingPriceBasis(database, id),
+        drawingPriceBasis: drawingPriceBasis(database, id, config),
         hasMore: chunk ? chunk.hasMore : bars.length >= trainingLoadBars(warmup),
       }
     } catch (error) {
-      if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message })
+      if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))
       throw error
     }
   })
@@ -1272,7 +1282,7 @@ export async function registerApi(
     try {
       return await advanceTraining(database, config, id)
     } catch (error) {
-      if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message })
+      if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))
       throw error
     }
   })
@@ -1288,9 +1298,9 @@ export async function registerApi(
         shares: body.shares === undefined ? undefined : Number(body.shares),
         weightPct: body.weightPct === undefined ? undefined : Number(body.weightPct),
         reason: body.reason,
-      })
+      }, config)
     } catch (error) {
-      if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message })
+      if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))
       throw error
     }
   })
@@ -1300,11 +1310,11 @@ export async function registerApi(
     const id = Number(params.id)
     if (!Number.isInteger(id)) return reply.code(400).send({ error: 'id 必须是整数' })
     try {
-      const training = settleTraining(database, id)
+      const training = settleTraining(database, id, config)
       void training
-      return { ...trainingSnapshot(database, id), equityCurve: equityCurveOf(database, id) }
+      return { ...trainingSnapshot(database, id, config), equityCurve: equityCurveOf(database, id) }
     } catch (error) {
-      if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message })
+      if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))
       throw error
     }
   })
@@ -1319,10 +1329,10 @@ export async function registerApi(
     const id = Number((request.params as { id: string }).id)
     if (!Number.isSafeInteger(id) || id < 1) return reply.code(400).send({ error: 'id 必须是正整数' })
     try {
-      const order = placeOrder(database, id, request.body as { side?: string; order_type?: string; trigger_price?: number; shares?: number; reason?: string })
-      return reply.code(201).send({ order, snapshot: trainingSnapshot(database, id) })
+      const order = placeOrder(database, id, request.body as { side?: string; order_type?: string; trigger_price?: number; shares?: number; reason?: string }, config)
+      return reply.code(201).send({ order, snapshot: trainingSnapshot(database, id, config) })
     } catch (error) {
-      if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message, code: error.code })
+      if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))
       throw error
     }
   })
@@ -1333,9 +1343,9 @@ export async function registerApi(
     if (!Number.isSafeInteger(id) || !Number.isSafeInteger(orderId) || id < 1 || orderId < 1) return reply.code(400).send({ error: 'id 与 orderId 必须是正整数' })
     try {
       const order = cancelOrder(database, id, orderId)
-      return { order, snapshot: trainingSnapshot(database, id) }
+      return { order, snapshot: trainingSnapshot(database, id, config) }
     } catch (error) {
-      if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message, code: error.code })
+      if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))
       throw error
     }
   })
@@ -1347,7 +1357,7 @@ export async function registerApi(
       const snapshot = await retrainTraining(database, config, id)
       return reply.code(201).send(snapshot)
     } catch (error) {
-      if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message, code: error.code })
+      if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))
       throw error
     }
   })

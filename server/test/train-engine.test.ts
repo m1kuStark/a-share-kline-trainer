@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { statSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -368,14 +369,21 @@ describe('training engine', () => {
 
   it('adjusts historical trade markers while retaining current acquisition cost across a dividend', async () => {
     await withFixture(async ({ database, config, dates }) => {
-      const training = await createTraining(database, config, {
-        tier: '1M', code: '600000', start_date: dates[0],
-      })
-      // 手工造权息：2026-07-10 每10股派20元（每股 2 元 → m=1、c=2），除权前价格整体 −2
+      // 手工造权息：2026-07-10 每10股派20元（每股 2 元 → m=1、c=2），除权前价格整体 −2。
+      // DATA-HISTORY-BINDING：权息须先于创建落库，创建时定格进快照；之后直插不再影响本局。
       database.prepare(`
         INSERT INTO adj_factors (market, code, date, dividend, rights_price, bonus_shares, rights_shares, m, c)
         VALUES ('sh', '600000', '2026-07-10', 20, 0, 0, 0, 1, 2)
       `).run()
+      // 对齐 gbbq 指纹：让创建链的 ensureCaches 短路，避免直插事件被首次刷新清掉。
+      const gbbq = statSync(join(config.tdxRoot!, 'T0002', 'hq_cache', 'gbbq'))
+      database.prepare(`
+        INSERT INTO cache_meta (key, value) VALUES ('gbbq_fingerprint', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+      `).run(`${gbbq.size}:${gbbq.mtime.toISOString()}`)
+      const training = await createTraining(database, config, {
+        tier: '1M', code: '600000', start_date: dates[0],
+      })
       const insertTrade = database.prepare(`
         INSERT INTO trades (training_id, seq, trade_date, side, price, shares, amount, fee, cash_after, shares_after, cost_after)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

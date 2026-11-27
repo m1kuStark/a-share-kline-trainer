@@ -557,6 +557,28 @@ onUnmounted(() => { cancelAnimationFrame(rollFrame); rollFrame = 0; clearTimeout
 // TRAIN-01：legacy raw 训练成绩未经验证，运行中禁止交易/推进/结算（服务端同样 409 兜底）
 const legacyRawLocked = computed(() =>
   training.value.rules?.corporateActionPolicy === 'legacy-raw-unverified' && training.value.status === 'running')
+// DATA-HISTORY-BINDING：创建时定格的历史行情快照。旧局标「创建版本不可证」；缺版/损坏/不符/库不可用
+// 时服务端已阻断行情派生操作，这里只呈现持久事实与原因，不提供回退到现势行情的入口。
+const snapshotBlocked = computed(() => {
+  const view = training.value.snapshot
+  return !!view && view.state !== 'ok' && view.state !== 'legacy' && training.value.status === 'running'
+})
+const snapshotNotice = computed(() => {
+  const view = training.value.snapshot
+  if (!view) return ''
+  if (view.state === 'legacy') {
+    return '创建版本不可证：本局创建于历史行情快照机制之前，没有可核验的创建时行情。已持久化的成交、权益点与日期保持不变，也不会补绑当前行情。'
+  }
+  if (view.state === 'ok') return ''
+  const label = {
+    missing: '创建时的历史行情快照缺失',
+    corrupt: '创建时的历史行情快照损坏',
+    mismatch: '创建时的历史行情快照与股票不符',
+    unavailable: '历史快照库暂不可用',
+  }[view.state] ?? '创建时的历史行情快照不可用'
+  const facts = `快照 ${view.id ?? '未知'} · 本局创建于 ${training.value.createdAt}`
+  return `${label}（${facts}）：${view.reason ?? '无法读取快照'}。为避免用现势行情顶替历史，已阻断 K 线与推进等行情派生操作；训练日期与既有成交等持久事实仍可查看。`
+})
 const rulesSummary = computed(() => {
   const rules = training.value.rules
   if (!rules) return ''
@@ -1150,7 +1172,7 @@ void load()
         <button class="ghost-button data-refresh-btn" :class="{ 'is-updating': dataUpdating, attention: dataStatus?.freshness?.state === 'stale' && !dataUpdating, 'flash-ok': miniFlash === 'ok', 'flash-fail': miniFlash === 'fail' || !!dataRefreshError }" :disabled="dataUpdating" :title="miniTitle" :aria-label="`日线数据更新：${miniTitle}`" @click="onMiniRefresh">{{ miniLabel }}</button>
         <button class="ghost-button compact-icon-button" title="刷新图表" aria-label="刷新图表" :disabled="loading" @click="load"><RefreshCw :size="14" /></button>
         <button class="ghost-button compact-icon-button" title="回到最新K线" aria-label="回到最新K线" :disabled="loading" @click="chartRef?.resetView()"><SkipForward :size="14" /></button>
-        <button class="advance-button" :disabled="loading || legacyRawLocked || training.status !== 'running'" title="推进下一日（空格）" @click="advance"><StepForward :size="14" />推进下一日</button>
+        <button class="advance-button" :disabled="loading || legacyRawLocked || snapshotBlocked || training.status !== 'running'" title="推进下一日（空格）" @click="advance"><StepForward :size="14" />推进下一日</button>
         <template v-if="training.status === 'running'"><button class="ghost-button" :disabled="legacyRawLocked" @click="requestEnd('settle')">提前结算</button><button class="ghost-button danger" @click="requestEnd('abandon')">放弃训练</button></template>
         <button v-else class="ghost-button" @click="backToLauncher">返回首页</button>
       </div>
@@ -1159,6 +1181,9 @@ void load()
 
     <div v-if="legacyRawLocked" class="legacy-raw-banner" role="alert">
       旧版不复权训练缺少完整权息记录，请保留记录后新建训练。本训练已只读：不能交易、推进或结算，可查看、导出录像或放弃。
+    </div>
+    <div v-if="snapshotNotice" class="legacy-raw-banner snapshot-banner" :class="{ 'snapshot-blocked': snapshotBlocked }" role="alert">
+      {{ snapshotNotice }}
     </div>
 
     <section class="status-strip" aria-live="polite">
@@ -1451,6 +1476,9 @@ void load()
 .shortcut-hint { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-2xs); }
 .keep-recording { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: var(--font-size-lg); }
 .legacy-raw-banner { margin: 8px 16px 0; padding: 8px 12px; border: 1px solid #e0b44c; border-radius: 6px; background: #fdf6e3; color: #7a5b12; font-size: var(--font-size-sm); line-height: 1.5; }
+.snapshot-banner { border-color: #b58a2b; }
+.snapshot-banner.snapshot-blocked { border-color: #c05b4d; background: #fdf0ed; color: #8a3528; }
+:global(body.dark .snapshot-banner.snapshot-blocked){ border-color: #a3483a; background: #2d1a16; color: #e69b8d; }
 :global(body.dark .legacy-raw-banner){ border-color: #8a6d1d; background: #2e2612; color: #d9b45c; }
 .legacy-drawing-notice { white-space: normal; line-height: 1.5; }
 .phase-tag { display: inline-flex; margin-left: 8px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--surface-border, #dfe5eb); color: var(--text-secondary, #51637a); font-size: var(--font-size-2xs); }
