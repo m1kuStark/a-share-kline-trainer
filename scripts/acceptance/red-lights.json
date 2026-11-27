@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-28",
+  "scope": "ENG-ACCEPT-01",
+  "lights": [
+    {
+      "id": "RUNTIME-ISOLATION-CANCEL",
+      "title": "runtime-isolation 取消用例：Windows 进程树未被 20s 预算确认终止",
+      "status": "open",
+      "category": "test-environment",
+      "severity": "high",
+      "blocking": "本机已知红灯；不阻断其余 server/vitest 验收，但该项不能算绿。",
+      "summary": "server/test/runtime-isolation.test.ts 的取消用例失败：taskkill /T /F 在本机 35–108s 才返回，超过 TREE_KILL_DEADLINE_MS=20000 与用例 45s 预算，cleanup incomplete 覆盖原始 abort reason。经两次复跑与独立进程树探针确认是环境性延迟，非本次分支引入。",
+      "command": "node node_modules/vitest/vitest.mjs run server/test/runtime-isolation.test.ts --config server/vitest.config.ts --reporter=verbose",
+      "evidence": [
+        "exitCode=1；Duration 48.61s；18 tests，1 failed / 17 passed",
+        "FAIL cancels an owned child command and preserves its failure log",
+        "AssertionError: expected [Function] to throw error matching /abort/i but got 'cleanup incomplete; see C:\\Users\\Star…'",
+        "cleanupError: Process tree for 70804 was not confirmed terminated; cleanup incomplete（scripts/runtime/run.ts:169）",
+        "log: 'child alive' + 'cleanup incomplete: Process tree for 70804 was not confirmed terminated; cleanup incomplete'",
+        "独立探针：taskkill /PID <parent> /T /F 108181ms；单独 taskkill 35.6–39.5s；Get-CimInstance Win32_Process 38.2s"
+      ],
+      "impact": "取消路径的产品代码已有 RUNTIME-CANCEL-02 硬化（20s 树杀 + 5s 关闭确认）；若放宽预算会突破 45s 取消预算，降低断言/改错误语义属于削弱门禁，未采用。",
+      "nextStep": "环境治理（降低并发/修复 WMI 性能）或产品层改用 Windows Job Object；需要独立任务与用户批准，不在本任务改产品语义。",
+      "changedCode": false
+    },
+    {
+      "id": "CONDITIONAL-MATRIX-OPEN",
+      "title": "条件单矩阵 11 行仍 open",
+      "status": "open",
+      "category": "product-oracle",
+      "severity": "medium",
+      "blocking": "不阻断构建/验收；open 行不得当作产品 oracle，未经用户确认不得按 proposed_default 实现。",
+      "summary": "共享矩阵 conditional-orders.yaml 共 24 行：covered 13、uncovered 10、proposed_default 1。本任务已补 6 个创建快照测试（tier close-only off/on、tier open off、range close-only off/on、range open off、bars open on）与 1 个已有覆盖的显式绑定（tier open on），矩阵由集成人回填 test_ids/status。",
+      "command": "node node_modules/vitest/vitest.mjs run server/test/conditional-orders.test.ts server/test/train-range-preview.test.ts --config server/vitest.config.ts --reporter=verbose",
+      "evidence": [
+        "FILE: D:\\Superlinear_Academy\\Stock_WorkSpace\\.zcode\\skills\\ai-harness\\matrix\\conditional-orders.yaml（只读，未编辑）",
+        "uncovered: CREATE-TIER-CLOSE-OFF, CREATE-TIER-OPEN-OFF, CREATE-TIER-OPEN-ON, CREATE-RANGE-CLOSE-OFF, CREATE-RANGE-CLOSE-ON, CREATE-RANGE-OPEN-OFF, ORDER-DOWN-LIMIT-REACHED, ORDER-RESOURCE-REJECT, ORDER-RAW-ADJUST, RANGE-BARS-OPEN-ORDERS-ON",
+        "proposed_default: ORDER-TPLUS1-SELL（approval_required: true，3 条 proposed_assertions，未经用户确认）",
+        "新增测试：conditional-orders.test.ts 3 个 tier 创建快照；train-range-preview.test.ts 4 个 range/bars 创建快照"
+      ],
+      "rows": [
+        "CREATE-TIER-CLOSE-OFF",
+        "CREATE-TIER-OPEN-OFF",
+        "CREATE-TIER-OPEN-ON",
+        "CREATE-RANGE-CLOSE-OFF",
+        "CREATE-RANGE-CLOSE-ON",
+        "CREATE-RANGE-OPEN-OFF",
+        "ORDER-DOWN-LIMIT-REACHED",
+        "ORDER-RESOURCE-REJECT",
+        "ORDER-RAW-ADJUST",
+        "RANGE-BARS-OPEN-ORDERS-ON",
+        "ORDER-TPLUS1-SELL"
+      ],
+      "impact": "创建快照类 6 行已具备测试证据；剩余 ORDER-DOWN-LIMIT-REACHED / ORDER-RESOURCE-REJECT / ORDER-RAW-ADJUST 需要更细的成交/资源/复权夹具，可能暴露产品缺陷，本任务未擅自实现。",
+      "nextStep": "集成人回填 6 个创建行 test_ids；其余 3 个 order 行与 proposed_default 由用户/产品确认 oracle 后另开任务补测。",
+      "changedCode": "tests-only"
+    },
+    {
+      "id": "E2E-BASELINE-RESIDUAL",
+      "title": "E2E 基线存量失败：未动态复验",
+      "status": "open",
+      "category": "e2e",
+      "severity": "medium",
+      "blocking": "不阻断本分支 server 级验收；浏览器 Journey 必须由主代理串行执行后才能判断当日绿/红。",
+      "summary": "最近一次整轮证据为 2026-10-19 提交 6533196 / run-9db67e72：191 项，171 通过 / 18 失败 / 2 跳过，exit 1。2026-11-18 已静态对账 18 项，确认相关修复提交均为 HEAD 祖先，但未动态跑整轮，因此不能把旧 18 败当作今天仍红。",
+      "command": "npm run journey -- --retries=0",
+      "evidence": [
+        "docs/work-items/tasks/E2E-BASELINE-01.md：桶A 真 bug 8（4 根因）、桶B spec 过时 9（E2E-SPEC-SYNC-01 已更新）、待复核 1、设计内跳过 1（migration-v127 需真实包门控）",
+        "2026-11-18 next_action：E2E-SPEC-SYNC-01 / M2-DRAWING-01 / M2-RANDOM-AXIS-01 覆盖旧断言、周期隔离、撤销样式、录像、揭示日期；保留 active",
+        "本次未启动浏览器：按任务边界，Journey 由 root 串行执行"
+      ],
+      "impact": "E2E 存量失败可能仍包含真实 UI 缺陷；本任务只提供最小 spec 模板与运行器，不替代整轮 Journey。",
+      "nextStep": "root 串行运行：node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\\MySoftWares\\TDX --spec e2e/<最小spec>.ts --title \"E2E 最小门禁\"；整轮用 npm run journey -- --retries=0。",
+      "changedCode": false
+    },
+    {
+      "id": "BROWSER-GATE-PENDING",
+      "title": "本分支浏览器门禁待 root 串行执行",
+      "status": "pending",
+      "category": "acceptance",
+      "severity": "info",
+      "blocking": "未跑，不计绿。",
+      "summary": "运行器与最小 Playwright spec 模板已就绪；server 级自验通过（production 构建、独立 DB、冻结样本 SHA-256、health、effectiveDir、清理）。按任务边界未与其他分支并行启动浏览器。",
+      "command": "node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\\MySoftWares\\TDX --title \"ENG-ACCEPT-01 browser gate\"",
+      "evidence": [
+        "server 级自验：gate-20261127T174046Z-966e59b4（status passed，production 构建 8s，run-3677f184-7d9c-4ff5-9ac8-a7c98a26187e，http://127.0.0.1:14333，清理全部确认）",
+        "最小 spec：scripts/acceptance/templates/minimal-smoke.spec.ts",
+        "浏览器证据：gate-browser.log / gate-browser.json / gate-html / 截图自动收集"
+      ],
+      "impact": "浏览器层未验证，不能宣称用户可见流程通过。",
+      "nextStep": "root 串行执行上面的命令；若失败保留 gate.json/gate.md 与 Playwright 日志。",
+      "changedCode": false
+    }
+  ]
+}
