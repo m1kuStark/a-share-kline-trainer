@@ -81,13 +81,14 @@
       "category": "acceptance",
       "severity": "info",
       "blocking": "最小浏览器门禁已绿；整轮 Journey 仍未复验。",
-      "summary": "root 用冻结样本串行执行最小浏览器门禁：production 构建、独立 DB、health、effectiveDir、浏览器断言与进程清理全部通过。该门禁不替代整轮 Journey。",
+      "summary": "root 用冻结样本串行执行最小浏览器门禁：production 构建、独立 DB、health、effectiveDir、浏览器断言与进程清理全部通过。最新一轮在 --spec 路径修复后的 88d4c13 上通过；此前 c368a51 也通过。该门禁不替代整轮 Journey。",
       "command": "npm run acceptance:gate -- --branch task/ENG-ACCEPT-01 --tdx-root <冻结样本> --title \"ENG-ACCEPT-01 browser gate\"",
       "evidence": [
-        "gate-20261127T175525Z-9b4f62f6：passed",
-        "target task/ENG-ACCEPT-01 @ c368a51f1c1d018eb46743ad2befce54695e123e；dirty=false",
-        "run-38491dea-ff00-4842-90e5-c6dfd6e73371；http://127.0.0.1:3453；production 构建 7s",
-        "14 项检查通过，含 browser（gate-browser.json，3s）、cleanup 与 personal-db 指纹一致"
+        "gate-20261127T213618Z-ebddff38：passed（--spec 修复后的候选）",
+        "target task/ENG-ACCEPT-01 @ 88d4c133830d87089324d36762452109fb62205c；dirty=false",
+        "run-aeb13437-5572-4acb-8c5d-01f1b3a5bb4a；http://127.0.0.1:9240；production 构建 7s",
+        "14 项检查通过，含 browser（gate-browser.json，3s）、cleanup 与 personal-db 指纹一致",
+        "此前 gate-20261127T175525Z-9b4f62f6：target @ c368a51f1c1d018eb46743ad2befce54695e123e；run-38491dea-ff00-4842-90e5-c6dfd6e73371；端口 3453；同样 14 项通过"
       ],
       "impact": "用户可见最小流程已由浏览器验证；不替代整轮 E2E。",
       "nextStep": "合入主线后由集成人回填矩阵 test_ids 与 docs/status；整轮 Journey 另排。",
