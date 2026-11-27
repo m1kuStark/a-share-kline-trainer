@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
   assertDatabaseIsolation, canonicalPath, fingerprintsEqual, isPathInside, personalDatabaseRoot,
-  sanitizeRuntimeEnv, verifyFrozenSnapshot,
+  playwrightFilterPath, sanitizeRuntimeEnv, verifyFrozenSnapshot,
 } from './gate-lib.js'
 import { SNAPSHOT_FILES } from '../runtime/snapshot.js'
 
@@ -50,6 +50,11 @@ test('path helpers respect the platform case rules and reject prefix lookalikes'
   assert.equal(isPathInside(root, 'C:\\runs\\run-10\\trainer.sqlite'), false)
   assert.equal(isPathInside(root, 'C:\\other\\trainer.sqlite'), false)
   assert.equal(canonicalPath(root), process.platform === 'win32' ? root.toLowerCase() : root)
+})
+
+test('playwrightFilterPath converts Windows separators without touching POSIX paths', () => {
+  assert.equal(playwrightFilterPath('D:\\run\\e2e\\history.spec.ts'), 'D:/run/e2e/history.spec.ts')
+  assert.equal(playwrightFilterPath('e2e/history.spec.ts'), 'e2e/history.spec.ts')
 })
 
 test('assertDatabaseIsolation only accepts the owned run database', () => {

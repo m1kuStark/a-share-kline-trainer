@@ -9,7 +9,7 @@ import { buildRun, createRun, readRun, startServer, type RunManifest } from '../
 import { prepareJourneySnapshot } from '../runtime/snapshot.js'
 import {
   addCheck, assertDatabaseIsolation, emptyBrowser, fingerprintsEqual, fingerprintFile, formatBytes,
-  isPathInside, personalDatabasePath, renderGateMarkdown, samePath, sanitizeRuntimeEnv, verifyFrozenSnapshot,
+  isPathInside, personalDatabasePath, playwrightFilterPath, renderGateMarkdown, samePath, sanitizeRuntimeEnv, verifyFrozenSnapshot,
   type CheckEntry, type GateEvidence,
 } from './gate-lib.js'
 import { browserCommand, collectScreenshots, describeArtifacts, minimalConfig, runPlaywright, summarizePlaywrightResults } from './gate-browser.js'
@@ -301,7 +301,7 @@ async function runGate(options: Options): Promise<GateEvidence> {
         if (!isPathInside(run.root, specPath)) throw new Error('--spec 必须位于目标 worktree 内：' + options.spec)
         try { await access(specPath) } catch { throw new Error('spec 不存在：' + specPath) }
         evidence.browser.spec = specPath
-        args = ['test', specPath, '--config', join(run.root, 'playwright.config.ts'), '--retries=0']
+        args = ['test', playwrightFilterPath(specPath), '--config', join(run.root, 'playwright.config.ts'), '--retries=0']
         if (options.grep) args.push('--grep', options.grep)
         evidence.browser.resultsPath = join(run.artifactsDir, 'browser-results.json')
         evidence.browser.reportDir = join(run.artifactsDir, 'html')

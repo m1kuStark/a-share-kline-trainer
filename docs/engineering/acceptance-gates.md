@@ -52,7 +52,7 @@ npm run acceptance:report
 5. **冻结样本**：`prepareJourneySnapshot` 只用显式 TDX 源生成 `tdx-snapshot/`（截断至 2026-09-16，6 个文件）；`verifyFrozenSnapshot` 校验 schema、kind、cutoff、文件名唯一、越界、大小与逐文件 SHA-256，任何未登记文件也失败。
 6. **manifest 所有者**：回读 `run.json`，要求 `tdxRoot` 指向本次快照、路径全在 run 目录内，避免 junction/别名把证据写到别处。
 7. **构建与服务**：按 `--build` 重新构建前后端，启动服务并等待 ready + `/api/health`（status/runId/pid）。随后请求 `/api/settings/data-dir`，要求 `effectiveDir` 等于 run 目录、`databaseFile` 等于 `trainer.sqlite`，证明服务端实际生效目录而非仅环境变量。
-8. **浏览器（可选）**：默认把 [最小 spec 模板](../../scripts/acceptance/templates/minimal-smoke.spec.ts) 复制到 run 的 `acceptance/`，用自包含 Playwright 配置启动；`--spec` 才使用仓库现有 `playwright.config.ts`。截图与 HTML/JSON 报告留在 run 的 `artifacts/`。
+8. **浏览器（可选）**：默认把 [最小 spec 模板](../../scripts/acceptance/templates/minimal-smoke.spec.ts) 复制到 run 的 `acceptance/`，用自包含 Playwright 配置启动；`--spec` 才使用仓库现有 `playwright.config.ts`。spec 先校验位于 worktree 内，再把 Windows 反斜杠规范为 `/` 后交给 Playwright 过滤，避免绝对路径被当成不匹配的正则。截图与 HTML/JSON 报告留在 run 的 `artifacts/`。
 9. **清理**：无论成败停止服务、确认 pid 退出、health 关闭、`ready.json`/`server.lock` 移除，并复核个人库指纹。清理失败会写进证据并让 gate 失败，不静默放过。
 
 ## 证据

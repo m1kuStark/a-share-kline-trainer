@@ -109,6 +109,11 @@ export function samePath(a: string, b: string): boolean {
   return canonicalPath(a) === canonicalPath(b)
 }
 
+/** Playwright treats a test argument as a filter; Windows backslashes never match a test path. */
+export function playwrightFilterPath(path: string): string {
+  return path.replace(/\\/g, '/')
+}
+
 /** Remove inherited trainer/runtime variables from a copy of the environment. */
 export function sanitizeRuntimeEnv(env: NodeJS.ProcessEnv): { cleaned: NodeJS.ProcessEnv; removed: string[] } {
   const cleaned: NodeJS.ProcessEnv = { ...env }
