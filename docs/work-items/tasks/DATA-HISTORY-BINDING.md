@@ -44,7 +44,7 @@
   "verification_refs": [
     "docs/verification/2026-11/DATA-HISTORY-BINDING/README.md"
   ],
-  "integration_ref": "bfdd9e3be9fb3f794c4701cd4f5e9f6f057abe04",
+  "integration_ref": "050db8f3690fde6ed9b1283c2716b9f376e2a787",
   "acceptance_ref": null
 }
 ```

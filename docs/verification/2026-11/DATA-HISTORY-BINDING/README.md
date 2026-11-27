@@ -1,6 +1,6 @@
 # DATA-HISTORY-BINDING 验证记录
 
-任务 [DATA-HISTORY-BINDING](../../../work-items/tasks/DATA-HISTORY-BINDING.md)；基线 `e22fc55`；分支 `task/DATA-HISTORY-BINDING`，工作树 `D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\DATA-HISTORY-BINDING`。代码、测试与规格见功能提交 `bfdd9e3` 与审查返修提交；本文（含 preview 地址修订）随其后签名 docs 提交，提交指纹取 `git log -1 --format=%H -- docs/verification/2026-11/DATA-HISTORY-BINDING/README.md`。
+任务 [DATA-HISTORY-BINDING](../../../work-items/tasks/DATA-HISTORY-BINDING.md)；基线 `e22fc55`；分支 `task/DATA-HISTORY-BINDING`，工作树 `D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\DATA-HISTORY-BINDING`。代码、测试与规格见功能提交 `bfdd9e3` 与审查返修提交 `050db8f`；本文（含 preview 地址修订）随其后签名 docs 提交，提交指纹取 `git log -1 --format=%H -- docs/verification/2026-11/DATA-HISTORY-BINDING/README.md`。
 
 ## 口径
 
