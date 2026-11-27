@@ -8,7 +8,7 @@
   "state": "review",
   "milestone": "R2",
   "summary": "创建训练时对选中股票定格日线原始数据＋权息事件的不可变快照，训练持久化快照 ID，全部行情读取按快照；缺版只展示持久事实并阻断行情派生操作，旧局标创建版本不可证。",
-  "next_action": "实现与证据见正文；浏览器 Journey 由集成人串行执行（命令见验证记录）。",
+  "next_action": "root 已复跑快照测试 24/24、浏览器 Journey 3/3 与独立 preview；待用户按端口验收，验收后合入 main。",
   "base_commit": "e22fc55",
   "allowed_paths": [
     "server/src/data/**",
@@ -22,7 +22,9 @@
     "docs/engineering/testing.md",
     "AGENTS.md",
     "docs/verification/**",
-    "docs/work-items/tasks/DATA-HISTORY-BINDING.md"
+    "docs/work-items/tasks/DATA-HISTORY-BINDING.md",
+    "docs/status.md",
+    "docs/work-items/README.md"
   ],
   "depends_on": [
     "DATA-03",
@@ -40,7 +42,7 @@
   "verification_refs": [
     "docs/verification/2026-11/DATA-HISTORY-BINDING/README.md"
   ],
-  "integration_ref": null,
+  "integration_ref": "bfdd9e3be9fb3f794c4701cd4f5e9f6f057abe04",
   "acceptance_ref": null
 }
 ```
@@ -73,7 +75,7 @@ RED：`npx vitest run --config server/vitest.config.ts train-snapshot-read` 改�
 
 GREEN：同命令 exit 0、5 文件 24 用例全过；`build:server`、`typecheck:web`、`build:web` 均 exit 0；受影响 18 文件 271 用例 exit 0；全量 server 套件 158/160 文件、1867/1870 用例通过（仅 3 个既有环境失败：端口保留 2、运行器清理 1）；`docs:impact --base e22fc55 --task DATA-HISTORY-BINDING` 0 error/0 warning；`docs:check` 仅 `docs/status.md` 生成区过期待集成人回填。夹具内容哈希：A `a46e621b...450f64`、B `17954b0b...7d20ec`。完整命令、退出码、失败样本与 preview 证据见[验证记录](../../verification/2026-11/DATA-HISTORY-BINDING/README.md)。
 
-交互 preview：`TDX_ROOT=.runs/tdx-snapshot npm run agent:dev`，当前 `http://127.0.0.1:6611`（run manifest commit `bfdd9e3`；冒烟创建 1M 训练：snapshot ok、rows 6006、events 30、bars 1040，已放弃）。浏览器 Journey 待集成人串行执行：`npm run journey -- e2e/training-snapshot.spec.ts --retries=0`。
+交互 preview：`TDX_ROOT=.runs/tdx-snapshot npm run agent:dev`，root 复核用 `http://127.0.0.1:7157`（run-4ec992b4，功能代码 `bfdd9e3`；创建 1M 训练 snapshot ok、rows 6006、events 30）。浏览器 Journey（root 串行）`npm run journey -- e2e/training-snapshot.spec.ts --retries=0` → 0，3/3，run-f0a59d0d，端口 1986。
 
 ## 边界（如实）
 
