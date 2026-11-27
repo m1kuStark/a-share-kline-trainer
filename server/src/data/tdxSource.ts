@@ -19,13 +19,17 @@ const STABLE_READ_RETRIES = 1
 
 export const TDX_SOURCE_NAME = '通达信本地数据'
 
-export function createTdxSource(tdxRoot: string | null): DailySource {
+/** 目录可传 getter：热切换保存后，后续状态查询/刷新必须读新根，而不是创建时的旧值。 */
+export type TdxRootInput = string | null | (() => string | null)
+const rootOf = (tdxRoot: TdxRootInput) => typeof tdxRoot === 'function' ? tdxRoot() : tdxRoot
+
+export function createTdxSource(tdxRoot: TdxRootInput): DailySource {
   return {
     kind: 'tdx',
     name: TDX_SOURCE_NAME,
-    available: () => isTdxAvailable(tdxRoot),
-    probeReadability: () => probeTdxDayDirectories(tdxRoot),
-    scan: previous => scanTdx(tdxRoot, previous),
+    available: () => isTdxAvailable(rootOf(tdxRoot)),
+    probeReadability: () => probeTdxDayDirectories(rootOf(tdxRoot)),
+    scan: previous => scanTdx(rootOf(tdxRoot), previous),
   }
 }
 

@@ -8,10 +8,11 @@ export interface TradeMarkerCluster {
   trades: TradeView[]
 }
 
-interface ProjectedTradeGroup {
-  side: TradeView['side']
-  sumX: number
-  trades: TradeView[]
+export function tradePeriodTimestamp(dateText: string, timeframe: Timeframe): number {
+  const date = new Date(`${dateText}T00:00:00Z`)
+  if (timeframe === '1W') date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7))
+  if (timeframe === '1M') date.setUTCDate(1)
+  return date.getTime()
 }
 
 export function groupTradeMarkers(
@@ -22,58 +23,31 @@ export function groupTradeMarkers(
 ): TradeMarkerCluster[] {
   if (!Number.isFinite(width) || width < 18) return []
 
-  const cellCount = Math.max(1, Math.floor(width / 34))
-  const cellWidth = width / cellCount
-  const groups = new Map<string, ProjectedTradeGroup>()
-
+  const groups = new Map<string, TradeMarkerCluster>()
   for (const trade of trades) {
-    const date = new Date(`${trade.date}T00:00:00Z`)
-    if (timeframe === '1W') date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7))
-    if (timeframe === '1M') date.setUTCDate(1)
-    const timestamp = date.getTime()
-    if (!Number.isFinite(timestamp)) continue
-    const x = project(timestamp)
-    if (x === null || !Number.isFinite(x) || x < 0 || x > width) continue
-
-    const cell = Math.min(cellCount - 1, Math.floor(x / cellWidth))
-    const key = `${trade.side}:${cell}`
+    const ts = tradePeriodTimestamp(trade.date, timeframe)
+    if (!Number.isFinite(ts)) continue
+    const key = `${ts}:${trade.side}`
     const group = groups.get(key)
-    if (group) {
-      group.sumX += x
-      group.trades.push(trade)
-    } else {
-      groups.set(key, { side: trade.side, sumX: x, trades: [trade] })
-    }
+    if (group) { group.trades.push(trade); group.count++; continue }
+    const x = project(ts)
+    if (x === null || !Number.isFinite(x) || x < 0 || x > width) continue
+    groups.set(key, {side: trade.side, x, width: 0, count: 1, trades: [trade]})
   }
+  // The DOM uses this same border-box width. Decide after aggregation: B, B2, B10 and B99+ differ.
+  return [...groups.values()].filter(group => {
+    group.width = group.count === 1 ? 22 : group.count < 10 ? 28 : group.count < 100 ? 32 : 38
+    const half = group.width / 2
+    return group.x >= half && group.x + half <= width
+  })
+}
 
-  function toMarker(group: ProjectedTradeGroup): TradeMarkerCluster {
-    const count = group.trades.length
-    const badgeWidth = Math.min(width, count === 1 ? 18 : count < 10 ? 26 : 32)
-    return {
-      side: group.side,
-      x: Math.max(badgeWidth / 2, Math.min(width - badgeWidth / 2, group.sumX / count)),
-      width: badgeWidth,
-      count,
-      trades: group.trades,
-    }
+/** Pixel conversion can snap absent timestamps. Resolve the actual disclosed bar first. */
+export function exactBar<T extends {timestamp:number}>(bars: readonly T[], timestamp: number): T | undefined {
+  let lo = 0, hi = bars.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1, bar = bars[mid]!
+    if (bar.timestamp === timestamp) return bar
+    if (bar.timestamp < timestamp) lo = mid + 1; else hi = mid - 1
   }
-
-  const ordered = [...groups.values()].sort((a, b) => a.side.localeCompare(b.side) || a.sumX / a.trades.length - b.sumX / b.trades.length)
-  const merged: ProjectedTradeGroup[] = []
-  for (let current of ordered) {
-    // Preserve projected positions; merge collisions instead of snapping to cells.
-    while (merged.length) {
-      const previous = merged[merged.length - 1]!
-      if (previous.side !== current.side) break
-      const left = toMarker(previous)
-      const right = toMarker(current)
-      if (left.x + left.width / 2 <= right.x - right.width / 2) break
-      merged.pop()
-      previous.sumX += current.sumX
-      previous.trades.push(...current.trades)
-      current = previous
-    }
-    merged.push(current)
-  }
-  return merged.map(toMarker)
 }

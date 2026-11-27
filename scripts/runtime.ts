@@ -22,7 +22,11 @@ export async function runRuntime(root: string, args: string[]): Promise<string> 
     const tdxRoot = command === 'preview'
       ? (await discoverTdxRoot(source ? [source] : defaultTdxCandidates()))?.root
       : source
-    run = await createRun(root, command === 'preview' ? 'dev' : 'journey', { tdxRoot })
+    run = await createRun(root, command === 'preview' ? 'dev' : 'journey', {
+      tdxRoot,
+      // Only the interactive preview opts in; automated journeys keep the frozen injected root.
+      ...(command === 'preview' ? { tdxHotSwitch: true } : {}),
+    })
     console.log(`Run manifest: ${run.manifestPath}`)
     if (command === 'journey') await prepareJourneySnapshot(run)
     await buildRun(run, command === 'preview' ? 'production' : 'journey', { signal: controller.signal })

@@ -1,9 +1,18 @@
 # 任务与阶段
 
+- [CHART-UX-04](tasks/CHART-UX-04.md)：四项返修：结算层压住画线工具栏、Web 端点目录热切换与更新日线、价格尺整柱吸附与 B−A 涨跌色、画线端点收小。 本地候选，待维护者验收；未合并、未发布。
+
+- [CHART-UX-03](tasks/CHART-UX-03.md)：合成成交点、右拖统计与价格尺；B/S 常显并点击开详情，右拖松手直出统计。 本地候选，待维护者验收；未合并、未发布。
+
+- [CHART-RULER-02](tasks/CHART-RULER-02.md)：区间统计仅右拖，自由价格尺可吸附、拖动、精确编辑。 独立候选，未合入。
+
+- [CHART-RULER-DESIGN-01](tasks/CHART-RULER-DESIGN-01.md)：#41 确认价格尺不替代区间统计；新交互方案与已实现范围分开。
+
+- [CHART-SPACE-02](tasks/CHART-SPACE-02.md)：迁移成交与逐笔笔记，回收底轨和纵轴空间。 独立候选，未合入。
+
 - [REPLAY-FACTS-02](tasks/REPLAY-FACTS-02.md)：市价理由、拒撤标注、当步阶段与订单检查点。 独立候选，未合入。
 
 - [REPLAY-FIELDS-AUDIT-01](tasks/REPLAY-FIELDS-AUDIT-01.md)：成交理由与录像字段缺口清单。交维护者按分支审核，未合入。
-
 - [CHART-CONTRAST-01](tasks/CHART-CONTRAST-01.md)：#8 浅色模式只把 DIF/K 白线换成黑线；保留黄、紫和线宽。 #64 已合入，用户已确认。
 - [ENG-RECON-03](tasks/ENG-RECON-03.md)：回填本项验收及主线提交，不代表整版验收。
 
@@ -11,6 +20,7 @@
 - [PACK-ZIP-COMPAT-01](tasks/PACK-ZIP-COMPAT-01.md)：PR #59 已合入，Windows 解压修复未混入依赖升级。
 - [ENG-RECON-02](tasks/ENG-RECON-02.md)：#59/#60 的集成与验证收据。
 
+- [CHART-FILL-MARKS-01 主图成交点](tasks/CHART-FILL-MARKS-01.md)：#8 的独立任务；底部逐笔详情和区间统计均保留，不涉及 M9。
 - [M9-ENABLE-01 公式启停与整批候选](tasks/M9-ENABLE-01.md)：review；C2完整候选、同提交Windows ZIP/CMD/实包及主代理UI检查通过，PR55已合入；[工程交接](../verification/2026-11/M9-ENABLE-01/engineering-handoff.md)，待用户整批验收。
 - [M9-EMA-WARMUP-01 公共 EMA 暖机](tasks/M9-EMA-WARMUP-01.md)：PR54已合入58ba0ffc，独立数值与兼容性证据保留；后继M9统一候选及Windows包工程检查通过，用户验收待完成。
 

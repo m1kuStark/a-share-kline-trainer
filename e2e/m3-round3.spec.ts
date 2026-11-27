@@ -66,7 +66,7 @@ test('840根真实可视范围、历史供给与纯黑主副图', async ({ page 
   const range = await page.evaluate(() => (window as any).__trainerChart.visibleRange())
   expect(range.to - range.from).toBeGreaterThanOrEqual(838)
   expect(range.to - range.from).toBeLessThanOrEqual(840)
-  for (const selector of ['.chart-host', '.chart-wrap', '.chart-panel', '.trade-marker-rail']) {
+  for (const selector of ['.chart-host', '.chart-wrap', '.chart-panel']) {
     expect(await page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(0, 0, 0)')
   }
   await shot(page, '840-black-1280')
@@ -117,7 +117,7 @@ test('诅咒线仅保留第二点起始的50%右向射线，编辑与刷新恢�
   await shot(page, 'curse-price-labels')
 })
 
-test('频繁成交聚合标记不覆盖主副图与时间轴，颜色明细正确', async ({ page }) => {
+test('频繁成交聚合标记位于主图、不覆盖副图与时间轴，颜色明细正确', async ({ page }) => {
   test.setTimeout(90_000)
   const id = await open(page)
   for (let i = 0; i < 20; i++) expect((await page.request.post(`/api/trainings/${id}/trade`, { data: { side: 'buy', weightPct: 1 } })).ok()).toBe(true)
@@ -131,9 +131,9 @@ test('频繁成交聚合标记不覆盖主副图与时间轴，颜色明细正�
     // NOTE-DETAIL-01：原生 title 由详情浮层取代，明细文本移至 aria-label（断言意图不变）
     return { y: box.y, x: box.x, right: box.right, side: el.getAttribute('data-side'), count: Number(el.getAttribute('data-count')), color: getComputedStyle(el).backgroundColor, label: el.getAttribute('aria-label') }
   }))
-  for (const badge of badges) { expect(badge.y).toBeGreaterThanOrEqual(chart!.y + chart!.height); expect(badge.count).toBe(20); expect(badge.label).toContain('20 笔') }
-  expect(badges.find(b => b.side === 'buy')!.color).toBe('rgb(232, 137, 24)')
-  expect(badges.find(b => b.side === 'sell')!.color).toBe('rgb(36, 166, 217)')
+  for (const badge of badges) { expect(badge.y).toBeGreaterThanOrEqual(chart!.y); expect(badge.y).toBeLessThan(chart!.y + (await page.evaluate(()=>(window as any).__trainerChart.paneRects().candle.height))); expect(badge.count).toBe(20); expect(badge.label).toContain('20 笔') }
+  expect(badges.find(b => b.side === 'buy')!.color).toBe('rgb(168, 73, 42)')
+  expect(badges.find(b => b.side === 'sell')!.color).toBe('rgb(53, 104, 184)')
   await page.keyboard.press('BracketRight')
   await expect(page.locator('.timeframe-tabs button.selected')).toHaveText('周K')
   await expect(page.locator('.trade-marker-badge')).toHaveCount(2)
@@ -143,7 +143,7 @@ test('频繁成交聚合标记不覆盖主副图与时间轴，颜色明细正�
     await page.setViewportSize(size)
     await page.waitForTimeout(350)
     await expect(page.locator('.trade-marker-badge')).toHaveCount(2)
-    const rail = await page.locator('.trade-marker-rail').boundingBox()
+    const rail = await page.locator('.trade-marker-layer').boundingBox()
     const markerBoxes = await page.locator('.trade-marker-badge').evaluateAll(elements => elements.map(el => ({ left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right })))
     for (const box of markerBoxes) { expect(box.left).toBeGreaterThanOrEqual(rail!.x); expect(box.right).toBeLessThanOrEqual(rail!.x + rail!.width) }
   }

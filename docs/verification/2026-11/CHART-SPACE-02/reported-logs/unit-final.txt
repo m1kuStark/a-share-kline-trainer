@@ -1,0 +1,8 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/CHART-SPACE-02
+
+
+ Test Files  7 passed (7)
+      Tests  100 passed (100)
+   Start at  23:50:10
+   Duration  1.38s (transform 412ms, setup 0ms, import 767ms, tests 161ms, environment 1ms)

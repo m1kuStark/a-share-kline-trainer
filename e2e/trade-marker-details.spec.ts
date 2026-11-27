@@ -301,9 +301,9 @@ await page.locator(".suggestions button").first().click()
 
   await page.getByRole('button', { name: '跳到最后一天' }).click()
   await expect(page.locator('.replay-day')).toHaveText(/第 \d+ \/ \d+ 日/)
-  // 相邻两日合并为一个聚合徽标：打开后选第二天（末日）那笔再固定
-  await expect(page.locator('.trade-marker-badge')).toHaveCount(1)
-  await page.locator('.trade-marker-badge').click()
+  // 相邻两日各有标记；从逐笔入口选择：打开后选第二天（末日）那笔再固定
+  await expect(page.locator('.trade-marker-badge')).toHaveCount(2)
+  await page.getByRole('button',{name:'成交与笔记'}).click()
   await expect(panel(page)).toBeVisible()
   await panel(page).locator('.details-list button', { hasText: '#2' }).click()
   await panel(page).getByRole('button', { name: '固定', exact: true }).click()
@@ -316,9 +316,9 @@ await page.locator(".suggestions button").first().click()
 
   // 回到成交日：无固定残留，可重新打开
   await page.getByRole('button', { name: '下一日', exact: true }).click()
-  await expect(page.locator('.trade-marker-badge')).toHaveCount(1)
+  await expect(page.locator('.trade-marker-badge')).toHaveCount(2)
   await expect(panel(page)).toHaveCount(0)
-  await page.locator('.trade-marker-badge').click()
+  await page.locator('.trade-marker-badge').last().click()
   await expect(panel(page)).toBeVisible()
   await page.keyboard.press('Escape')
   expect(writes).toEqual([])

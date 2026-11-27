@@ -26,6 +26,11 @@ describe('SQLite adjustment-factor cache', () => {
     migrateDatabase(database)
 
     try {
+      // 数据根在扫描后、提交前被切换：本次扫描必须整批作废，不写 adj_factors 或指纹。
+      const cancelled = await refreshAdjustmentCache(database, root, { beforeCommit: () => false })
+      expect(cancelled).toEqual({ refreshed: false, events: 0, cancelled: true })
+      expect(database.prepare('SELECT COUNT(*) AS n FROM adj_factors').get()).toMatchObject({ n: 0 })
+
       const first = await refreshAdjustmentCache(database, root)
       expect(first).toEqual({ refreshed: true, events: 1 })
       expect(loadAdjustmentEvents(database, 'sh', '600519')).toEqual([
