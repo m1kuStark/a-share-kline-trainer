@@ -57,6 +57,15 @@ The docs-tooling test file uses a20second per-test integration budget: it starts
 
 Owned runtime readiness retries transient loopback connection errors only within the original deadline, after child identity checks. Persistent errors report the last cause; wrong PID/runId/health and malformed responses remain failures.
 
+## 不可复现类需求的确定性台架（硬规则）
+
+历史行情、外部时点数据、第三方状态这类无法在现势来源重放的事实，不能靠“现在跑一遍看起来对”验收。交付必须同时满足：
+
+- **自建合成台架**：用可控的合成来源构造同股同日的 A/B 数据（例：A 收盘 10、B 收盘 90；分红 1 改 3），以内容哈希记录夹具指纹；夹具放 `server/test/fixtures` 或临时目录，不改共享快照、不读个人库、不写 TDX 目录。
+- **先 RED 后 GREEN**：先提交能证明当前实现错误的失败回归（记录首跑命令、退出码、实际值），再做最小实现转绿；只贴绿灯不贴 RED 的证明不作为合入依据。
+- **证据包**：验证记录给出命令、退出码、夹具哈希、失败样本（实际读到的值/错误码）与复跑结论。上游事实缺失时写“未记录”，不得以现势数据或目测一致替代。
+- **矩阵行**：任务在 `.zcode/skills/ai-harness/matrix/` 预登记的测试行，实现后把真实测试 ID 写进收尾报告，由集成人升 `covered`；worker 不改矩阵文件。
+
 ## 分层门禁与耗时（TEST-SPEED-01，2026-11-09 用户要求）
 
 - **迭代循环**：`npm run verify:fast -- --unit <受影响单测文件> --journey <受影响 e2e spec>`（无参数时仅 docs:check＋build），分钟级；用于 RED/GREEN 与功能自验。
