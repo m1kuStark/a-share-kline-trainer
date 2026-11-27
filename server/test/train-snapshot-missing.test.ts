@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { registerApi } from '../src/api.js'
 import { migrateDatabase, openDatabase } from '../src/db.js'
-import { advanceTraining, createTraining, trainingBars, trainingSnapshot } from '../src/train/engine.js'
+import { advanceTraining, createTraining, placeOrder, tradeTraining, trainingBars, trainingSnapshot } from '../src/train/engine.js'
 import type { AppConfig } from '../src/config.js'
 import {
   BENCH_CODE, BENCH_DATES, DATASET_A, DATASET_B, benchConfig, contentHashOf, createBenchSource,
@@ -96,6 +96,18 @@ async function expectancyOf(run: FileRun, statusCode: number, code: string, snap
 
   const advanceError = await advanceTraining(run.database, run.config, run.id).then(() => null, (error: unknown) => error)
   expect(advanceError).toMatchObject({ statusCode, code })
+  const tradeError = await tradeTraining(run.database, run.id, { side: 'buy', shares: 100 }, run.config)
+    .then(() => null, (error: unknown) => error)
+  expect(tradeError).toMatchObject({ statusCode, code })
+  let orderError: unknown = null
+  try {
+    placeOrder(run.database, run.id, { side: 'buy', order_type: 'limit', trigger_price: 9, shares: 100 }, run.config)
+  } catch (error) {
+    orderError = error
+  }
+  expect(orderError).toMatchObject({ statusCode, code })
+  const facts = run.database.prepare('SELECT COUNT(*) AS trades FROM trades WHERE training_id = ?').get(run.id) as { trades: number }
+  expect(facts.trades).toBe(0)
   expect(trainingSnapshot(run.database, run.id, run.config).training.currentDate).toBe(BENCH_DATES[0])
 
   const app = Fastify()

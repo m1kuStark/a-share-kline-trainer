@@ -7,7 +7,7 @@
 // 单写者约束：市场版本只允许由刷新协调器在整批发布成功后调用 recordMarketVersion 写入；
 // 其余方法全部只读。存储位置由调用方给定（生产派生自 TRAINER_DB 同目录 history-versions/）。
 
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { ScanBaseline, ScanOutcome, ScannedFileState } from '../source.js'
@@ -185,7 +185,7 @@ export class HistoryStore {
     return HistoryStore.openSync(directory)
   }
 
-  /** 同步打开（写路径/读路径共用）：逐版本增量迁移，不重建表、不清空既有版本记录。 */
+  /** 同步打开写路径：逐版本增量迁移，不重建表、不清空既有版本记录。 */
   static openSync(directory: string): HistoryStore {
     mkdirSync(directory, { recursive: true })
     const database = new DatabaseSync(join(directory, 'history.sqlite'))
@@ -233,6 +233,30 @@ export class HistoryStore {
         `)
       }
       if (version < SCHEMA_VERSION) database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
+      return new HistoryStore(database)
+    } catch (error) {
+      database.close()
+      throw error
+    }
+  }
+
+  /**
+   * 真正只读打开：不建目录、不启用 WAL、不建表、不写 user_version。
+   * 只接受当前 schema（v${SCHEMA_VERSION}）；v1 侧车升级由写路径完成，读路径不得顺手改库。
+   */
+  static openReadOnlySync(directory: string): HistoryStore {
+    const file = join(directory, 'history.sqlite')
+    if (!existsSync(file)) throw new Error(`历史版本侧车库不存在（${file}）`)
+    const database = new DatabaseSync(file, { readOnly: true })
+    try {
+      database.exec('PRAGMA busy_timeout = 5000')
+      const version = Number(database.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+      if (version > SCHEMA_VERSION) {
+        throw new Error(`历史版本保护库 schema 版本为 ${version}，高于当前支持的 ${SCHEMA_VERSION}；请升级程序后再试`)
+      }
+      if (version < SCHEMA_VERSION) {
+        throw new Error(`历史版本保护库 schema 版本为 ${version}，低于当前支持的 ${SCHEMA_VERSION}；请用当前程序完成迁移后再读取`)
+      }
       return new HistoryStore(database)
     } catch (error) {
       database.close()

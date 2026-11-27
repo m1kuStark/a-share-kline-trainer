@@ -577,7 +577,7 @@ const snapshotNotice = computed(() => {
     unavailable: '历史快照库暂不可用',
   }[view.state] ?? '创建时的历史行情快照不可用'
   const facts = `快照 ${view.id ?? '未知'} · 本局创建于 ${training.value.createdAt}`
-  return `${label}（${facts}）：${view.reason ?? '无法读取快照'}。为避免用现势行情顶替历史，已阻断 K 线与推进等行情派生操作；训练日期与既有成交等持久事实仍可查看。`
+  return `${label}（${facts}）：${view.reason ?? '无法读取快照'}。为避免用现势行情顶替历史，已阻断 K 线、推进、交易与条件单等行情派生操作；提前结算与放弃仍可用，训练日期与既有成交等持久事实仍可查看。`
 })
 const rulesSummary = computed(() => {
   const rules = training.value.rules
@@ -757,6 +757,10 @@ async function advance(): Promise<void> {
 
 async function trade(side: 'buy' | 'sell'): Promise<void> {
   if (loading.value || preparingRecording.value || training.value.status !== 'running') return
+  if (snapshotBlocked.value) {
+    errorMessage.value = '创建时的历史行情快照不可用，已阻断交易；可提前结算或放弃训练'
+    return
+  }
   loading.value = true
   errorMessage.value = ''
   // 按股数买卖为买卖共用：显式股数优先，留空按比例（买入比例按总权益、卖出按可卖持仓）
@@ -905,6 +909,10 @@ async function finishSessionAndOpenHistory(): Promise<void> {
 
 async function placeOrder(): Promise<void> {
   if (!training.value.ordersEnabled || loading.value || orderTrigger.value === null) return
+  if (snapshotBlocked.value) {
+    orderError.value = '创建时的历史行情快照不可用，已阻断条件单；可提前结算或放弃训练'
+    return
+  }
   loading.value = true; orderError.value = ''
   // 仓位控件与普通下单共享：显式股数优先；否则按比例折算——买入按触发价折算总权益，
   // 卖出按可卖持仓折算（折算不足一手时按一手下限提交，由服务端校验兜底拒绝）
@@ -1264,8 +1272,8 @@ void load()
         </div>
         <template v-if="orderTab !== 'conditional' || !training.ordersEnabled">
           <div class="trade-actions">
-            <button class="trade-action buy" :disabled="legacyRawLocked || training.status !== 'running'" @click="trade('buy')">买入</button>
-            <button class="trade-action sell" :disabled="legacyRawLocked || training.status !== 'running'" @click="trade('sell')">卖出</button>
+            <button class="trade-action buy" :disabled="legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('buy')">买入</button>
+            <button class="trade-action sell" :disabled="legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('sell')">卖出</button>
           </div>
         </template>
         <div v-else class="order-form">
@@ -1278,7 +1286,7 @@ void load()
           </div>
           <p v-if="orderTriggerHint" class="order-hint" role="status">{{ orderTriggerHint }}</p>
           <input v-model="orderReason" maxlength="500" placeholder="挂单理由（可选）" aria-label="挂单理由" />
-          <button class="ghost-button order-submit" :disabled="loading || orderTrigger === null || legacyRawLocked || training.status !== 'running'" @click="placeOrder">提交条件单</button>
+          <button class="ghost-button order-submit" :disabled="loading || orderTrigger === null || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="placeOrder">提交条件单</button>
         </div>
 
         <div v-if="training.ordersEnabled" class="order-list">

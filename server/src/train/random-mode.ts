@@ -40,6 +40,7 @@ import type { FastifyInstance } from 'fastify'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AppConfig } from '../config.js'
 import { isDayDate, type DayBar } from '../tdx/dayfile.js'
+import type { AdjustmentEvent } from '../tdx/gbbq.js'
 import { parseTdxSymbol } from '../tdx/symbol.js'
 import type { TdxMarket } from '../tdx/stocks.js'
 import type { ReaderCatalogEntry } from '../data/reader.js'
@@ -266,6 +267,9 @@ interface PickedWindow {
   code: string
   name: string
   window: DayBar[]
+  /** 定格快照源（与选窗同一次读取，避免源在两读之间变化造成快照与窗口/指纹不符） */
+  sourceBars: DayBar[]
+  sourceEvents: AdjustmentEvent[]
   fingerprint: string
   notes: string[]
 }
@@ -319,14 +323,8 @@ function drawOffsetDays(rng: () => number): number {
   return rng() < 0.5 ? -magnitude : magnitude
 }
 
-async function fingerprintOf(database: DatabaseSync, config: AppConfig, market: TdxMarket, code: string, visibleBars: DayBar[]): Promise<string> {
-  const reader = await marketReader(database, config)
-  let events: Parameters<typeof rangeFingerprint>[3] = []
-  try {
-    events = await reader.readActions(market, code, { fresh: true })
-  } catch {
-    events = []
-  }
+/** 指纹必须与快照使用同一批 bars/events（不再另开读数，防止源在两次读取之间变化）。 */
+function fingerprintOf(market: TdxMarket, code: string, visibleBars: DayBar[], events: AdjustmentEvent[]): string {
   return rangeFingerprint(market, code, visibleBars, events)
 }
 
@@ -452,12 +450,15 @@ export async function createRandomTraining(
       const window = all.filter(bar => bar.date >= startBar.date && bar.date <= windowEnd)
       if (window.length < 2) continue
       const cutoff = shanghaiCompleteDataDate(now)
+      const events = await reader.readActions(candidate.market, candidate.code)
       picked = {
         market: candidate.market,
         code: candidate.code,
         name: candidate.name,
         window,
-        fingerprint: await fingerprintOf(database, config, candidate.market, candidate.code, all.filter(bar => bar.date <= cutoff)),
+        sourceBars: all,
+        sourceEvents: events,
+        fingerprint: fingerprintOf(candidate.market, candidate.code, all.filter(bar => bar.date <= cutoff), events),
         notes: tierMonths !== null
           ? [
               userStartDate !== null
@@ -497,7 +498,9 @@ export async function createRandomTraining(
       const stocks = await reader.readCatalog()
       const stock = stocks.find(item => item.market === parsed.market && item.code === parsed.code)
       if (!stock) throw new HttpError(400, `代码 ${parsed.code} 不在 A 股目录中`)
-      const bars = (await reader.readBars(parsed.market, parsed.code)).filter(bar => bar.date <= cutoff)
+      const rawBars = await reader.readBars(parsed.market, parsed.code)
+      const bars = rawBars.filter(bar => bar.date <= cutoff)
+      const events = await reader.readActions(parsed.market, parsed.code)
       if (windowMonths !== null) {
         // RF-04 档位口径：N 个自然月跨度、起点在可行集合内均匀随机（不换算固定根数）
         const feasibleStarts = monthWindowStarts(bars, windowMonths)
@@ -508,7 +511,9 @@ export async function createRandomTraining(
           code: parsed.code,
           name: stock.name,
           window: monthWindowSlice(bars, startIndex, windowMonths),
-          fingerprint: await fingerprintOf(database, config, parsed.market, parsed.code, bars),
+          sourceBars: rawBars,
+          sourceEvents: events,
+          fingerprint: fingerprintOf(parsed.market, parsed.code, bars, events),
           notes: [`随机窗口模式（档位口径）：起点由服务器在可行起点集合中随机选取（预热 ${MA_WARMUP_BARS} 根，窗口为 ${windowMonths} 个自然月跨度，与经典训练周期同口径）`],
         }
       } else {
@@ -520,7 +525,9 @@ export async function createRandomTraining(
           code: parsed.code,
           name: stock.name,
           window: bars.slice(startIndex, startIndex + effectiveWindowBars),
-          fingerprint: await fingerprintOf(database, config, parsed.market, parsed.code, bars),
+          sourceBars: rawBars,
+          sourceEvents: events,
+          fingerprint: fingerprintOf(parsed.market, parsed.code, bars, events),
           notes: [`随机窗口模式：起点由服务器在可行起点集合中随机选取（预热 ${MA_WARMUP_BARS} 根，窗口 ${effectiveWindowBars} 根）`],
         }
       }
@@ -534,7 +541,9 @@ export async function createRandomTraining(
       while (remaining.length > 0) {
         const index = Math.floor(rng() * remaining.length)
         const candidate = remaining.splice(index, 1)[0]
-        const bars = (await reader.readBars(candidate.market, candidate.code)).filter(bar => bar.date <= cutoff)
+        const rawBars = await reader.readBars(candidate.market, candidate.code)
+        const bars = rawBars.filter(bar => bar.date <= cutoff)
+        const events = await reader.readActions(candidate.market, candidate.code)
         if (windowMonths !== null) {
           const feasibleStarts = monthWindowStarts(bars, windowMonths)
           if (feasibleStarts.length === 0) continue
@@ -544,7 +553,9 @@ export async function createRandomTraining(
             code: candidate.code,
             name: candidate.name,
             window: monthWindowSlice(bars, startIndex, windowMonths),
-            fingerprint: await fingerprintOf(database, config, candidate.market, candidate.code, bars),
+            sourceBars: rawBars,
+            sourceEvents: events,
+            fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
             notes: [`随机窗口模式（档位口径）：股票与起点均由服务器随机选取（预热 ${MA_WARMUP_BARS} 根，窗口为 ${windowMonths} 个自然月跨度，与经典训练周期同口径）`],
           }
         } else {
@@ -556,7 +567,9 @@ export async function createRandomTraining(
             code: candidate.code,
             name: candidate.name,
             window: bars.slice(startIndex, startIndex + effectiveWindowBars),
-            fingerprint: await fingerprintOf(database, config, candidate.market, candidate.code, bars),
+            sourceBars: rawBars,
+            sourceEvents: events,
+            fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
             notes: [`随机窗口模式：股票与起点均由服务器随机选取（预热 ${MA_WARMUP_BARS} 根，窗口 ${effectiveWindowBars} 根）`],
           }
         }
@@ -582,8 +595,8 @@ export async function createRandomTraining(
     createdAt: now.toISOString(),
     sourceKind: reader.kind,
     sourceVersion: await reader.readVersion(),
-    bars: await reader.readBars(picked.market, picked.code),
-    events: await reader.readActions(picked.market, picked.code),
+    bars: picked.sourceBars,
+    events: picked.sourceEvents,
   })
   let id: number
   try {

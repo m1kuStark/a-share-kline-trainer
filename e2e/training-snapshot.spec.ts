@@ -112,8 +112,10 @@ test.describe('历史行情快照绑定', () => {
     await expect(banner).toBeVisible({ timeout: 30_000 })
     await expect(banner).toContainText('创建时的历史行情快照缺失')
     await expect(banner).toContainText(snapshotId)
-    await expect(banner).toContainText('已阻断 K 线与推进等行情派生操作')
+    await expect(banner).toContainText('已阻断 K 线、推进、交易与条件单等行情派生操作')
     await expect(page.getByRole('button', { name: '推进下一日', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: '买入', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: '卖出', exact: true })).toBeDisabled()
 
     // 不自动延长/不顶替现势：推进接口同样带持久事实拒绝。
     const advance = await page.request.post(`/api/trainings/${id}/next`)

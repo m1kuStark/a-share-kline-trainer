@@ -14,6 +14,7 @@ import type { AppConfig } from '../../config.js'
 import type { AdjustmentEvent } from '../../tdx/gbbq.js'
 import type { DayBar } from '../../tdx/dayfile.js'
 import { HistoryStore, type TrainingSnapshotRow } from './store.js'
+import { HttpError } from '../../train/http-error.js'
 import {
   buildTrainingSnapshotPayload, parseTrainingSnapshotPayload,
   type TrainingSnapshotContents,
@@ -111,7 +112,7 @@ function withFileStore<T>(config: Pick<AppConfig, 'databasePath'>, mode: 'read' 
   const directory = historyDirectoryOf(config)
   if (directory === null) throw new Error('内存主库没有文件侧车')
   if (mode === 'write') mkdirSync(directory, { recursive: true })
-  const store = HistoryStore.openSync(directory)
+  const store = mode === 'write' ? HistoryStore.openSync(directory) : HistoryStore.openReadOnlySync(directory)
   try {
     return action(store, directory)
   } finally {
@@ -164,7 +165,11 @@ export function retainTrainingSnapshot(
     })
   } catch (error) {
     const directory = historyDirectoryOf(config)
-    throw new Error(`历史快照无法落盘（${directory ?? ':memory:'}）：${error instanceof Error ? error.message : String(error)}`)
+    throw new HttpError(
+      500,
+      `历史快照无法落盘（${directory ?? ':memory:'}）：${error instanceof Error ? error.message : String(error)}`,
+      'TRAINING_SNAPSHOT_RETAIN_FAILED',
+    )
   }
 }
 
@@ -220,11 +225,11 @@ export function readTrainingSnapshot(
       sidecarDirectory: found.directory,
     }
   }
-  if (parsed.contents.rows !== row.rows) {
+  if (parsed.contents.rows !== row.rows || parsed.contents.eventCount !== row.eventCount) {
     return {
       state: 'corrupt',
       snapshotId,
-      reason: `快照行数不一致（记录 ${row.rows}，内容 ${parsed.contents.rows}）`,
+      reason: `快照计数不一致（记录 ${row.rows} 根 / ${row.eventCount} 条权息，内容 ${parsed.contents.rows} 根 / ${parsed.contents.eventCount} 条）`,
       sidecarDirectory: found.directory,
     }
   }

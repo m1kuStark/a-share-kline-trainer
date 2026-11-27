@@ -995,6 +995,7 @@ export interface OrderInput {
 export function placeOrder(database: DatabaseSync, id: number, input: OrderInput, config?: AppConfig): OrderView {
   const row = loadTrainingRow(database, id)
   if (row.status !== 'running') throw new HttpError(409, '训练已结束，无法挂单')
+  snapshotMarketDataOf(database, config, row)
   if (row.orders_enabled !== 1) throw new HttpError(409, '本局未开启条件单')
   if (input.side !== 'buy' && input.side !== 'sell') throw new HttpError(400, 'side 必须是 buy 或 sell')
   if (input.order_type !== 'limit' && input.order_type !== 'stop') throw new HttpError(400, 'order_type 必须是 limit 或 stop')
@@ -1313,6 +1314,7 @@ export interface TradeInput {
 export async function tradeTraining(database: DatabaseSync, id: number, input: TradeInput, config?: AppConfig): Promise<{ snapshot: TrainingSnapshot; plan: TradePlan }> {
   const row = loadTrainingRow(database, id)
   if (row.status !== 'running') throw new HttpError(409, '训练已结束，无法交易')
+  snapshotMarketDataOf(database, config, row)
   if (input.side !== 'buy' && input.side !== 'sell') throw new HttpError(400, "side 必须是 'buy' 或 'sell'")
   const marketPrice = row.current_phase === 'open' ? row.current_open : row.current_close
   if (marketPrice === null || marketPrice === undefined) throw new HttpError(500, '训练缺少当前阶段成交价')
@@ -1433,6 +1435,7 @@ export async function retrainTraining(database: DatabaseSync, config: AppConfig,
   })
 
   database.exec('BEGIN IMMEDIATE')
+  let newId: number
   try {
     const fresh = loadTrainingRow(database, id)
     if (fresh.status !== 'settled') throw new HttpError(409, '训练状态已变化，请刷新后重试', 'TRAIN_STATE_CHANGED')
@@ -1462,7 +1465,7 @@ export async function retrainTraining(database: DatabaseSync, config: AppConfig,
       fresh.random_time_offset_days,
       retained.id,
     )
-    const newId = Number(result.lastInsertRowid)
+    newId = Number(result.lastInsertRowid)
     database.prepare('UPDATE trainings SET current_open = ?, current_phase = ?, clock_mode = ?, orders_enabled = ?, current_close = ? WHERE id = ?').run(
       fresh.clock_mode === 'open_close' ? startBar.open : null,
       fresh.clock_mode === 'open_close' ? 'open' : 'close',
@@ -1474,12 +1477,17 @@ export async function retrainTraining(database: DatabaseSync, config: AppConfig,
     }
     database.prepare('DELETE FROM trainings WHERE id = ?').run(id)
     database.exec('COMMIT')
-    return trainingSnapshot(database, newId, config)
   } catch (error) {
-    database.exec('ROLLBACK')
+    try {
+      database.exec('ROLLBACK')
+    } catch {
+      // 事务已提交/已回滚时 ROLLBACK 会抛错；保留原始错误，避免吞掉真正的失败原因。
+    }
     if (!retained.reused) releaseUnusedSnapshot(database, config, retained.id)
     throw error
   }
+  // 提交后组装响应；此时失败不能再回滚已提交的新训练或回收快照。
+  return trainingSnapshot(database, newId, config)
 }
 
 export function abandonTraining(database: DatabaseSync, id: number): TrainingMeta {
