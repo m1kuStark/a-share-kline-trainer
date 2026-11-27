@@ -50,7 +50,7 @@ TDX 真样本仅用于交互 preview（7 个文件、25,197,777 字节），复�
 
 ## 交互 preview
 
-命令：`TDX_ROOT=.runs/tdx-snapshot npm run agent:dev`。当前 URL `http://127.0.0.1:7157`，run manifest `.runs/run-4ec992b4-cc5e-4ac9-906a-05fb8cfb07d9/manifest.json`（`commit=9a38399`，功能代码为 `bfdd9e3`，数据库在该 run 目录）。冒烟：GET / 200；`/api/env` 连接 saved-choice、2 只股票；创建 1M 训练后 snapshot `state=ok`、rows 6006、events 30；`/api/trainings/:id/bars` 正常返回。验证后已 abandon 并恢复为无活动训练。此前 `http://127.0.0.1:6611` 随代理退出停止。
+命令：`TDX_ROOT=.runs/tdx-snapshot npm run agent:dev`。当前 URL `http://127.0.0.1:4725`，run manifest `.runs/run-b4df8861-5a93-4499-96bd-b764978fa98c/manifest.json`（功能代码为 `bfdd9e3`，数据库在该 run 目录）。截图采集时用 `http://127.0.0.1:7157`（run-4ec992b4），同一份代码；当前进程为证据提交后的重启。冒烟：GET / 200；`/api/env` 连接 saved-choice、2 只股票；创建 1M 训练后 snapshot `state=ok`、rows 6006、events 30；`/api/trainings/:id/bars` 正常返回。验证后已 abandon 并恢复为无活动训练。此前 `http://127.0.0.1:6611` 随代理退出停止。
 
 ## 迁移演练
 
