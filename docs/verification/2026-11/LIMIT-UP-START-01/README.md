@@ -2,6 +2,8 @@
 
 基线：main `8955525`。分支 `task/LIMIT-UP-START-01`，工作树 `D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/LIMIT-UP-START-01`。用户 2026-11-28 拍板：不新增独立模式，在随机模式创建页加一个可选复选框；涨停定义按所在板，筛选排除北交所与 ST/*ST/退。
 
+候选提交：`82f3c84c86a795ee5d88952d5183ea44e30ecec3`（签名提交；未推送、未合并 main、未打包）。
+
 ## 交付内容
 
 | 用户口径 | 实现 | 测试 |

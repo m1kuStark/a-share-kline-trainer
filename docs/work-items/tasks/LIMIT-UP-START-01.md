@@ -9,7 +9,7 @@
   "milestone": "M7",
   "base_commit": "8955525",
   "summary": "在随机模式创建页增加可选条件「涨停起点」：按板块涨停定义筛选最近 5 年事件，从涨停日下一交易日收盘开始固定 20 根；不新增独立模式，不限制事件前可见 K 线。",
-  "next_action": "root 已复跑定向单测与 e2e；等待用户按独立验收端口确认后合入 main。",
+  "next_action": "实现与验证已完成（提交 82f3c84）；等待用户按独立验收端口 10160 确认后合入 main。",
   "allowed_paths": [
     "docs/work-items/tasks/LIMIT-UP-START-01.md",
     "docs/verification/2026-11/LIMIT-UP-START-01/**",
@@ -42,7 +42,7 @@
   "verification_refs": [
     "docs/verification/2026-11/LIMIT-UP-START-01/README.md"
   ],
-  "integration_ref": null,
+  "integration_ref": "82f3c84c86a795ee5d88952d5183ea44e30ecec3",
   "acceptance_ref": null
 }
 ```
