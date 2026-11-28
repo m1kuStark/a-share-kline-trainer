@@ -9,10 +9,13 @@ export type LimitUpBoard = 'sh_main' | 'sz_main' | 'chinext' | 'star' | 'bse' | 
 export interface LimitUpEvent {
   /** 涨停日 E 在 bars 中的下标 */
   eventIndex: number
-  /** 起点 S＝E 的下一交易日在下标 */
+  /** 起点（交易起点）下标：与 eventIndex 相同，即涨停日 E 收盘 */
   startIndex: number
   eventDate: string
   startDate: string
+  /** 次一交易日 S 的下标与日期；仅用于可交易性校验与说明，不是训练起点 */
+  nextIndex: number
+  nextDate: string
   limitPct: number
   /** E 为一字板（开高低收均为涨停价） */
   oneWord: boolean
@@ -67,8 +70,9 @@ function closedAtLimit(prevClose: number, bar: DayBar, pct: number): boolean {
 }
 
 /**
- * 找出可用的涨停事件：E 收盘封板、S＝E 下一交易日收盘可交易（非停牌、非收盘封板、非权息日）。
- * S 之后的可训练长度由调用方按用户选择的训练周期核算；本函数不设固定根数上限。
+ * 找出可用的涨停事件：E 收盘封板；起点就是 E 收盘。E 的次一交易日 S 必须可交易
+ * （非停牌、非收盘封板、非权息日），否则该事件不可用——S 只作可交易性校验，不是起点。
+ * 起点之后的可训练长度由调用方按用户选择的训练周期核算；本函数不设固定根数上限。
  * 连续板只把首板作为事件；E 为一字板时标记但保留。结果按时间升序返回，由调用方抽样。
  */
 export function findLimitUpEvents(
@@ -93,18 +97,20 @@ export function findLimitUpEvents(
       const prevPct = limitPctFor(code, prev.date)
       if (prevPct !== null && prev.volume > 0 && closedAtLimit(bars[index - 2].close, prev, prevPct)) continue
     }
-    const startIndex = index + 1
-    const start = bars[startIndex]
-    if (!start || start.volume <= 0 || actionDates.has(start.date)) continue
-    const startPct = limitPctFor(code, start.date)
-    if (startPct !== null && closedAtLimit(event.close, start, startPct)) continue
+    const nextIndex = index + 1
+    const next = bars[nextIndex]
+    if (!next || next.volume <= 0 || actionDates.has(next.date)) continue
+    const nextPct = limitPctFor(code, next.date)
+    if (nextPct !== null && closedAtLimit(event.close, next, nextPct)) continue
     if (options.fromDate !== undefined && event.date < options.fromDate) continue
     const limit = limitPriceCents(prev.close, pct)
     out.push({
       eventIndex: index,
-      startIndex,
+      startIndex: index,
       eventDate: event.date,
-      startDate: start.date,
+      startDate: event.date,
+      nextIndex,
+      nextDate: next.date,
       limitPct: pct,
       oneWord: Math.round(event.open * 100) === limit
         && Math.round(event.high * 100) === limit

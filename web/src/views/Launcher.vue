@@ -25,8 +25,8 @@ const windowBars = ref(250)
 /** RF-04/RF2-01 随机训练周期档：默认 3M（与经典默认档一致）；
  * WINDOW_BARS＝自定义根数（random_time/random_both 旧口径）；RANGE＝自定义范围（random_stock 旧口径） */
 const randomTier = ref<Tier | 'WINDOW_BARS' | 'RANGE'>('3M')
-/** 涨停起点：随机模式可选条件（用户 2026-11-28 口径）。开启后由服务器选取涨停日 E 的
- * 次日收盘 S 作为唯一起点；训练时长仍由下方训练周期决定，不再有固定 20 根限制。 */
+/** 涨停起点：随机模式可选条件（用户 2026-11-28/29 口径）。开启后由服务器选取涨停日 E 收盘
+ * 作为唯一起点；E 的次一交易日仅校验可交易性。训练时长仍由下方训练周期决定。 */
 const limitUpStart = ref(false)
 const RANDOM_DIMENSIONS: Array<{ value: RandomDimension; label: string; hint: string }> = [
   { value: 'random_stock', label: '随机股票 · 我选时间段', hint: '选定时间段内由服务器随机选股，结算前隐藏股票名称与代码' },
@@ -374,7 +374,7 @@ const activeRandomPeriodOptions = computed(() => {
 const randomPeriodHints = [
   '窗口＝所选档位的自然月数（自起始日起，默认锚点＝本地最新数据日）；「自定义范围」＝起止日期',
   '起点随机，窗口＝所选档位的自然月数；「自定义根数」＝按 K 线根数随机',
-  '涨停起点只决定起点 S；窗口仍按所选档位的自然月数（或自定义根数）截取，S 之后可完整放下即可',
+  '涨停起点只决定起点 E 收盘；窗口仍按所选档位的自然月数（或自定义根数）截取，E 之后可完整放下即可',
 ]
 const randomPeriodHint = computed(() => limitUpStart.value
   ? randomPeriodHints[2]
@@ -688,8 +688,8 @@ function randomCreateErrorMessage(error: unknown): string {
           <span v-for="item in RANDOM_DIMENSIONS" :key="item.value" class="hint-sizing" aria-hidden="true">{{ item.hint }}</span>
         </div>
         <div class="rule-choice" data-testid="random-limit-up-start">
-          <label class="recording-choice"><input v-model="limitUpStart" type="checkbox" @change="onLimitUpStartChange" />涨停起点（从涨停次日收盘开始）</label>
-          <small class="form-hint">勾选后由服务器选一档最近 5 年的涨停事件：涨停日 E 收盘封板，从 E 的下一交易日收盘开始；训练时长仍按下方训练周期（自然月档或自定义根数）截取，S 之后可完整放下即可。</small>
+          <label class="recording-choice"><input v-model="limitUpStart" type="checkbox" @change="onLimitUpStartChange" />涨停起点（从涨停日收盘开始）</label>
+          <small class="form-hint">勾选后由服务器选一档最近 5 年的涨停事件：涨停日 E 收盘封板，从 E 收盘开始；E 的次一交易日仅校验可交易性（不停牌、非收盘封板）。训练时长仍按下方训练周期（自然月档或自定义根数）截取，E 之后可完整放下即可。</small>
         </div>
       </div>
 
@@ -721,7 +721,7 @@ function randomCreateErrorMessage(error: unknown): string {
         <div v-else-if="limitUpStart && randomDimension === 'random_stock'" class="form-field">
           <label>股票与时间段</label>
           <div class="dimension-slot-empty" data-testid="random-limit-up-stock-placeholder">涨停起点由服务器选股与起点，无需选择</div>
-          <small class="form-hint">服务器在最近 5 年的涨停事件中选一只非北交所、非 ST 股票，从涨停次日收盘开始；训练时长由下方训练周期决定，不再固定 20 根</small>
+          <small class="form-hint">服务器在最近 5 年的涨停事件中选一只非北交所、非 ST 股票，从涨停日收盘开始；训练时长由下方训练周期决定</small>
         </div>
         <!-- random_stock：起始日输入（档位档，RF3-01 同款行为）｜起止日期对（「自定义范围」档） -->
         <template v-else-if="randomDimension === 'random_stock'">

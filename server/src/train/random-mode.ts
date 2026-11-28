@@ -339,8 +339,8 @@ function isLimitUpExcludedName(name: string): boolean {
  * 涨停起点随机选窗（用户 2026-11-28 拍板：随机模式的可选条件，不新增独立模式）。
  * 三种随机维度复用各自选股入口：random_time 固定用户股票，另外两种服务器选股；涨停口径按
  * 股票代码所属板块（主板 10%、创业板 2020-08-24 后 20%、科创板 20%）。事件取最近 5 年、
- * E 收盘封板、S=E 下一交易日收盘可交易；起点确定后按用户选择的训练周期（自然月档或自定义根数）
- * 截取完整窗口，不设固定根数上限，也不截短残窗。
+ * E 收盘封板，起点为 E 收盘；E 的下一交易日仅作可交易性校验。起点确定后按用户选择的训练周期
+ * （自然月档或自定义根数）截取完整窗口，不设固定根数上限，也不截短残窗。
  */
 async function pickLimitUpWindow(
   reader: MarketDataReader,
@@ -421,8 +421,8 @@ async function pickLimitUpWindow(
       sourceEvents: events,
       fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
       notes: [
-        `涨停起点模式：从涨停日 ${chosen.event.eventDate} 的下一交易日 ${chosen.event.startDate} 收盘开始，训练周期 ${durationNote}`,
-        `涨停口径：收盘封板且涨幅限制 ${chosen.event.limitPct}%${chosen.event.oneWord ? '（一字板）' : ''}；起点非收盘封板、非停牌、非权息日；事件范围最近 5 年（${fromDate} 起）`,
+        `涨停起点模式：从涨停日 ${chosen.event.eventDate} 收盘开始（次一交易日 ${chosen.event.nextDate} 收盘通过可交易性校验），训练周期 ${durationNote}`,
+        `涨停口径：收盘封板且涨幅限制 ${chosen.event.limitPct}%${chosen.event.oneWord ? '（一字板）' : ''}；起点为涨停日 E 收盘；次一交易日 S 非收盘封板、非停牌、非权息日；事件范围最近 5 年（${fromDate} 起）`,
       ],
     }
   }
@@ -725,9 +725,11 @@ export async function createRandomTraining(
       startDate: startBar.date, plannedEnd: endBar.date,
       blind: 0, adjustMode, initialCash, createdAt: retained.contents.createdAt,
       currentDate: startBar.date,
-      currentClose: clockMode === 'open_close' ? null : startBar.close,
-      currentOpen: clockMode === 'open_close' ? startBar.open : null,
-      currentPhase: clockMode === 'open_close' ? 'open' : 'close',
+      // 涨停起点从涨停日 E 收盘开始：即使是「开盘+收盘」时钟，初始阶段也必须是 E 收盘，
+      // 下一次推进才进入次一交易日 S 的开盘，避免首屏就泄露 S 的走势。
+      currentClose: clockMode === 'open_close' && !limitUpStart ? null : startBar.close,
+      currentOpen: clockMode === 'open_close' && !limitUpStart ? startBar.open : null,
+      currentPhase: clockMode === 'open_close' && !limitUpStart ? 'open' : 'close',
       clockMode, ordersEnabled,
       range: {
         mode: 'random',

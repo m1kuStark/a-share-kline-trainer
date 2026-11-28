@@ -1137,7 +1137,7 @@ void load()
             :title="training.blind ? `盲训 · ${tierLabel}` : maskedStock ? hiddenTitle : revealInfo ? `${revealInfo.name ?? ''} · ${revealInfo.code ?? ''}` : `${training.name ?? ''} · ${training.code ?? ''}`"
           >{{ training.blind ? `盲训 · ${tierLabel}` : maskedStock ? '****** · ******' : revealInfo ? `${revealInfo.name ?? ''} · ${revealInfo.code ?? ''}` : `${training.name ?? ''} · ${training.code ?? ''}` }}</div>
           <span v-if="training.random" class="random-mode-badge" :title="`随机模式 · ${randomDimensionLabel}`">随机模式</span>
-          <span v-if="training.limitUpStart" class="random-mode-badge" title="涨停起点：涨停次日收盘开始，训练周期按创建时选择">涨停起点</span>
+          <span v-if="training.limitUpStart" class="random-mode-badge" title="涨停起点：涨停日收盘开始，训练周期按创建时选择">涨停起点</span>
           <button
             v-if="training.random"
             class="ghost-button compact-icon-button reveal-toggle"

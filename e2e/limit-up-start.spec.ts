@@ -34,7 +34,7 @@ test('limit-up start keeps the period controls and uses the selected window', as
   await expect(page.getByText('起始日', { exact: true })).toBeVisible()
 
   // 勾选涨停起点：只隐藏起始日，训练周期仍在（不再固定 20 根）；自定义范围档不适用。
-  const startCheckbox = page.getByLabel('涨停起点（从涨停次日收盘开始）')
+  const startCheckbox = page.getByLabel('涨停起点（从涨停日收盘开始）')
   await startCheckbox.check()
   const checkboxBox = await startCheckbox.boundingBox()
   expect(Math.round(checkboxBox?.width ?? 0)).toBe(16)
@@ -81,10 +81,10 @@ test('unchecking restores the start date and keeps the period controls', async (
   await page.getByRole('tab', { name: '随机模式' }).click()
   await expect(page.getByText('训练周期', { exact: true })).toBeVisible()
   await expect(page.getByText('起始日', { exact: true })).toBeVisible()
-  await page.getByLabel('涨停起点（从涨停次日收盘开始）').check()
+  await page.getByLabel('涨停起点（从涨停日收盘开始）').check()
   await expect(page.getByText('训练周期', { exact: true })).toBeVisible()
   await expect(page.getByText('起始日', { exact: true })).toHaveCount(0)
-  await page.getByLabel('涨停起点（从涨停次日收盘开始）').uncheck()
+  await page.getByLabel('涨停起点（从涨停日收盘开始）').uncheck()
   await expect(page.getByText('训练周期', { exact: true })).toBeVisible()
   await expect(page.getByText('起始日', { exact: true })).toBeVisible()
 })

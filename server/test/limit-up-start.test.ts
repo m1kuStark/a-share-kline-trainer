@@ -117,8 +117,8 @@ describe('limit-up start random training', () => {
       const training = await createRandomTraining(database, config, {
         dimension: 'random_stock', limitUpStart: true, random: () => 0,
       })
-      const expected = windowFor(DATES[61], 3)
-      expect(training.startDate).toBe(DATES[61])
+      const expected = windowFor(DATES[60], 3)
+      expect(training.startDate).toBe(DATES[60])
       expect(training.plannedEnd).toBe(expected[expected.length - 1])
       expect(training.range?.barCount).toBe(expected.length)
       expect(expected.length).toBeGreaterThan(20)
@@ -129,7 +129,7 @@ describe('limit-up start random training', () => {
     })
   })
 
-  it('uses the selected six-month period from the next day close and keeps the label after reload', async () => {
+  it('uses the selected six-month period from the limit-up day close and keeps the label after reload', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
       const response = await app.inject({
@@ -141,8 +141,8 @@ describe('limit-up start random training', () => {
         startDate: string; plannedEnd: string; limitUpStart?: boolean
         range: { barCount: number; notes: string[] }
       }
-      const expected = windowFor(DATES[61], 6)
-      expect(training.startDate).toBe(DATES[61])
+      const expected = windowFor(DATES[60], 6)
+      expect(training.startDate).toBe(DATES[60])
       expect(training.plannedEnd).toBe(expected[expected.length - 1])
       expect(training.range.barCount).toBe(expected.length)
       expect(training.range.barCount).toBeGreaterThan(20)
@@ -157,16 +157,37 @@ describe('limit-up start random training', () => {
     })
   })
 
+  it('starts an open+close session at the limit-up day close without leaking the next day', async () => {
+    await withFixture(async ({ app, database }) => {
+      vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
+      const created = await app.inject({
+        method: 'POST', url: '/api/trainings/random',
+        payload: {
+          dimension: 'random_time', code: '600001', limitUpStart: true,
+          window_months: 3, clock_mode: 'open_close',
+        },
+      })
+      expect(created.statusCode).toBe(201)
+      const readRow = () => database.prepare(
+        'SELECT "current_date" AS currentDate, current_phase AS phase, current_open AS open, current_close AS close FROM trainings WHERE id = 1',
+      ).get() as { currentDate: string; phase: string; open: number | null; close: number | null }
+      expect(readRow()).toMatchObject({ phase: 'close', open: null, close: 11 })
+      const advanced = await app.inject({ method: 'POST', url: '/api/trainings/1/next', payload: {} })
+      expect(advanced.statusCode).toBe(200)
+      expect(readRow()).toMatchObject({ phase: 'open', open: 11, close: null })
+    })
+  })
+
   it('supports random_time with a fixed stock', async () => {
     await withFixture(async ({ database, config }) => {
       vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
       const byTime = await createRandomTraining(database, config, {
         dimension: 'random_time', code: '600001', limitUpStart: true, window_months: 3, random: () => 0,
       })
-      // random_time 偏移伪日期；用会话偏移反推，证明起点恰为涨停日次一交易日 S。
+      // random_time 偏移伪日期；用会话偏移反推，证明起点恰为涨停日 E 收盘。
       const byTimeOffset = (database.prepare('SELECT random_time_offset_days FROM trainings WHERE id = 1').get() as { random_time_offset_days: number }).random_time_offset_days
-      expect(deshiftDateString(byTime.startDate, byTimeOffset)).toBe(DATES[61])
-      expect(byTime.range?.barCount).toBe(windowFor(DATES[61], 3).length)
+      expect(deshiftDateString(byTime.startDate, byTimeOffset)).toBe(DATES[60])
+      expect(byTime.range?.barCount).toBe(windowFor(DATES[60], 3).length)
       expect(byTime.range?.barCount).toBeGreaterThan(20)
       expect(byTime.limitUpStart).toBe(true)
       expect(byTime.code).toBe('600001')
@@ -181,7 +202,7 @@ describe('limit-up start random training', () => {
       })
       expect(byBoth.range?.barCount).toBe(60)
       const byBothOffset = (database.prepare('SELECT random_time_offset_days FROM trainings WHERE id = 1').get() as { random_time_offset_days: number }).random_time_offset_days
-      expect(deshiftDateString(byBoth.startDate, byBothOffset)).toBe(DATES[61])
+      expect(deshiftDateString(byBoth.startDate, byBothOffset)).toBe(DATES[60])
       expect(byBoth.code).toBeNull()
       expect(byBoth.name).toBeNull()
       expect(byBoth.limitUpStart).toBe(true)
@@ -302,14 +323,15 @@ describe('limit-up board and price rules', () => {
 })
 
 describe('limit-up event filtering', () => {
-  it('finds a 10% limit-up and starts from the next day close', () => {
+  it('finds a 10% limit-up and starts from the limit-up day close', () => {
     const bars = flatBars()
     bars[20] = bar(DATES[20], 10.2, 11, 10.1, 11)
     bars[21] = bar(DATES[21], 10.9, 10.9, 10.7, 10.8)
     const events = findLimitUpEvents('600519', bars, [])
     expect(events).toHaveLength(1)
     expect(events[0]).toMatchObject({
-      eventIndex: 20, startIndex: 21, eventDate: DATES[20], startDate: DATES[21], limitPct: 10, oneWord: false,
+      eventIndex: 20, startIndex: 20, eventDate: DATES[20], startDate: DATES[20],
+      nextIndex: 21, nextDate: DATES[21], limitPct: 10, oneWord: false,
     })
   })
 
@@ -322,7 +344,7 @@ describe('limit-up event filtering', () => {
     expect(events[0]).toMatchObject({ eventIndex: 25, limitPct: 20, oneWord: true })
   })
 
-  it('rejects consecutive boards, a limit-up start day and a halted start day', () => {
+  it('rejects consecutive boards, a next-day limit-up close and a next-day halt', () => {
     const consecutive = flatBars(45)
     consecutive[20] = bar(DATES[20], 10.2, 11, 10.1, 11)
     consecutive[21] = bar(DATES[21], 11.2, 12.1, 11.1, 12.1)
@@ -340,7 +362,7 @@ describe('limit-up event filtering', () => {
     expect(findLimitUpEvents('600519', halted, [])).toEqual([])
   })
 
-  it('rejects event or start dates with rights events and events without 20 prior bars', () => {
+  it('rejects event or next-day dates with rights events and events without 20 prior bars', () => {
     const bars = flatBars()
     bars[20] = bar(DATES[20], 10.2, 11, 10.1, 11)
     bars[21] = bar(DATES[21], 10.9, 10.9, 10.7, 10.8)
