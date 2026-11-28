@@ -26,7 +26,9 @@
 | 首轮真实失败 | run `run-0f5a3ef0-79e3-4169-878c-413f52cda899`：random_stock 勾选后仍显示「起始日」，已修复为独立占位分支；复跑 2/2 通过 |
 | 视觉复验 | 首版复选框继承 `.launcher-form .form-field input` 的 `width:100%`，渲染成横条；已加专用选择器收紧为 16×16；e2e 直接断言 boundingBox 16×16，截图复核正常 |
 | 代码审查返修 | 三条空转的 `not.toBe` 起点断言改为用会话偏移反推，必须等于 S；补「最近 5 年」服务端接线用例；互斥用例补 `window_bars` 与 `end_date`；清理 `limit-up.ts` 冗余边界检查 |
-| 真实创建（random_stock） | 改造前预览 10160 上 POST /api/trainings/random 返回 201：code/name 为 null（遮蔽）、limitUpStart=true、range.barCount=20、快照 rows=1492/events=6；改造后需在重启预览上复测训练周期 |
+| 用户反馈改造（m06420） | 「只能推进 20 根」被用户否决；改为只筛选起点，时长复用创建页训练周期；服务端接 `window_months/window_bars`（random_stock 仅月档，缺省 3 个月），事件放不下所选窗口则跳过；单测 16/16、e2e 2/2、门禁 14 项通过 |
+| 真实创建（random_stock，默认 3 个自然月） | 预览 9007 上 POST /api/trainings/random 返回 201：code/name 为 null（遮蔽）、limitUpStart=true、`range.barCount=66`、`range.startDate=2024-10-09`、`range.endDate=2025-01-09`，notes 写「训练周期 3 个自然月」 |
+| 真实创建（random_time 300857，6 个月） | 预览 9007 上返回 201：`limitUpStart=true`、`range.barCount=119`、`range.startDate=2026-02-27`、`range.endDate=2026-08-28`，notes 写「训练周期 6 个自然月」；两次创建均已放弃，预览无活动训练 |
 | 空池（random_time 固定 600519） | 独立预览 10160 上返回 422 `LIMIT_UP_POOL_EMPTY`，提示「最近 5 年（2021-11-28 起）没有找到满足涨停起点定义的可用事件（已排除北交所、ST/*ST 与退市整理股票）」 |
 
 ## 预览
@@ -39,7 +41,7 @@ $env:OPEN_BROWSER='0'
 npm run agent:dev
 ```
 
-验收路径：创建训练 → 随机模式 → 勾选「涨停起点」→ 选择训练周期（随机股票只用自然月档，默认 3 个月；随机时间段/全随机可再选自定义根数）→ 选 300857 或留空让服务器选 → 开始训练 → 标题旁「涨停起点」徽标、窗口长度与所选周期一致。旧预览 http://127.0.0.1:10160（run `run-6a161395-d523-471b-b9bc-d72b65f98530`）是固定 20 根版本；改造后需重启预览，端口以交付说明为准。
+验收路径：创建训练 → 随机模式 → 勾选「涨停起点」→ 选择训练周期（随机股票只用自然月档，默认 3 个月；随机时间段/全随机可再选自定义根数）→ 选 300857 或留空让服务器选 → 开始训练 → 标题旁「涨停起点」徽标、剩余未推进根数与所选周期一致。本次验收预览：http://127.0.0.1:9007（run `run-0872ca9e-461c-4f7b-acaa-bb9685770850`）；旧 10160 是固定 20 根版本，已停止。
 
 ## 边界
 
