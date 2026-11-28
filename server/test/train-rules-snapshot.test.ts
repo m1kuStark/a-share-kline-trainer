@@ -295,16 +295,19 @@ describe('TRAINING-RULES：legacy raw 只读保护', () => {
 describe('TRAINING-RULES：新训练 raw/forward 权息一致', () => {
   interface Step { date: string; cash: number; shares: number; costPrice: number | null; equity: number }
   async function runScenario(database: DatabaseSync, config: AppConfig, adjustMode: 'raw' | 'forward', dates: string[], rightsSharesPer10: number): Promise<Step[]> {
-    const training = await createTraining(database, config, {
-      tier: '1M', code: '600000', start_date: dates[0], adjust_mode: adjustMode,
-    })
-    await tradeTraining(database, training.id, { side: 'buy', weightPct: 50 })
-    // 同库两次场景：先清掉上一场景的事件再插入本场景事件
+    // 同库两次场景：先清掉上一场景的事件再插入本场景事件；事件须先于创建落库，
+    // 创建训练时定格进历史快照（DATA-HISTORY-BINDING），此后直插不再改变本局。
     database.prepare('DELETE FROM adj_factors').run()
+    // 先落定空 gbbq 指纹，再直插场景事件：创建链的 ensureCaches 短路，事件进入快照。
+    await ensureAdjustmentCache(database, config)
     database.prepare(`
       INSERT INTO adj_factors (market, code, date, dividend, rights_price, bonus_shares, rights_shares, m, c)
       VALUES ('sh', '600000', ?, 8, 5, 1, ?, 1, -0.8)
     `).run(dates[3], rightsSharesPer10)
+    const training = await createTraining(database, config, {
+      tier: '1M', code: '600000', start_date: dates[0], adjust_mode: adjustMode,
+    })
+    await tradeTraining(database, training.id, { side: 'buy', weightPct: 50 })
     const steps: Step[] = []
     for (let index = 0; index < 8; index += 1) {
       const advanced = await advanceTraining(database, config, training.id)

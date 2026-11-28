@@ -40,14 +40,17 @@ import type { FastifyInstance } from 'fastify'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AppConfig } from '../config.js'
 import { isDayDate, type DayBar } from '../tdx/dayfile.js'
+import type { AdjustmentEvent } from '../tdx/gbbq.js'
 import { parseTdxSymbol } from '../tdx/symbol.js'
 import type { TdxMarket } from '../tdx/stocks.js'
 import type { ReaderCatalogEntry } from '../data/reader.js'
+import { releaseUnusedSnapshot, retainTrainingSnapshot } from '../data/history/binding.js'
 import {
   HttpError, MA_WARMUP_BARS, RANGE_TIER_SENTINEL, TIER_MONTHS, addMonths, commitTrainingCreation, industrySnapshot, marketReader,
   rangeFingerprint, shanghaiCompleteDataDate, toMeta,
   type RandomDimension, type TrainingCreationRow, type TrainingMeta, type TrainingRow,
 } from './engine.js'
+import { snapshotViewOf, type TrainingSnapshotMetaView } from './snapshot-access.js'
 
 export const RANDOM_DEFAULT_WINDOW_BARS = 250
 export const RANDOM_OFFSET_MAX_DAYS = 3650
@@ -179,10 +182,10 @@ export function transformRandomPayload(value: unknown, session: RandomSession): 
 }
 
 /** 创建响应等模块内直用：把真实 meta 按会话隐藏规则变换后返回 */
-function maskedMetaOf(database: DatabaseSync, row: TrainingRow): TrainingMeta {
+function maskedMetaOf(database: DatabaseSync, row: TrainingRow, snapshot?: TrainingSnapshotMetaView): TrainingMeta {
   const session = sessionOfRow(row)
-  if (!session) return toMeta(row)
-  let meta = toMeta(row)
+  if (!session) return toMeta(row, snapshot)
+  let meta = toMeta(row, snapshot)
   if (session.hideTime && session.offsetDays !== null) {
     const offset = session.offsetDays
     meta = {
@@ -264,6 +267,9 @@ interface PickedWindow {
   code: string
   name: string
   window: DayBar[]
+  /** 定格快照源（与选窗同一次读取，避免源在两读之间变化造成快照与窗口/指纹不符） */
+  sourceBars: DayBar[]
+  sourceEvents: AdjustmentEvent[]
   fingerprint: string
   notes: string[]
 }
@@ -317,14 +323,8 @@ function drawOffsetDays(rng: () => number): number {
   return rng() < 0.5 ? -magnitude : magnitude
 }
 
-async function fingerprintOf(database: DatabaseSync, config: AppConfig, market: TdxMarket, code: string, visibleBars: DayBar[]): Promise<string> {
-  const reader = await marketReader(database, config)
-  let events: Parameters<typeof rangeFingerprint>[3] = []
-  try {
-    events = await reader.readActions(market, code, { fresh: true })
-  } catch {
-    events = []
-  }
+/** 指纹必须与快照使用同一批 bars/events（不再另开读数，防止源在两次读取之间变化）。 */
+function fingerprintOf(market: TdxMarket, code: string, visibleBars: DayBar[], events: AdjustmentEvent[]): string {
   return rangeFingerprint(market, code, visibleBars, events)
 }
 
@@ -450,12 +450,15 @@ export async function createRandomTraining(
       const window = all.filter(bar => bar.date >= startBar.date && bar.date <= windowEnd)
       if (window.length < 2) continue
       const cutoff = shanghaiCompleteDataDate(now)
+      const events = await reader.readActions(candidate.market, candidate.code)
       picked = {
         market: candidate.market,
         code: candidate.code,
         name: candidate.name,
         window,
-        fingerprint: await fingerprintOf(database, config, candidate.market, candidate.code, all.filter(bar => bar.date <= cutoff)),
+        sourceBars: all,
+        sourceEvents: events,
+        fingerprint: fingerprintOf(candidate.market, candidate.code, all.filter(bar => bar.date <= cutoff), events),
         notes: tierMonths !== null
           ? [
               userStartDate !== null
@@ -495,7 +498,9 @@ export async function createRandomTraining(
       const stocks = await reader.readCatalog()
       const stock = stocks.find(item => item.market === parsed.market && item.code === parsed.code)
       if (!stock) throw new HttpError(400, `代码 ${parsed.code} 不在 A 股目录中`)
-      const bars = (await reader.readBars(parsed.market, parsed.code)).filter(bar => bar.date <= cutoff)
+      const rawBars = await reader.readBars(parsed.market, parsed.code)
+      const bars = rawBars.filter(bar => bar.date <= cutoff)
+      const events = await reader.readActions(parsed.market, parsed.code)
       if (windowMonths !== null) {
         // RF-04 档位口径：N 个自然月跨度、起点在可行集合内均匀随机（不换算固定根数）
         const feasibleStarts = monthWindowStarts(bars, windowMonths)
@@ -506,7 +511,9 @@ export async function createRandomTraining(
           code: parsed.code,
           name: stock.name,
           window: monthWindowSlice(bars, startIndex, windowMonths),
-          fingerprint: await fingerprintOf(database, config, parsed.market, parsed.code, bars),
+          sourceBars: rawBars,
+          sourceEvents: events,
+          fingerprint: fingerprintOf(parsed.market, parsed.code, bars, events),
           notes: [`随机窗口模式（档位口径）：起点由服务器在可行起点集合中随机选取（预热 ${MA_WARMUP_BARS} 根，窗口为 ${windowMonths} 个自然月跨度，与经典训练周期同口径）`],
         }
       } else {
@@ -518,7 +525,9 @@ export async function createRandomTraining(
           code: parsed.code,
           name: stock.name,
           window: bars.slice(startIndex, startIndex + effectiveWindowBars),
-          fingerprint: await fingerprintOf(database, config, parsed.market, parsed.code, bars),
+          sourceBars: rawBars,
+          sourceEvents: events,
+          fingerprint: fingerprintOf(parsed.market, parsed.code, bars, events),
           notes: [`随机窗口模式：起点由服务器在可行起点集合中随机选取（预热 ${MA_WARMUP_BARS} 根，窗口 ${effectiveWindowBars} 根）`],
         }
       }
@@ -532,7 +541,9 @@ export async function createRandomTraining(
       while (remaining.length > 0) {
         const index = Math.floor(rng() * remaining.length)
         const candidate = remaining.splice(index, 1)[0]
-        const bars = (await reader.readBars(candidate.market, candidate.code)).filter(bar => bar.date <= cutoff)
+        const rawBars = await reader.readBars(candidate.market, candidate.code)
+        const bars = rawBars.filter(bar => bar.date <= cutoff)
+        const events = await reader.readActions(candidate.market, candidate.code)
         if (windowMonths !== null) {
           const feasibleStarts = monthWindowStarts(bars, windowMonths)
           if (feasibleStarts.length === 0) continue
@@ -542,7 +553,9 @@ export async function createRandomTraining(
             code: candidate.code,
             name: candidate.name,
             window: monthWindowSlice(bars, startIndex, windowMonths),
-            fingerprint: await fingerprintOf(database, config, candidate.market, candidate.code, bars),
+            sourceBars: rawBars,
+            sourceEvents: events,
+            fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
             notes: [`随机窗口模式（档位口径）：股票与起点均由服务器随机选取（预热 ${MA_WARMUP_BARS} 根，窗口为 ${windowMonths} 个自然月跨度，与经典训练周期同口径）`],
           }
         } else {
@@ -554,7 +567,9 @@ export async function createRandomTraining(
             code: candidate.code,
             name: candidate.name,
             window: bars.slice(startIndex, startIndex + effectiveWindowBars),
-            fingerprint: await fingerprintOf(database, config, candidate.market, candidate.code, bars),
+            sourceBars: rawBars,
+            sourceEvents: events,
+            fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
             notes: [`随机窗口模式：股票与起点均由服务器随机选取（预热 ${MA_WARMUP_BARS} 根，窗口 ${effectiveWindowBars} 根）`],
           }
         }
@@ -572,28 +587,46 @@ export async function createRandomTraining(
   const endBar = picked.window[picked.window.length - 1]
   const offsetDays = picked !== null && dimension !== 'random_stock' ? drawOffsetDays(rng) : null
   const industry = await industrySnapshot(config, picked.code)
-  const id = commitTrainingCreation(database, {
-    tier: RANGE_TIER_SENTINEL, code: picked.code, name: picked.name, market: picked.market,
-    startDate: startBar.date, plannedEnd: endBar.date,
-    blind: 0, adjustMode, initialCash, createdAt: now.toISOString(),
-    currentDate: startBar.date,
-    currentClose: clockMode === 'open_close' ? null : startBar.close,
-    currentOpen: clockMode === 'open_close' ? startBar.open : null,
-    currentPhase: clockMode === 'open_close' ? 'open' : 'close',
-    clockMode, ordersEnabled,
-    range: {
-      mode: 'random',
-      requestedStart: startBar.date,
-      requestedEnd: endBar.date,
-      barCount: picked.window.length,
-      fingerprint: picked.fingerprint,
-      notes: picked.notes,
-    },
-    industry,
-    random: { mode: dimension, offsetDays },
+  // 历史行情绑定：随机会话与经典训练同口径——创建时对选中股票定格日线原始数据＋权息事件，
+  // 训练行只持久化快照 ID；此后一切行情派生读取按该快照，不回落现势来源。
+  const retained = retainTrainingSnapshot(database, config, {
+    market: picked.market,
+    code: picked.code,
+    createdAt: now.toISOString(),
+    sourceKind: reader.kind,
+    sourceVersion: await reader.readVersion(),
+    bars: picked.sourceBars,
+    events: picked.sourceEvents,
   })
+  let id: number
+  try {
+    id = commitTrainingCreation(database, {
+      tier: RANGE_TIER_SENTINEL, code: picked.code, name: picked.name, market: picked.market,
+      startDate: startBar.date, plannedEnd: endBar.date,
+      blind: 0, adjustMode, initialCash, createdAt: retained.contents.createdAt,
+      currentDate: startBar.date,
+      currentClose: clockMode === 'open_close' ? null : startBar.close,
+      currentOpen: clockMode === 'open_close' ? startBar.open : null,
+      currentPhase: clockMode === 'open_close' ? 'open' : 'close',
+      clockMode, ordersEnabled,
+      range: {
+        mode: 'random',
+        requestedStart: startBar.date,
+        requestedEnd: endBar.date,
+        barCount: picked.window.length,
+        fingerprint: picked.fingerprint,
+        notes: picked.notes,
+      },
+      industry,
+      random: { mode: dimension, offsetDays },
+      snapshotId: retained.id,
+    })
+  } catch (error) {
+    if (!retained.reused) releaseUnusedSnapshot(database, config, retained.id)
+    throw error
+  }
   const row = database.prepare('SELECT * FROM trainings WHERE id = ?').get(id) as unknown as TrainingRow
-  return maskedMetaOf(database, row)
+  return maskedMetaOf(database, row, snapshotViewOf(database, row, config))
 }
 
 // ===== Fastify 挂接（api.ts 一行接入；钩子对非随机会话零改动直通） =====

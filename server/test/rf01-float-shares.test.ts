@@ -117,6 +117,9 @@ function holdingWithShares(database: DatabaseSync, shares: number, initialCash =
 describe('RF-01 float share tails block selling', () => {
   it('credits a float32 bonus rate as whole shares and keeps snapshot fields integer with full exit succeeding', async () => {
     await withApp(async ({ app, database, root, dates }) => {
+      // DATA-HISTORY-BINDING：创建训练时定格权息快照，夹具事件必须先于创建落库
+      // （10 送 2.2 落在 dates[2]，快照包含该事件，读取仍按推进日截断）。
+      seedFloat32BonusEvent(database, root, dates[2])
       const created = await app.inject({
         method: 'POST', url: '/api/trainings',
         payload: { tier: '1M', code: '600000', start_date: dates[0], initial_cash: 1_000_000 },
@@ -128,7 +131,6 @@ describe('RF-01 float share tails block selling', () => {
       expect(bought.json().plan.shares).toBe(75_000)
 
       // 10 送 2.2（float32 比例）落在 dates[2]：推进两天跨过除权日入账
-      seedFloat32BonusEvent(database, root, dates[2])
       await app.inject({ method: 'POST', url: `/api/trainings/${id}/next` })
       const crossed = await app.inject({ method: 'POST', url: `/api/trainings/${id}/next` })
       expect(crossed.statusCode).toBe(200)

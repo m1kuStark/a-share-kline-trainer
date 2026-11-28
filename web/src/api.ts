@@ -78,6 +78,22 @@ export function revealRandomTraining(id: number): Promise<{ training: RandomReve
   return request(`/api/trainings/${id}/reveal`, { method: 'POST' })
 }
 
+/** 训练行上暴露的历史快照视图（DATA-HISTORY-BINDING）：
+ * snapshot＝创建时已定格历史行情；unverifiable＝改造前创建，创建版本不可证。
+ * state 非 ok/legacy 时服务端已阻断 K 线与推进等行情派生操作，只保留持久事实。 */
+export interface TrainingSnapshotViewMeta {
+  creationVerification: 'snapshot' | 'unverifiable'
+  state: 'ok' | 'missing' | 'corrupt' | 'mismatch' | 'unavailable' | 'legacy'
+  id?: string
+  createdAt?: string
+  rows?: number
+  events?: number
+  contentSha256?: string
+  sourceKind?: string
+  sourceVersion?: string | null
+  reason?: string
+}
+
 export interface TrainingMeta {
   id: number
   tier: TrainingTier
@@ -106,6 +122,8 @@ export interface TrainingMeta {
   range?: TrainingRangeMeta
   /** 仅运行中的随机训练存在（M7-01 隐藏层注入）；结算/放弃后消失＝真实信息揭晓 */
   random?: RandomTrainingMeta
+  /** 创建时定格的历史行情快照视图；旧局标记创建版本不可证 */
+  snapshot?: TrainingSnapshotViewMeta
 }
 
 /** 服务端训练规则快照镜像（trainings.rules_json v1；TRAIN-01 冻结合同） */
