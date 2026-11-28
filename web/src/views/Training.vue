@@ -56,6 +56,7 @@ const orderSide = ref<'buy' | 'sell'>('buy')
 const orderType = ref<'limit' | 'stop'>('limit')
 const orderTrigger = ref<number | null>(null)
 const orderReason = ref('')
+const marketReason = ref('')
 const orderError = ref('')
 const chartRef = ref<InstanceType<typeof KlineChart> | null>(null)
 // CHART-INVERT-01 多空反转（视图层镜像）：纯视图开关——不影响交易结算/录像/画线持久面；
@@ -764,12 +765,18 @@ async function trade(side: 'buy' | 'sell'): Promise<void> {
   loading.value = true
   errorMessage.value = ''
   // 按股数买卖为买卖共用：显式股数优先，留空按比例（买入比例按总权益、卖出按可卖持仓）
-  const payload = customShares.value
-    ? { side, shares: customShares.value }
-    : { side, weightPct: customWeight.value ?? weight.value }
+  const draft = marketReason.value
+  const reason = draft.trim()
+  const trainingId = training.value.id
+  const payload = {
+    side,
+    ...(customShares.value ? { shares: customShares.value } : { weightPct: customWeight.value ?? weight.value }),
+    ...(reason ? { reason } : {}),
+  }
   const recordingOp = recording.begin('training.trade', payload)
   try {
-    const result = await tradeTraining(training.value.id, payload)
+    const result = await tradeTraining(trainingId, payload)
+    if (training.value.id === trainingId && marketReason.value === draft) marketReason.value = ''
     snapshot.value = result.snapshot
     chartCostPrice.value = result.snapshot.account.costPrice
     recording.finish(recordingOp, 'accepted', { plan: result.plan })
@@ -1271,6 +1278,7 @@ void load()
           <small>留空则按左侧比例</small>
         </div>
         <template v-if="orderTab !== 'conditional' || !training.ordersEnabled">
+          <input v-model="marketReason" type="text" maxlength="500" aria-label="市价成交理由" placeholder="成交理由（选填）" :disabled="loading || legacyRawLocked || training.status !== 'running'" />
           <div class="trade-actions">
             <button class="trade-action buy" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('buy')">买入</button>
             <button class="trade-action sell" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('sell')">卖出</button>

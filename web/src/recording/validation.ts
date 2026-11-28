@@ -297,6 +297,14 @@ function assertChartCapture(raw: unknown, field: string): string[] {
   return barDates
 }
 
+/** Legacy recordings may omit phase or the masked date. Reject only known contradictions. */
+export function assertObservedTrade(trade: Pick<TrainingSnapshot['trades'][number], 'date' | 'tradePhase'>, meta: { currentDate: string | null; currentPhase?: unknown }, field: string): void {
+  if (meta.currentDate != null && (trade.date > meta.currentDate ||
+      (trade.date === meta.currentDate && meta.currentPhase === 'open' && trade.tradePhase === 'close'))) {
+    fail(field, '成交事实晚于当前检查点')
+  }
+}
+
 export function assertTrade(raw: unknown, field: string): void {
   const trade = assertRecord(raw, field)
   assertInteger(trade.seq, `${field}.seq`)
@@ -373,6 +381,60 @@ export function assertAccountView(raw: unknown, field: string): void {
   const account = assertRecord(raw, field)
   for (const key of ACCOUNT_KEYS) assertFinite(account[key], `${field}.${key}`)
   assertNumberOrNull(account.costPrice, `${field}.costPrice`)
+}
+
+const ORDER_SIDES = new Set(['buy', 'sell'])
+const ORDER_TYPES = new Set(['limit', 'stop'])
+const ORDER_DIRECTIONS = new Set(['up', 'down'])
+const ORDER_STATUSES = new Set(['pending', 'filled', 'cancelled', 'expired', 'rejected'])
+const ORDER_PHASES = new Set(['open', 'close'])
+
+/** Observed OrderView DTOs, not a reconstruction of engine transitions or trade row IDs. */
+export function assertOrders(raw: unknown, meta: Pick<TrainingSnapshot['training'], 'id' | 'currentDate' | 'currentPhase'>, field: string): void {
+  const ids = new Set<number>()
+  const positiveId = (value: unknown, path: string): number => {
+    const n = assertInteger(value, path)
+    if (!Number.isSafeInteger(n) || n <= 0) fail(path, '必须是正的安全整数')
+    return n
+  }
+  const observed = (date: string, phase: unknown, path: string) => {
+    if (meta.currentDate != null && (date > meta.currentDate ||
+        (date === meta.currentDate && meta.currentPhase === 'open' && phase === 'close'))) {
+      fail(path, '订单事实晚于当前检查点')
+    }
+  }
+  assertArray(raw, field).forEach((item, i) => {
+    const p = `${field}[${i}]`, row = assertRecord(item, p)
+    const id = positiveId(row.id, `${p}.id`)
+    if (ids.has(id)) fail(`${p}.id`, `订单 ID ${id} 重复`)
+    ids.add(id)
+    if (row.trainingId !== meta.id) fail(`${p}.trainingId`, '与训练检查点不一致')
+    assertEnum(row.side, `${p}.side`, ORDER_SIDES)
+    assertEnum(row.orderType, `${p}.orderType`, ORDER_TYPES)
+    assertPositive(row.triggerPrice, `${p}.triggerPrice`)
+    if (row.triggerDirection !== null) assertEnum(row.triggerDirection, `${p}.triggerDirection`, ORDER_DIRECTIONS)
+    positiveId(row.shares, `${p}.shares`)
+    const status = assertEnum(row.status, `${p}.status`, ORDER_STATUSES)
+    const created = assertDate(row.createdDate, `${p}.createdDate`)
+    assertEnum(row.createdPhase, `${p}.createdPhase`, ORDER_PHASES)
+    observed(created, row.createdPhase, `${p}.createdDate`)
+    // The expiry date is an instruction, not an observed execution; it can lie in the future.
+    assertDateOrNull(row.expiresDate, `${p}.expiresDate`)
+    for (const key of ['reason', 'statusReason']) {
+      if (row[key] !== null && typeof row[key] !== 'string') fail(`${p}.${key}`, '必须是文本或 null')
+    }
+    if (status === 'filled') {
+      const filled = assertDate(row.filledDate, `${p}.filledDate`)
+      assertEnum(row.filledPhase, `${p}.filledPhase`, ORDER_PHASES)
+      positiveId(row.filledTradeId, `${p}.filledTradeId`)
+      if (filled < created || (filled === created && row.createdPhase === 'close' && row.filledPhase === 'open')) {
+        fail(`${p}.filledDate`, '成交早于下单')
+      }
+      observed(filled, row.filledPhase, `${p}.filledDate`)
+    } else if (row.filledDate !== null || row.filledPhase !== null || row.filledTradeId !== null) {
+      fail(p, '未成交订单不能含成交字段')
+    }
+  })
 }
 
 function assertTrainingSnapshot(raw: unknown, field: string): void {

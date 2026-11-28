@@ -12,6 +12,10 @@
 - [CHART-RULER-DESIGN-01](tasks/CHART-RULER-DESIGN-01.md)：#41 确认价格尺不替代区间统计；新交互方案与已实现范围分开。
 
 - [CHART-SPACE-02](tasks/CHART-SPACE-02.md)：迁移成交与逐笔笔记，回收底轨和纵轴空间。 独立候选，未合入。
+
+- [REPLAY-FACTS-02](tasks/REPLAY-FACTS-02.md)：市价理由、拒撤标注、当步阶段与订单检查点。 独立候选，未合入。
+
+- [REPLAY-FIELDS-AUDIT-01](tasks/REPLAY-FIELDS-AUDIT-01.md)：成交理由与录像字段缺口清单。交维护者按分支审核，未合入。
 - [CHART-CONTRAST-01](tasks/CHART-CONTRAST-01.md)：#8 浅色模式只把 DIF/K 白线换成黑线；保留黄、紫和线宽。 #64 已合入，用户已确认。
 - [ENG-RECON-03](tasks/ENG-RECON-03.md)：回填本项验收及主线提交，不代表整版验收。
 

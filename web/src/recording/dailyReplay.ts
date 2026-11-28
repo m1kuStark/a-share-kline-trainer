@@ -50,7 +50,7 @@ function acceptedOutcome(outcome: RecordingEventOutcome | undefined): boolean {
 
 /**
  * 交易日轴的某一天。边界=已接受的推进事件；缺口内被吞掉的推进日按「已观察过日期的日段内
- * 元数据前移」补分界，盲训（无日期）无法补分界，只保留缺口提示。safe/training 为「含此前
+ * 元数据日期前移」补分界；暂停两端明确的开→收也可分步，盲训不据此推断日历日期。safe/training 为「含此前
  * 累积」的有效检查点下标（-1＝尚无）；daily 只认当日段内的日线观察（或已证明同日的跨段
  * 检查点），绝不把昨日日线冒充当日。当日范围命中与否另记 inDay 供「该日无快照」如实提示。
  */
@@ -131,8 +131,26 @@ export function buildDailyIndex(file: CompactRecordingFile): DailyIndex {
   const dayDates: Array<string | null> = [null]
   const dayObserved: Array<boolean> = [false]
   const dayBlind: Array<boolean> = [false]
+  // pause 的检查点在 gap.afterSeq；resume 的检查点在配对的 finished（旧片也可能直接标在 resumedAtSeq）。
+  // 只比较这两端，不找后面某条「终于是收盘」的快照，免得把延迟捕获误算为另一次推进。
+  const resumeByPause = new Map(file.gaps.map(gap => [gap.afterSeq, gap.resumedAtSeq]))
+  let previous: CompactCheckpoint | undefined
   let dayPointer = 0
   for (const checkpoint of file.checkpoints) {
+    const resumedAt = previous && resumeByPause.get(previous.afterSeq)
+    if (resumedAt != null && checkpoint.training && previous?.training &&
+        (boundaries[dayPointer + 1] ?? Infinity) > checkpoint.afterSeq) {
+      const start = file.events[resumedAt - 1], end = file.events[checkpoint.afterSeq - 1]
+      const atResume = checkpoint.afterSeq === resumedAt || (start?.action === 'recording.resume' &&
+        start.phase === 'started' && end?.opId === start.opId && end.phase === 'finished')
+      const before = metas.get(previous.training.metaRef), after = metas.get(checkpoint.training.metaRef)
+      if (atResume && before?.currentPhase === 'open' && after?.currentPhase === 'close' && before.id === after.id &&
+          before.currentDate === after.currentDate && (before.currentDate != null || (before.blind && after.blind))) {
+        // 两份观察是两步；盲态只确认阶段不同，不声明它们必定同日，也不填补缺口中间的步骤。
+        insertSorted(boundaries, checkpoint.afterSeq)
+      }
+    }
+    previous = checkpoint
     while (dayPointer + 1 < boundaries.length && checkpoint.afterSeq >= boundaries[dayPointer + 1]) {
       dayPointer += 1
       if (dayDates.length <= dayPointer) {
@@ -286,6 +304,9 @@ export interface ReplayDayState {
   date: string
   /** 当日范围内没有任何可用快照，展示的是此前最近一次已记录状态 */
   stale: boolean
+  /** 历史沿用的账户不能证明本步开/收。 */
+  phase: 'open' | 'close' | null
+  trainingInStep: boolean
   training: TrainingSnapshot | null
   drawings: Drawing[]
   /** 画线版本内容 id：内容寻址，跨日比较即可判断画线是否真的变化 */
@@ -321,11 +342,18 @@ export function observationBars(
 
 /** 业务操作条目：一天最多归属到其发生日，点击跳转该日 */
 export interface BusinessItem {
+  opId: string
+  readonly submissionReason: string | null
   seq: number
   action: Action
   outcome: RecordingEventOutcome
   label: string
   dayIndex: number
+}
+
+/** 历史可选字段不一定经过类型校验。只展示有效原话，不把对象转成文本。 */
+export function recordedReason(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() && value.length <= 500 ? value : null
 }
 
 function tradeLabel(event: RecordingEvent, started?: RecordingEvent): string {
@@ -355,15 +383,20 @@ function businessLabel(event: RecordingEvent, started?: RecordingEvent): string 
 
 /** 条件单挂/撤标签：方向+类型+触发价+数量（优先取服务端 result.order，拒单时回退提交参数） */
 function orderLabel(event: RecordingEvent, started?: RecordingEvent): string {
-  const params = (event.params ?? started?.params) as
+  const params = (started?.params ?? event.params) as
     | { side?: string; orderType?: string; triggerPrice?: number; shares?: number; orderId?: number }
     | undefined
-  const order = (event.result as { order?: { side?: string; orderType?: string; triggerPrice?: number; shares?: number } } | undefined)?.order
-  const sideText = (order?.side ?? params?.side) === 'sell' ? '卖出' : '买入'
-  const typeText = (order?.orderType ?? params?.orderType) === 'stop' ? '止损' : '限价'
-  const parts = [`${BUSINESS_ACTION_LABELS[event.action]} ${sideText}${typeText}`]
+  const order = (event.result as { order?: { id?: number; side?: string; orderType?: string; triggerPrice?: number; shares?: number } } | undefined)?.order
+  const side = order?.side ?? params?.side
+  const type = order?.orderType ?? params?.orderType
+  const terms = (side === 'sell' ? '卖出' : side === 'buy' ? '买入' : '') +
+    (type === 'stop' ? '止损' : type === 'limit' ? '限价' : '')
+  const id = order?.id ?? params?.orderId
+  const parts = [BUSINESS_ACTION_LABELS[event.action]]
+  if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) parts.push(`#${id}`)
+  if (terms) parts.push(terms)
   const shares = order?.shares ?? params?.shares
-  if (typeof shares === 'number') parts.push(`${shares}股`)
+  if (typeof shares === 'number' && Number.isSafeInteger(shares) && shares > 0) parts.push(`${shares}股`)
   const triggerPrice = order?.triggerPrice ?? params?.triggerPrice
   if (typeof triggerPrice === 'number' && Number.isFinite(triggerPrice)) parts.push(`@${triggerPrice.toFixed(2)}`)
   return parts.join(' ')
@@ -433,9 +466,16 @@ export class DailyReplaySession {
     this.businessItems = businessEvents(file.events)
       .map(event => ({
         seq: event.seq,
+        opId: event.opId,
+        // 时间轴索引全片；价格和提交理由仅在查看该步时解释。
+        get submissionReason() {
+          if (event.action !== 'training.order.create') return null
+          const params = startedByOpId.get(event.opId)?.params
+          return recordedReason((params as { reason?: unknown } | undefined)?.reason)
+        },
         action: event.action,
         outcome: event.outcome ?? 'unknown',
-        label: businessLabel(event, startedByOpId.get(event.opId)),
+        get label() { return businessLabel(event, startedByOpId.get(event.opId)) },
         dayIndex: dayIndexForSeq(this.index.days, event.seq),
       }))
   }
@@ -486,10 +526,19 @@ export class DailyReplaySession {
       (referenceDate === null ||
         (openPhase ? lastDailyDate < referenceDate : lastDailyDate >= referenceDate))
     let date = day.date
-    if (date === null && dailyComplete) date = dailyBars![dailyBars!.length - 1]!.date
     const blind = training?.training.blind ?? day.blind
+    // 分时钟盲训的 K 线是已见行情，不是当步日期（开盘末根尤其是前一交易日）。
+    const meta = training?.training
+    const maskedStep = blind && meta?.currentDate == null &&
+      (meta?.clockMode === 'open_close' || meta?.currentPhase === 'open' || meta?.currentPhase === 'close')
+    if (maskedStep) date = null
+    else if (date === null && dailyComplete) date = dailyBars![dailyBars!.length - 1]!.date
     const stale = !day.safeInDay
+    const trainingInStep = trainingCheckpoint != null && trainingCheckpoint.afterSeq >= day.firstSeq
+    const phase = trainingInStep ? training?.training.currentPhase : null
     return {
+      phase: phase === 'open' || phase === 'close' ? phase : null,
+      trainingInStep,
       dayIndex: day.index,
       date: date ?? (blind ? `T+${day.index}` : '日期未知'),
       stale,
