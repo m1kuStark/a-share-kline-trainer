@@ -43,7 +43,7 @@ import { isDayDate, type DayBar } from '../tdx/dayfile.js'
 import type { AdjustmentEvent } from '../tdx/gbbq.js'
 import { parseTdxSymbol } from '../tdx/symbol.js'
 import type { TdxMarket } from '../tdx/stocks.js'
-import type { ReaderCatalogEntry } from '../data/reader.js'
+import type { MarketDataReader, ReaderCatalogEntry } from '../data/reader.js'
 import { releaseUnusedSnapshot, retainTrainingSnapshot } from '../data/history/binding.js'
 import {
   HttpError, MA_WARMUP_BARS, RANGE_TIER_SENTINEL, TIER_MONTHS, addMonths, commitTrainingCreation, industrySnapshot, marketReader,
@@ -51,6 +51,7 @@ import {
   type RandomDimension, type TrainingCreationRow, type TrainingMeta, type TrainingRow,
 } from './engine.js'
 import { snapshotViewOf, type TrainingSnapshotMetaView } from './snapshot-access.js'
+import { LIMIT_UP_MIN_HISTORY, LIMIT_UP_START_BARS, boardOf, findLimitUpEvents } from './limit-up.js'
 
 export const RANDOM_DEFAULT_WINDOW_BARS = 250
 export const RANDOM_OFFSET_MAX_DAYS = 3650
@@ -256,6 +257,8 @@ export interface CreateRandomTrainingInput {
   tier?: unknown
   range?: unknown
   previewId?: unknown
+  /** 涨停起点模式：随机模式下的可选条件，true＝从随机涨停日 E 的下一交易日 S 收盘起训练 20 根 */
+  limitUpStart?: unknown
   /** 可注入随机源（缺省 Math.random）；全部随机决定只经此函数 */
   random?: () => number
   /** 测试注入时钟 */
@@ -323,6 +326,90 @@ function drawOffsetDays(rng: () => number): number {
   return rng() < 0.5 ? -magnitude : magnitude
 }
 
+function limitUpPoolEmpty(message: string): HttpError {
+  return new HttpError(422, message, 'LIMIT_UP_POOL_EMPTY')
+}
+
+/** B 筛选：排除 ST/*ST/退市整理股票（名称口径，行情目录没有风险警示字段）。 */
+function isLimitUpExcludedName(name: string): boolean {
+  return /ST/i.test(name) || name.includes('退')
+}
+
+/**
+ * 涨停起点随机选窗（用户 2026-11-28 拍板：随机模式的可选条件，不新增独立模式）。
+ * 三种随机维度复用各自选股入口：random_time 固定用户股票，另外两种服务器选股；涨停口径按
+ * 股票代码所属板块（主板 10%、创业板 2020-08-24 后 20%、科创板 20%）。事件取最近 5 年、
+ * E 收盘封板、S=E 下一交易日收盘可交易，窗口固定 LIMIT_UP_START_BARS 根。
+ */
+async function pickLimitUpWindow(
+  reader: MarketDataReader,
+  dimension: RandomDimension,
+  codeInput: unknown,
+  rng: () => number,
+  now: Date,
+): Promise<PickedWindow> {
+  const cutoff = shanghaiCompleteDataDate(now)
+  const fromDate = addMonths(cutoff, -60)
+  const stocks = await reader.readCatalog()
+  let pool: Array<ReaderCatalogEntry & { market: TdxMarket }>
+  if (dimension === 'random_time') {
+    if (typeof codeInput !== 'string' || codeInput.trim() === '') {
+      throw new HttpError(400, 'random_time 必须提供 code')
+    }
+    let parsed: ReturnType<typeof parseTdxSymbol>
+    try {
+      parsed = parseTdxSymbol(codeInput)
+    } catch (error) {
+      throw new HttpError(400, error instanceof Error ? error.message : 'Invalid symbol')
+    }
+    const stock = stocks.find(item => item.market === parsed.market && item.code === parsed.code)
+    if (!stock) throw new HttpError(400, `代码 ${parsed.code} 不在 A 股目录中`)
+    pool = [stock]
+  } else {
+    if (codeInput !== undefined) throw new HttpError(400, `${dimension} 不接受 code（股票由服务器随机选取）`)
+    pool = stocks as Array<ReaderCatalogEntry & { market: TdxMarket }>
+  }
+  const eligible = pool.filter(stock =>
+    stock.market !== 'bj'
+    && boardOf(stock.code) !== 'bse'
+    && boardOf(stock.code) !== 'other'
+    && !isLimitUpExcludedName(stock.name))
+  if (eligible.length === 0) {
+    throw limitUpPoolEmpty('本地数据中没有可用于涨停起点训练的股票（已排除北交所、ST/*ST 与退市整理股票），请先补充本地数据')
+  }
+  const remaining = [...eligible]
+  let attempts = 0
+  while (remaining.length > 0 && attempts < 400) {
+    attempts += 1
+    const index = Math.floor(rng() * remaining.length)
+    const candidate = remaining.splice(index, 1)[0] as ReaderCatalogEntry & { market: TdxMarket }
+    const rawBars = await reader.readBars(candidate.market, candidate.code)
+    const bars = rawBars.filter(bar => bar.date <= cutoff)
+    const events = await reader.readActions(candidate.market, candidate.code)
+    const found = findLimitUpEvents(candidate.code, bars, events, {
+      fromDate,
+      minHistory: LIMIT_UP_MIN_HISTORY,
+      tradeBars: LIMIT_UP_START_BARS,
+    })
+    if (found.length === 0) continue
+    const event = found[Math.floor(rng() * found.length)]
+    return {
+      market: candidate.market,
+      code: candidate.code,
+      name: candidate.name,
+      window: bars.slice(event.startIndex, event.startIndex + LIMIT_UP_START_BARS),
+      sourceBars: rawBars,
+      sourceEvents: events,
+      fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
+      notes: [
+        `涨停起点模式：从涨停日 ${event.eventDate} 的下一交易日 ${event.startDate} 收盘开始，固定推进 ${LIMIT_UP_START_BARS} 根`,
+        `涨停口径：收盘封板且涨幅限制 ${event.limitPct}%${event.oneWord ? '（一字板）' : ''}；起点非收盘封板、非停牌、非权息日；事件范围最近 5 年（${fromDate} 起）`,
+      ],
+    }
+  }
+  throw limitUpPoolEmpty(`最近 5 年（${fromDate} 起）没有找到满足涨停起点定义的可用事件（已排除北交所、ST/*ST 与退市整理股票），请补充本地数据或稍后再试`)
+}
+
 /** 指纹必须与快照使用同一批 bars/events（不再另开读数，防止源在两次读取之间变化）。 */
 function fingerprintOf(market: TdxMarket, code: string, visibleBars: DayBar[], events: AdjustmentEvent[]): string {
   return rangeFingerprint(market, code, visibleBars, events)
@@ -341,6 +428,14 @@ export async function createRandomTraining(
   }
   if (input?.tier !== undefined || input?.range !== undefined || input?.previewId !== undefined || input?.blind !== undefined) {
     throw new HttpError(400, '随机创建不接受 tier / range / previewId / blind（随机模式自带选股与信息隐藏规则）')
+  }
+  let limitUpStart = false
+  if (input?.limitUpStart !== undefined) {
+    if (typeof input.limitUpStart !== 'boolean') throw new HttpError(400, 'limitUpStart 必须是布尔值')
+    limitUpStart = input.limitUpStart
+  }
+  if (limitUpStart && (input?.window_bars !== undefined || input?.window_months !== undefined || input?.start_date !== undefined || input?.end_date !== undefined)) {
+    throw new HttpError(400, '涨停起点模式固定从涨停日次日收盘开始推进 20 根，不接受 window_bars / window_months / start_date / end_date')
   }
   // 共享可选项与经典创建同语义
   let adjustMode: 'forward' | 'raw' | null = null
@@ -386,7 +481,9 @@ export async function createRandomTraining(
 
   let picked: PickedWindow | null = null
 
-  if (dimension === 'random_stock') {
+  if (limitUpStart) {
+    picked = await pickLimitUpWindow(reader, dimension, input?.code, rng, now)
+  } else if (dimension === 'random_stock') {
     if (input?.code !== undefined) throw new HttpError(400, 'random_stock 不接受 code（股票由服务器随机选取）')
     if (windowBars !== null) throw new HttpError(400, 'random_stock 不接受 window_bars（随机股票无根数口径，训练周期按档位月跨度或自定义起止日期）')
     const stocks = await reader.readCatalog()
@@ -619,6 +716,7 @@ export async function createRandomTraining(
       },
       industry,
       random: { mode: dimension, offsetDays },
+      limitUpStart,
       snapshotId: retained.id,
     })
   } catch (error) {

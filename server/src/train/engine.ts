@@ -83,6 +83,8 @@ export interface TrainingRow {
   random_time_offset_days: number | null
   /** DATA-HISTORY-BINDING：创建时定格的历史行情快照 ID；NULL＝改造前旧训练（创建版本不可证） */
   snapshot_id: string | null
+  /** 涨停起点模式：1＝本局从随机涨停日的下一交易日收盘开始（随机模式可选条件） */
+  limit_up_start: number | null
 }
 
 /** 训练查询响应的可选 range 对象：version/mode/requested/actual/指纹与notes（TRAIN-02 冻结合同）。 */
@@ -131,6 +133,8 @@ export interface TrainingMeta {
   random?: { dimension: RandomDimension; hideStock: boolean; hideTime: boolean; remainingBars?: number }
   /** DATA-HISTORY-BINDING：本局历史行情的持久事实（快照 ID/状态，或旧局「创建版本不可证」） */
   snapshot?: TrainingSnapshotMetaView
+  /** 涨停起点模式（随机模式可选条件）；仅该模式返回 true，经典/普通随机训练省略 */
+  limitUpStart?: boolean
 }
 
 export interface AccountView {
@@ -239,6 +243,7 @@ export function toMeta(row: TrainingRow, snapshot?: TrainingSnapshotMetaView): T
     ...(rules ? { rules } : {}),
     ...(range ? { range } : {}),
     ...(snapshot ? { snapshot } : {}),
+    ...(row.limit_up_start === 1 ? { limitUpStart: true } : {}),
   }
 }
 
@@ -425,6 +430,8 @@ export interface TrainingCreationRow {
   /** DATA-HISTORY-BINDING：创建时定格的历史行情快照 ID（内容寻址，侧车持久化）；
    * 缺省＝旧测试/内部调用不绑定快照（训练成为「创建版本不可证」的旧局），生产创建链必传。 */
   snapshotId?: string
+  /** 涨停起点模式；缺省 false（列写 0） */
+  limitUpStart?: boolean
 }
 
 export async function industrySnapshot(config: AppConfig, code: string): Promise<{ id: string; name: string; sha256: string } | null> {
@@ -488,12 +495,12 @@ export function commitTrainingCreation(database: DatabaseSync, row: TrainingCrea
           INSERT INTO trainings (
             tier, code, name, market, start_date, planned_end, status, blind,
             adjust_mode, initial_cash, created_at, current_date, current_close, industry_id, industry_name, industry_source_sha256, rules_json,
-            random_mode, random_time_offset_days, snapshot_id
-          ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            random_mode, random_time_offset_days, snapshot_id, limit_up_start
+          ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           row.tier, row.code, row.name, row.market, row.startDate, row.plannedEnd,
           row.blind, adjustMode, initialCash, row.createdAt, row.currentDate, row.currentClose, row.industry?.id ?? null, row.industry?.name ?? null, row.industry?.sha256 ?? null, rulesJson,
-          row.random?.mode ?? null, row.random?.offsetDays ?? null, row.snapshotId ?? null,
+          row.random?.mode ?? null, row.random?.offsetDays ?? null, row.snapshotId ?? null, row.limitUpStart ? 1 : 0,
         )
       : database.prepare(`
           INSERT INTO trainings (
@@ -501,15 +508,15 @@ export function commitTrainingCreation(database: DatabaseSync, row: TrainingCrea
             adjust_mode, initial_cash, created_at, current_date, current_close,
             range_version, range_mode, requested_start, requested_end, range_start, range_end,
             range_bar_count, range_source_fingerprint, range_notes, industry_id, industry_name, industry_source_sha256, rules_json,
-            random_mode, random_time_offset_days, snapshot_id
-          ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            random_mode, random_time_offset_days, snapshot_id, limit_up_start
+          ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           row.tier, row.code, row.name, row.market, row.startDate, row.plannedEnd,
           row.blind, adjustMode, initialCash, row.createdAt, row.currentDate, row.currentClose,
           row.range.mode, row.range.requestedStart, row.range.requestedEnd,
           row.startDate, row.plannedEnd, row.range.barCount, row.range.fingerprint, JSON.stringify(row.range.notes), row.industry?.id ?? null, row.industry?.name ?? null, row.industry?.sha256 ?? null,
           rulesJson,
-          row.random?.mode ?? null, row.random?.offsetDays ?? null, row.snapshotId ?? null,
+          row.random?.mode ?? null, row.random?.offsetDays ?? null, row.snapshotId ?? null, row.limitUpStart ? 1 : 0,
         )
     const id = Number(result.lastInsertRowid)
     database.prepare(`

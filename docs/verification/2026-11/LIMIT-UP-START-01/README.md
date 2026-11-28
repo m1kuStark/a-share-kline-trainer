@@ -1,0 +1,44 @@
+# LIMIT-UP-START-01 随机模式涨停起点可选条件
+
+基线：main `8955525`。分支 `task/LIMIT-UP-START-01`，工作树 `D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/LIMIT-UP-START-01`。用户 2026-11-28 拍板：不新增独立模式，在随机模式创建页加一个可选复选框；涨停定义按所在板，筛选排除北交所与 ST/*ST/退。
+
+## 交付内容
+
+| 用户口径 | 实现 | 测试 |
+|---|---|---|
+| 随机模式可选，不新增模式 | 创建页复选框「涨停起点（从涨停次日收盘开始）」；`limitUpStart:true` 复用 `POST /api/trainings/random` | `e2e/limit-up-start.spec.ts` 2 条 |
+| 涨停定义按板 | 主板 10%；创业板 2020-08-24 前 10%、之后 20%；科创板 20%；北交所排除 | `server/test/limit-up-start.test.ts` 纯函数 8 条 |
+| 起点与窗口 | E 收盘封板，S=E 下一交易日收盘为第 1 根，固定 20 根 | 单测与 e2e 断言 `range.barCount=20` |
+| 筛选 | 最近 5 年、排除北交所与 ST/*ST/退、E 前至少 20 根、S 非停牌/非权息/收盘未封板 | 单测覆盖连续板、一字板、S 封板、停牌、权息、历史不足 |
+| 可解释与可诊断 | 训练页「涨停起点」徽标；空池 422 `LIMIT_UP_POOL_EMPTY`；非法组合 400 | 集成 6 条 |
+
+## 验证记录
+
+| 检查 | 结果 |
+|---|---|
+| 定向单测 `npx vitest run --config server/vitest.config.ts server/test/limit-up-start.test.ts --reporter=dot` | 14/14 通过，exit 0 |
+| 构建 `npm run build` | exit 0（typecheck:web、build:server、build:web；chunk >500 kB 仅警告；最终 CSS 133.17 kB） |
+| 浏览器 `TDX_ROOT=<冻结快照> npm run journey -- e2e/limit-up-start.spec.ts --retries=0` | 2/2 通过，0 skipped / 0 unexpected / 0 flaky，run `run-da13ff8b-f3dd-4be3-86ed-8cb32a52003b`，端口 5724 |
+| 截图 | [创建页](limit-up-start-panel.png)、[训练页](limit-up-start-training.png)（1440×900） |
+| 首轮真实失败 | run `run-0f5a3ef0-79e3-4169-878c-413f52cda899`：random_stock 勾选后仍显示「起始日」，已修复为独立占位分支；复跑 2/2 通过 |
+| 视觉复验 | 首版复选框继承 `.launcher-form .form-field input` 的 `width:100%`，渲染成横条；已加专用选择器收紧为 16×16，截图复核正常；预览实测 boundingBox 16×16 |
+| 真实创建（random_stock） | 独立预览 10160 上 POST /api/trainings/random 返回 201：code/name 为 null（遮蔽）、limitUpStart=true、range.barCount=20、快照 rows=1492/events=6；放弃后揭晓 300857 |
+
+## 预览
+
+验收端口由 root 在独立冻结快照与独立 SQLite 上启动，启动命令：
+
+```powershell
+$env:TDX_ROOT='C:/Users/Stark_Du666/.codex/headroom-cache/trainer-20261124-next/CHART-FILL-MARKS-01/.runs/run-61a3197a-cbac-4302-afc4-abef0c74e4d1/tdx-snapshot'
+$env:OPEN_BROWSER='0'
+npm run agent:dev
+```
+
+验收路径：创建训练 → 随机模式 → 勾选「涨停起点」→ 选 300857 或留空让服务器选 → 开始训练 → 标题旁「涨停起点」徽标、剩余未推进 19 根（20 根窗口）。本次验收预览：http://127.0.0.1:10160（run `run-6a161395-d523-471b-b9bc-d72b65f98530`）；重启后端口会变化。
+
+## 边界
+
+- 取样按“候选股票等概率，命中后随机取一个事件”，未实现 proposal 中的事件均匀、单股上限 2、独立事件索引与规则版本列；这些属于后续排行/索引改造，本支不声称完成。
+- 成绩按标签字段区分，但排行页尚未按涨停标签过滤；普通随机与涨停起点当前仍可能同列，留待排行改造。
+- 未在完整安装包与全市场数据上测首次创建耗时；本地冻结快照只有 2 只股票，e2e 依赖 300857 的涨停样本。
+- 未改动随机模式既有遮蔽、时钟、费用、录像语义；未推送、未合并 main、未打包。
