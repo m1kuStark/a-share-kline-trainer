@@ -2,7 +2,7 @@
 
 基线：main `8955525`。分支 `task/LIMIT-UP-START-01`，工作树 `D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/LIMIT-UP-START-01`。用户 2026-11-28 拍板：不新增独立模式，在随机模式创建页加一个可选复选框；涨停定义按所在板，筛选排除北交所与 ST/*ST/退。
 
-候选提交：`82f3c84c86a795ee5d88952d5183ea44e30ecec3`（功能）、`4131259`（文档回填）、`d3a0823`（测试补强；签名提交；未推送、未合并 main、未打包）。
+候选提交：`82f3c84`（固定 20 根初版）、`4131259`、`d3a0823`（测试补强）、`d46fa4719f3a9b7ed24559b8856cf61b3d33252f`（按 m06420 改为用户训练周期；签名提交；未推送、未合并 main、未打包）。
 
 ## 交付内容
 
@@ -21,7 +21,7 @@
 | 定向单测 `npx vitest run --config server/vitest.config.ts server/test/limit-up-start.test.ts --reporter=verbose` | 16/16 通过，exit 0（4.38s；含用户所选 6 个月窗口、`window_bars=60`、放不下则 422、`start_date/end_date` 拒绝、`window_months` 接受） |
 | 构建 `npm run build` | exit 0（typecheck:web、build:server、build:web；chunk >500 kB 仅警告；最终 JS 797.37 kB、CSS 133.17 kB） |
 | 浏览器 `TDX_ROOT=<冻结快照> npm run journey -- e2e/limit-up-start.spec.ts --retries=0` | 2/2 通过，0 skipped / 0 unexpected / 0 flaky，run `run-296d09ab-fd02-47a1-8192-51d7ad551d3d`，端口 1593；创建响应 201，POST body 带 `window_months:6`、无起止字段，训练窗口 >20 根 |
-| 复用验收门禁 `npm run acceptance:gate -- --worktree <LIMIT-UP-START-01> --branch task/LIMIT-UP-START-01 --tdx-root <冻结快照> --spec e2e/limit-up-start.spec.ts --build journey` | 改版提交后复跑；此前 `gate-20261128T084819Z-2dd80dce` 对应固定 20 根旧版，不作为本次证据 |
+| 复用验收门禁 `npm run acceptance:gate -- --worktree <LIMIT-UP-START-01> --branch task/LIMIT-UP-START-01 --tdx-root <冻结快照> --spec e2e/limit-up-start.spec.ts --build journey` | 通过：`gate-20261128T091856Z-ad7b75d2`，目标 `task/LIMIT-UP-START-01 @ d46fa47`，run `run-fa238e9b-6d39-4bf9-aec7-cf2e470b93ce`，端口 2872；14 项全过，browser 2/2（14.8s，0 skipped/unexpected/flaky） |
 | 截图 | [创建页](limit-up-start-panel.png)、[训练页](limit-up-start-training.png)（1440×900） |
 | 首轮真实失败 | run `run-0f5a3ef0-79e3-4169-878c-413f52cda899`：random_stock 勾选后仍显示「起始日」，已修复为独立占位分支；复跑 2/2 通过 |
 | 视觉复验 | 首版复选框继承 `.launcher-form .form-field input` 的 `width:100%`，渲染成横条；已加专用选择器收紧为 16×16；e2e 直接断言 boundingBox 16×16，截图复核正常 |
