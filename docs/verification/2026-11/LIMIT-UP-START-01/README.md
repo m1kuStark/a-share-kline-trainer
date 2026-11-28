@@ -2,7 +2,7 @@
 
 基线：main `8955525`。分支 `task/LIMIT-UP-START-01`，工作树 `D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/LIMIT-UP-START-01`。用户 2026-11-28 拍板：不新增独立模式，在随机模式创建页加一个可选复选框；涨停定义按所在板，筛选排除北交所与 ST/*ST/退。
 
-候选提交：`82f3c84c86a795ee5d88952d5183ea44e30ecec3`（签名提交；未推送、未合并 main、未打包）。
+候选提交：`82f3c84c86a795ee5d88952d5183ea44e30ecec3`（功能）、`4131259`（文档回填）、`d3a0823`（测试补强；签名提交；未推送、未合并 main、未打包）。
 
 ## 交付内容
 
@@ -12,19 +12,21 @@
 | 涨停定义按板 | 主板 10%；创业板 2020-08-24 前 10%、之后 20%；科创板 20%；北交所排除 | `server/test/limit-up-start.test.ts` 纯函数 8 条 |
 | 起点与窗口 | E 收盘封板，S=E 下一交易日收盘为第 1 根，固定 20 根 | 单测与 e2e 断言 `range.barCount=20` |
 | 筛选 | 最近 5 年、排除北交所与 ST/*ST/退、E 前至少 20 根、S 非停牌/非权息/收盘未封板 | 单测覆盖连续板、一字板、S 封板、停牌、权息、历史不足 |
-| 可解释与可诊断 | 训练页「涨停起点」徽标；空池 422 `LIMIT_UP_POOL_EMPTY`；非法组合 400 | 集成 6 条 |
+| 可解释与可诊断 | 训练页「涨停起点」徽标；空池 422 `LIMIT_UP_POOL_EMPTY`；非法组合 400 | 集成 7 条 |
 
 ## 验证记录
 
 | 检查 | 结果 |
 |---|---|
-| 定向单测 `npx vitest run --config server/vitest.config.ts server/test/limit-up-start.test.ts --reporter=dot` | 14/14 通过，exit 0 |
+| 定向单测 `npx vitest run --config server/vitest.config.ts server/test/limit-up-start.test.ts --reporter=dot` | 15/15 通过，exit 0（3.60s；含最近 5 年接线、`window_bars/end_date` 互斥与反推起点断言） |
 | 构建 `npm run build` | exit 0（typecheck:web、build:server、build:web；chunk >500 kB 仅警告；最终 CSS 133.17 kB） |
-| 浏览器 `TDX_ROOT=<冻结快照> npm run journey -- e2e/limit-up-start.spec.ts --retries=0` | 2/2 通过，0 skipped / 0 unexpected / 0 flaky，run `run-da13ff8b-f3dd-4be3-86ed-8cb32a52003b`，端口 5724 |
+| 浏览器 `TDX_ROOT=<冻结快照> npm run journey -- e2e/limit-up-start.spec.ts --retries=0` | 2/2 通过，0 skipped / 0 unexpected / 0 flaky，run `run-8221c665-4132-4949-ba1a-8913ced24d12`，端口 9099；创建响应断言 201 |
 | 截图 | [创建页](limit-up-start-panel.png)、[训练页](limit-up-start-training.png)（1440×900） |
 | 首轮真实失败 | run `run-0f5a3ef0-79e3-4169-878c-413f52cda899`：random_stock 勾选后仍显示「起始日」，已修复为独立占位分支；复跑 2/2 通过 |
-| 视觉复验 | 首版复选框继承 `.launcher-form .form-field input` 的 `width:100%`，渲染成横条；已加专用选择器收紧为 16×16，截图复核正常；预览实测 boundingBox 16×16 |
+| 视觉复验 | 首版复选框继承 `.launcher-form .form-field input` 的 `width:100%`，渲染成横条；已加专用选择器收紧为 16×16；e2e 直接断言 boundingBox 16×16，截图复核正常 |
+| 代码审查返修 | 三条空转的 `not.toBe` 起点断言改为用会话偏移反推，必须等于 S；补「最近 5 年」服务端接线用例；互斥用例补 `window_bars` 与 `end_date`；清理 `limit-up.ts` 冗余边界检查 |
 | 真实创建（random_stock） | 独立预览 10160 上 POST /api/trainings/random 返回 201：code/name 为 null（遮蔽）、limitUpStart=true、range.barCount=20、快照 rows=1492/events=6；放弃后揭晓 300857 |
+| 空池（random_time 固定 600519） | 独立预览 10160 上返回 422 `LIMIT_UP_POOL_EMPTY`，提示「最近 5 年（2021-11-28 起）没有找到满足涨停起点定义的可用事件（已排除北交所、ST/*ST 与退市整理股票）」 |
 
 ## 预览
 
