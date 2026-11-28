@@ -35,7 +35,11 @@ test('limit-up start hides the period controls and creates a fixed 20-bar window
 
   // 默认随机面板有周期档；勾选涨停起点后周期与自定义根数退场。
   await expect(page.getByText('训练周期', { exact: true })).toBeVisible()
-  await page.getByLabel('涨停起点（从涨停次日收盘开始）').check()
+  const startCheckbox = page.getByLabel('涨停起点（从涨停次日收盘开始）')
+  await startCheckbox.check()
+  const checkboxBox = await startCheckbox.boundingBox()
+  expect(Math.round(checkboxBox?.width ?? 0)).toBe(16)
+  expect(Math.round(checkboxBox?.height ?? 0)).toBe(16)
   await expect(page.getByText('训练周期', { exact: true })).toHaveCount(0)
   await expect(page.getByText('训练窗口长度（交易日）', { exact: true })).toHaveCount(0)
   await page.screenshot({ path: evidencePath('limit-up-start-panel.png') })
@@ -47,9 +51,11 @@ test('limit-up start hides the period controls and creates a fixed 20-bar window
   await suggestion.click()
   await expect(page.getByText(/已选：/)).toBeVisible()
 
-  const creation = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/trainings/random'))
+  const creation = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/trainings/random'))
   await page.getByRole('button', { name: '开始训练' }).click()
-  const body = (await creation).postDataJSON() as Record<string, unknown>
+  const creationResponse = await creation
+  expect(creationResponse.status()).toBe(201)
+  const body = creationResponse.request().postDataJSON() as Record<string, unknown>
   expect(body).toMatchObject({ dimension: 'random_time', code: STOCK_CODE, limitUpStart: true })
   expect(body).not.toHaveProperty('window_months')
   expect(body).not.toHaveProperty('window_bars')

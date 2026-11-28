@@ -99,7 +99,6 @@ export function findLimitUpEvents(
       if (prevPct !== null && prev.volume > 0 && closedAtLimit(bars[index - 2].close, prev, prevPct)) continue
     }
     const startIndex = index + 1
-    if (startIndex + tradeBars > bars.length) continue
     const start = bars[startIndex]
     if (!start || start.volume <= 0 || actionDates.has(start.date)) continue
     const startPct = limitPctFor(code, start.date)

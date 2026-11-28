@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerApi } from '../src/api.js'
-import { createRandomTraining } from '../src/train/random-mode.js'
+import { createRandomTraining, deshiftDateString } from '../src/train/random-mode.js'
 import { migrateDatabase } from '../src/db.js'
 import type { AppConfig } from '../src/config.js'
 
@@ -145,8 +145,9 @@ describe('limit-up start random training', () => {
       const byTime = await createRandomTraining(database, config, {
         dimension: 'random_time', code: '600001', limitUpStart: true, random: () => 0,
       })
-      // random_time 会偏移伪日期：真实起点由窗口根数与快照保证，不在前端元信息里泄漏
-      expect(byTime.startDate).not.toBe(DATES[61])
+      // random_time 偏移伪日期；用会话偏移反推，证明起点恰为涨停日次一交易日 S。
+      const byTimeOffset = (database.prepare('SELECT random_time_offset_days FROM trainings WHERE id = 1').get() as { random_time_offset_days: number }).random_time_offset_days
+      expect(deshiftDateString(byTime.startDate, byTimeOffset)).toBe(DATES[61])
       expect(byTime.range?.barCount).toBe(20)
       expect(byTime.limitUpStart).toBe(true)
       expect(byTime.code).toBe('600001')
@@ -160,12 +161,27 @@ describe('limit-up start random training', () => {
         dimension: 'random_both', limitUpStart: true, random: () => 0,
       })
       expect(byBoth.range?.barCount).toBe(20)
-      expect(byBoth.startDate).not.toBe(DATES[61])
+      const byBothOffset = (database.prepare('SELECT random_time_offset_days FROM trainings WHERE id = 1').get() as { random_time_offset_days: number }).random_time_offset_days
+      expect(deshiftDateString(byBoth.startDate, byBothOffset)).toBe(DATES[61])
       expect(byBoth.code).toBeNull()
       expect(byBoth.name).toBeNull()
       expect(byBoth.limitUpStart).toBe(true)
       expect(byBoth.random).toMatchObject({ dimension: 'random_both', hideStock: true })
     })
+  })
+
+  it('searches only limit-up events from the recent five years', async () => {
+    await withFixture(async ({ app }) => {
+      // 夹具事件在 2024-03；把“现在”推到 2032-10，最近 5 年从 2027-10 起，事件应被排除。
+      vi.setSystemTime(new Date('2032-10-05T07:01:00Z'))
+      const response = await app.inject({
+        method: 'POST', url: '/api/trainings/random',
+        payload: { dimension: 'random_time', code: '600001', limitUpStart: true },
+      })
+      expect(response.statusCode).toBe(422)
+      expect(response.json().code).toBe('LIMIT_UP_POOL_EMPTY')
+      expect(response.json().error).toContain('最近 5 年')
+    }, [STOCKS[0]])
   })
 
   it('rejects ST stocks and an empty event pool with a business error', async () => {
@@ -186,6 +202,8 @@ describe('limit-up start random training', () => {
       for (const payload of [
         { dimension: 'random_stock', limitUpStart: true, window_months: 3 },
         { dimension: 'random_stock', limitUpStart: true, start_date: '2025-01-02' },
+        { dimension: 'random_stock', limitUpStart: true, window_bars: 20 },
+        { dimension: 'random_stock', limitUpStart: true, end_date: '2026-10-01' },
         { dimension: 'random_stock', limitUpStart: 'yes' },
       ]) {
         const response = await app.inject({ method: 'POST', url: '/api/trainings/random', payload })
