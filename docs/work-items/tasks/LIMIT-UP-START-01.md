@@ -9,7 +9,7 @@
   "milestone": "M7",
   "base_commit": "8955525",
   "summary": "在随机模式创建页增加可选条件「涨停起点」：按板块涨停定义筛选最近 5 年事件，从涨停日下一交易日收盘开始固定 20 根；不新增独立模式，不限制事件前可见 K 线。",
-  "next_action": "实现、代码审查返修与验证已完成（功能 82f3c84，测试补强 d3a0823，单测 15/15、e2e 2/2）；等待用户按独立验收端口 10160 确认后合入 main。",
+  "next_action": "实现、代码审查返修与验证已完成（功能 82f3c84，测试补强 d3a0823，单测 15/15、e2e 2/2、复用门禁 gate-20261128T084819Z-2dd80dce 通过；候选 HEAD b595b6e）；等待用户按独立验收端口 10160 确认后合入 main。",
   "allowed_paths": [
     "docs/work-items/tasks/LIMIT-UP-START-01.md",
     "docs/verification/2026-11/LIMIT-UP-START-01/**",

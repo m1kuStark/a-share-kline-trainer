@@ -21,6 +21,7 @@
 | 定向单测 `npx vitest run --config server/vitest.config.ts server/test/limit-up-start.test.ts --reporter=dot` | 15/15 通过，exit 0（3.60s；含最近 5 年接线、`window_bars/end_date` 互斥与反推起点断言） |
 | 构建 `npm run build` | exit 0（typecheck:web、build:server、build:web；chunk >500 kB 仅警告；最终 CSS 133.17 kB） |
 | 浏览器 `TDX_ROOT=<冻结快照> npm run journey -- e2e/limit-up-start.spec.ts --retries=0` | 2/2 通过，0 skipped / 0 unexpected / 0 flaky，run `run-8221c665-4132-4949-ba1a-8913ced24d12`，端口 9099；创建响应断言 201 |
+| 复用验收门禁 `npm run acceptance:gate -- --worktree <LIMIT-UP-START-01> --branch task/LIMIT-UP-START-01 --tdx-root <冻结快照> --spec e2e/limit-up-start.spec.ts --build journey` | 通过：`gate-20261128T084819Z-2dd80dce`，目标 `task/LIMIT-UP-START-01 @ b595b6e`，run `run-63895f29-41c3-48f8-99b1-2f455c63f5a9`，端口 3247；14 项全过（冻结样本、独立库、build、browser 2/2、cleanup、个人库指纹） |
 | 截图 | [创建页](limit-up-start-panel.png)、[训练页](limit-up-start-training.png)（1440×900） |
 | 首轮真实失败 | run `run-0f5a3ef0-79e3-4169-878c-413f52cda899`：random_stock 勾选后仍显示「起始日」，已修复为独立占位分支；复跑 2/2 通过 |
 | 视觉复验 | 首版复选框继承 `.launcher-form .form-field input` 的 `width:100%`，渲染成横条；已加专用选择器收紧为 16×16；e2e 直接断言 boundingBox 16×16，截图复核正常 |
