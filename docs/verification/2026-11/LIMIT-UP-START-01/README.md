@@ -2,7 +2,7 @@
 
 基线：main `8955525`。分支 `task/LIMIT-UP-START-01`，工作树 `D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/LIMIT-UP-START-01`。用户 2026-11-28 拍板：不新增独立模式，在随机模式创建页加一个可选复选框；涨停定义按所在板，筛选排除北交所与 ST/*ST/退。2026-11-29 用户 m06890 要求把起点从“涨停次日收盘”提前到“涨停日收盘”，并授权完成后合入主线。
 
-候选提交：`82f3c84`（固定 20 根初版）、`4131259`、`d3a0823`（测试补强）、`d46fa4719f3a9b7ed24559b8856cf61b3d33252f`（按 m06420 改为用户训练周期）、`f1bcef0`（门禁回填）、`a0c0948`（预览与真实创建证据），以及本轮 E 收盘改造提交（提交后回填）；均签名提交；未推送、未打包。
+候选提交：`82f3c84`（固定 20 根初版）、`4131259`、`d3a0823`（测试补强）、`d46fa4719f3a9b7ed24559b8856cf61b3d33252f`（按 m06420 改为用户训练周期）、`f1bcef0`（门禁回填）、`a0c0948`（预览与真实创建证据）、`7f7a8b0b06e4c13dd2462dc396ef8f110f579527`（按 m06890 改为 E 收盘起点）；均签名提交；未推送、未打包。
 
 ## 交付内容
 
@@ -23,7 +23,8 @@
 | 定向单测 `npx vitest run --config server/vitest.config.ts server/test/limit-up-start.test.ts --reporter=dot` | 17/17 通过，exit 0（4.39s；RED 阶段 6 条失败，均为“仍返回 E+1”或“初始阶段不是 close”） |
 | 构建 `npm run build` | exit 0（typecheck:web、build:server、build:web；chunk >500 kB 仅警告；最终 JS 797.41 kB、CSS 133.17 kB） |
 | 浏览器 `TDX_ROOT=<冻结快照> npm run journey -- e2e/limit-up-start.spec.ts --retries=0` | 2/2 通过，0 skipped / 0 unexpected / 0 flaky，run `run-10042502-69dd-439d-8aac-c23909b35c39`，端口 1302，15.8s |
-| 复用验收门禁（提交前） | 通过：`gate-20261128T172501Z-bf428a54`，目标 `task/LIMIT-UP-START-01 @ 48a5f1d`，run `run-43edbd42-ffd3-442b-a85b-4a4f6ad049c3`，端口 11039；14 项全过，browser 2/2；该次工作树 dirty，只作过程证据，不计最终绑定 |
+| 复用验收门禁（最终，干净提交） | 通过：`gate-20261128T173347Z-37ed8822`，目标 `task/LIMIT-UP-START-01 @ 7f7a8b0`，run `run-e5440a3f-f46a-46de-9f7b-4eba4035e3fc`，端口 14429；14 项全过，browser 2/2（16.3s），`dirty=false` |
+| 复用验收门禁（过程） | 通过：`gate-20261128T172501Z-bf428a54`，目标 `@ 48a5f1d`，run `run-43edbd42-ffd3-442b-a85b-4a4f6ad049c3`；14 项全过；该次工作树 dirty，不计最终绑定 |
 | 截图 | [创建页](limit-up-start-panel.png)、[收盘起点](limit-up-start-training.png)、[开盘+收盘首屏](limit-up-start-open-close.png)、[推进后次日开盘](limit-up-start-open-close-next.png)（均 1440×900） |
 | 首轮真实失败 | run `run-0f5a3ef0-79e3-4169-878c-413f52cda899`：random_stock 勾选后仍显示「起始日」，已修复为独立占位分支；复跑 2/2 通过 |
 | 视觉复验 | 首版复选框继承 `.launcher-form .form-field input` 的 `width:100%`，渲染成横条；已加专用选择器收紧为 16×16；e2e 直接断言 boundingBox 16×16 |
@@ -42,7 +43,7 @@ $env:OPEN_BROWSER='0'
 npm run agent:dev
 ```
 
-本次验收预览：http://127.0.0.1:8007（run `run-f215fed0-451b-47e8-9c6f-65ea13b75e30`，manifest commit 为当前功能提交）。旧 9007 是“从涨停次日收盘开始”的上一版，已停止。
+本次验收预览：http://127.0.0.1:8007（run `run-f215fed0-451b-47e8-9c6f-65ea13b75e30`，manifest commit 为 `7f7a8b0`）。旧 9007 是“从涨停次日收盘开始”的上一版，已停止。
 
 验收路径：创建训练 → 随机模式 → 勾选「涨停起点（从涨停日收盘开始）」→ 选择训练周期（随机股票只用自然月档，默认 3 个月；随机时间段/全随机可再选自定义根数）→ 选 300857 或留空让服务器选 → 开始训练 → 标题旁「涨停起点」徽标、首屏日期为涨停日 E；若选“开盘 + 收盘”，首屏是 E 收盘，点一次推进才到 E+1 开盘。
 

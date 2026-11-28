@@ -9,7 +9,7 @@
   "milestone": "M7",
   "base_commit": "8955525",
   "summary": "在随机模式创建页增加可选条件「涨停起点」：按板块涨停定义筛选最近 5 年事件，训练从涨停日 E 收盘开始，E 的下一交易日 S 只做可交易性校验；训练时长仍按用户选择的训练周期（月档或根数），不新增独立模式，不限制事件前可见 K 线。",
-  "next_action": "按用户 2026-11-29 反馈（m06890）把起点改到涨停日 E 收盘，开盘+收盘时钟初始阶段也是 E 收盘；单测 17/17、e2e 2/2、build 通过，待复用门禁与新预览复核后合入 main。",
+  "next_action": "按用户 2026-11-29 反馈（m06890）把起点改到涨停日 E 收盘，开盘+收盘时钟初始阶段也是 E 收盘；单测 17/17、e2e 2/2、干净门禁 14 项通过，用户已授权合入 main。",
   "allowed_paths": [
     "docs/work-items/tasks/LIMIT-UP-START-01.md",
     "docs/verification/2026-11/LIMIT-UP-START-01/**",
@@ -46,7 +46,7 @@
   "verification_refs": [
     "docs/verification/2026-11/LIMIT-UP-START-01/README.md"
   ],
-  "integration_ref": "d46fa4719f3a9b7ed24559b8856cf61b3d33252f",
+  "integration_ref": "7f7a8b0b06e4c13dd2462dc396ef8f110f579527",
   "acceptance_ref": null
 }
 ```
