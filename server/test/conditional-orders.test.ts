@@ -78,13 +78,17 @@ async function withApp(run: (context: { app: Fastify.FastifyInstance; database: 
   }
 }
 
-async function createTraining(app: Fastify.FastifyInstance, dates: string[], payload: Record<string, unknown> = {}): Promise<number> {
+async function createTrainingRecord(app: Fastify.FastifyInstance, dates: string[], payload: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   const created = await app.inject({
     method: 'POST', url: '/api/trainings',
     payload: { tier: '1M', code: '600000', start_date: dates[0], initial_cash: 1_000_000, orders_enabled: true, clock_mode: 'open_close', ...payload },
   })
   expect(created.statusCode).toBe(201)
-  return created.json().training.id
+  return created.json().training
+}
+
+async function createTraining(app: Fastify.FastifyInstance, dates: string[], payload: Record<string, unknown> = {}): Promise<number> {
+  return (await createTrainingRecord(app, dates, payload)).id as number
 }
 
 type OrderJson = {
@@ -270,6 +274,46 @@ describe('conditional orders: reach-to-trigger semantics (V1.2.5)', () => {
       const legacy = day1Open.json().snapshot.orders.find((order: OrderJson) => order.triggerDirection === null)
       expect(legacy).toMatchObject({ status: 'filled', filledPhase: 'open' })
       expect(day1Open.json().snapshot.trades.at(-1)).toMatchObject({ price: 10.05, shares: 100 })
+    })
+  })
+  // 训练创建快照：条件单矩阵 CREATE-TIER-* 行。只断言创建时冻结的时钟/条件单开关，
+  // 不改变产品语义；矩阵 test_ids/status 由集成人回填。
+  it('tier close-only 关闭条件单：冻结收盘阶段且不暴露开盘价', async () => {
+    await withApp(async ({ app, dates }) => {
+      const training = await createTrainingRecord(app, dates, { orders_enabled: false, clock_mode: 'close_only' })
+      expect(training).toMatchObject({
+        clockMode: 'close_only',
+        ordersEnabled: false,
+        currentPhase: 'close',
+        currentOpen: null,
+        currentClose: 10,
+      })
+    })
+  })
+
+  it('tier open-close 关闭条件单：冻结开盘阶段且不暴露收盘价', async () => {
+    await withApp(async ({ app, dates }) => {
+      const training = await createTrainingRecord(app, dates, { orders_enabled: false, clock_mode: 'open_close' })
+      expect(training).toMatchObject({
+        clockMode: 'open_close',
+        ordersEnabled: false,
+        currentPhase: 'open',
+        currentOpen: 9.95,
+        currentClose: null,
+      })
+    })
+  })
+
+  it('tier open-close 开启条件单：开盘阶段保留条件单开关', async () => {
+    await withApp(async ({ app, dates }) => {
+      const training = await createTrainingRecord(app, dates, { orders_enabled: true, clock_mode: 'open_close' })
+      expect(training).toMatchObject({
+        clockMode: 'open_close',
+        ordersEnabled: true,
+        currentPhase: 'open',
+        currentOpen: 9.95,
+        currentClose: null,
+      })
     })
   })
 })

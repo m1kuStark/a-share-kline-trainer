@@ -9,6 +9,7 @@
 
 - [公式 agent 接口](formula-agent-api.md)：本地只读 validate/evaluate/list 契约、错误码、随机训练遮蔽、curl 与 scripts/formula-agent.mjs 示例。
 - [测试门禁](testing.md)：什么检查证明什么，何时必须浏览器和视觉验收。
+- [验收门禁运行器](acceptance-gates.md)：新分支如何跑独立最小门禁、写最小 spec、读证据与已知红灯。
 - [并行开发](parallel-development.md)：当前约束、任务所有权和集成方式。
 - [模型协作](model-delegation.md)：四路策略、强模型介入边界和GLM配置核验。
 - [GLM失败模式账本](glm-failure-patterns.md)：回调触发重读、反例沉淀、修复预算和下一次合同教学输入。

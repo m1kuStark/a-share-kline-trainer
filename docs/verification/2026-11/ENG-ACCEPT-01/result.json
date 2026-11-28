@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "task": "ENG-ACCEPT-01",
+  "generatedAt": "2026-11-28T01:55:00+08:00",
+  "environment": {
+    "os": "Microsoft Windows NT 10.0.26200.0",
+    "node": "v24.15.0",
+    "worktree": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\ENG-ACCEPT-01",
+    "branch": "task/ENG-ACCEPT-01",
+    "baseCommit": "e22fc554766982b1189994e228de4e795b2bb120",
+    "tdxRoot": "D:\\MySoftWares\\TDX",
+    "commit": "0f10d9b08f45de7a5f65b796d987c5365cb131a3"
+  },
+  "commands": [
+    {
+      "name": "gate-lib unit tests",
+      "command": "npm run acceptance:test",
+      "cwd": "<worktree>",
+      "exitCode": 0,
+      "summary": "5 pass / 0 fail，约 392ms；覆盖环境清理、路径归属、个人库拒绝、指纹比较与冻结快照篡改/越界/未登记文件。",
+      "evidence": "scripts/acceptance/gate-lib.test.ts"
+    },
+    {
+      "name": "server-level minimal gate (clean committed tree)",
+      "command": "node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\\MySoftWares\\TDX --title \"ENG-ACCEPT-01 clean commit gate\" --no-browser",
+      "cwd": "<worktree>",
+      "exitCode": 0,
+      "summary": "status=passed；gate-20261127T175054Z-ba88ccff；commit 0f10d9b08f45de7a5f65b796d987c5365cb131a3；dirty=false；duration 8956ms；run-feba6594-5c26-4e0c-a97a-93e4f48f00b1；URL http://127.0.0.1:1084；production 构建 7s；15 项检查通过；清理全部确认。",
+      "evidence": ".runs/acceptance/gate-20261127T175054Z-ba88ccff/gate.json"
+    },
+    {
+      "name": "server-level minimal gate (pre-commit, dirty warning)",
+      "command": "node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\\MySoftWares\\TDX --title \"ENG-ACCEPT-01 server gate\" --no-browser",
+      "cwd": "<worktree>",
+      "exitCode": 0,
+      "summary": "status=passed；gate-20261127T174046Z-966e59b4；duration 10015ms；run-3677f184-7d9c-4ff5-9ac8-a7c98a26187e；URL http://127.0.0.1:14333；15 项检查通过；target-clean 为 warning（改动尚未提交），清理全部确认；保留为首次通过证据。",
+      "evidence": ".runs/acceptance/gate-20261127T174046Z-966e59b4/gate.json"
+    },
+    {
+      "name": "server-level minimal gate (first attempt, failed then fixed)",
+      "command": "node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\\MySoftWares\\TDX --no-browser",
+      "cwd": "<worktree>",
+      "exitCode": 1,
+      "summary": "gate-20261127T174017Z-3dcbe5fb 失败：verifyFrozenSnapshot is not defined；补 import 后重跑通过，失败证据与复跑均保留。",
+      "evidence": ".runs/acceptance/gate-20261127T174017Z-3dcbe5fb/"
+    },
+    {
+      "name": "conditional order and range creation snapshots",
+      "command": "$env:TRAINER_DB='<worktree>\\.runs\\acceptance\\test-trainer.sqlite'; node node_modules/vitest/vitest.mjs run server/test/conditional-orders.test.ts server/test/train-range-preview.test.ts --config server/vitest.config.ts --reporter=verbose",
+      "cwd": "<worktree>",
+      "exitCode": 0,
+      "summary": "2 files passed，35 tests passed，duration 11.69s；新增 3 个 tier 创建快照与 4 个 range/bars 创建快照。",
+      "evidence": "server/test/conditional-orders.test.ts; server/test/train-range-preview.test.ts"
+    },
+    {
+      "name": "runtime-isolation cancellation known red light",
+      "command": "node node_modules/vitest/vitest.mjs run server/test/runtime-isolation.test.ts --config server/vitest.config.ts --reporter=verbose",
+      "cwd": "<worktree>",
+      "exitCode": 1,
+      "summary": "18 tests，1 failed / 17 passed，duration 48.61s；cleanupError 'Process tree for 70804 was not confirmed terminated; cleanup incomplete' at scripts/runtime/run.ts:169。环境性已知红灯，未改产品语义。",
+      "evidence": "server/test/runtime-isolation.test.ts; .runs/acceptance/runtime-isolation.log"
+    },
+    {
+      "name": "report page health",
+      "command": "node node_modules/tsx/dist/cli.mjs scripts/acceptance/report.ts --root .",
+      "cwd": "<worktree>",
+      "exitCode": 0,
+      "summary": "只读报告页运行中，http://127.0.0.1:4789/health 返回 status=ok、pid=66044、port=4789；页面含 gate 证据与 4 盏红灯。",
+      "evidence": ".runs/acceptance/report-url.txt"
+    },
+    {
+      "name": "docs check",
+      "command": "npm run docs:check",
+      "cwd": "<worktree>",
+      "exitCode": 1,
+      "summary": "1 error：docs/status.md 生成区已过期（新增任务卡/验证记录所致）；206 warnings。最初两条验收文档链接错误已修复。按任务边界不编辑 docs/status.md，由集成人运行 docs:status 回填。",
+      "evidence": "docs/engineering/acceptance-gates.md; docs/status.md"
+    },
+    {
+      "name": "docs impact",
+      "command": "npm run docs:impact -- --base e22fc55 --task ENG-ACCEPT-01",
+      "cwd": "<worktree>",
+      "exitCode": 0,
+      "summary": "18 个变更路径，其中 10 个运行代码/配置/测试路径；0 errors / 0 warnings。",
+      "evidence": "docs/work-items/tasks/ENG-ACCEPT-01.md"
+    },
+    {
+      "name": "docs status check",
+      "command": "npm run docs:status -- --check",
+      "cwd": "<worktree>",
+      "exitCode": 1,
+      "summary": "与 docs:check 同一原因：生成区已过期；不改写 docs/status.md。",
+      "evidence": "docs/status.md"
+    },
+    {
+      "name": "acceptance scripts typecheck",
+      "command": "node node_modules/typescript/bin/tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --esModuleInterop --skipLibCheck scripts/acceptance/gate.ts scripts/acceptance/gate-lib.ts scripts/acceptance/gate-browser.ts scripts/acceptance/report.ts scripts/acceptance/gate-lib.test.ts",
+      "cwd": "<worktree>",
+      "exitCode": 2,
+      "summary": "仅 scripts/runtime/run.ts:177 的既有 number|undefined 类型错误；本任务新增/修改的 acceptance 文件无类型错误。该文件未改动。",
+      "evidence": "scripts/runtime/run.ts"
+    }
+  ],
+  "knownRedLights": [
+    "RUNTIME-ISOLATION-CANCEL: open；本机 Windows 进程树清理延迟 35–108s，超过 20s 树杀与 45s 取消预算。",
+    "CONDITIONAL-MATRIX-OPEN: open；矩阵 24 行，13 covered / 10 uncovered / 1 proposed_default；已补 6 个创建快照、1 个显式绑定。",
+    "E2E-BASELINE-RESIDUAL: open；2026-10-19 191 项 171 过/18 败/2 跳过；2026-11-18 静态对账后未动态复验。",
+    "BROWSER-GATE-PENDING: pending；最小 spec 已就绪，浏览器由主代理串行执行。"
+  ],
+  "limits": [
+    "浏览器 Journey 未由本任务启动，不能据此宣称用户可见流程通过。",
+    "ORDER-DOWN-LIMIT-REACHED、ORDER-RESOURCE-REJECT、ORDER-RAW-ADJUST、ORDER-TPLUS1-SELL 未补测；需要产品确认 oracle。",
+    "共享矩阵、docs/status.md、docs/work-items/README.md 未编辑，由集成人回填。",
+    "docs:check / docs:status -- --check 因 docs/status.md 生成区过期而失败；这是任务边界导致的预期失败，由集成人运行 docs:status 后复跑。",
+    "门禁证据绑定代码提交 0f10d9b；本验证 README 与 result.json 由后续文档提交收录，不改写测试事实。"
+  ]
+}
