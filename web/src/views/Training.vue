@@ -1272,8 +1272,8 @@ void load()
         </div>
         <template v-if="orderTab !== 'conditional' || !training.ordersEnabled">
           <div class="trade-actions">
-            <button class="trade-action buy" :disabled="legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('buy')">买入</button>
-            <button class="trade-action sell" :disabled="legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('sell')">卖出</button>
+            <button class="trade-action buy" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('buy')">买入</button>
+            <button class="trade-action sell" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('sell')">卖出</button>
           </div>
         </template>
         <div v-else class="order-form">
