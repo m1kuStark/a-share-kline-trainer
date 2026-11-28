@@ -5,10 +5,10 @@
   "id": "DATA-HISTORY-BINDING",
   "title": "训练行情快照绑定",
   "owner": "history-binding",
-  "state": "review",
+  "state": "closed",
   "milestone": "R2",
   "summary": "创建训练时对选中股票定格日线原始数据＋权息事件的不可变快照，训练持久化快照 ID，全部行情读取按快照；缺版只展示持久事实并阻断行情派生操作，旧局标创建版本不可证。",
-  "next_action": "审查返修已完成：随机链同读、只读侧车、重练事务、可诊断落盘错误、缺版交易/挂单门禁与真 v1 迁移均有回归；root 复跑 30/30、浏览器 Journey 3/3 与独立 preview 后待用户按端口验收。",
+  "next_action": "用户已于 2026-11-28 验收并同意合入主线；main 代码 5775e86、文档 b37a46d。本地集成，未推送、未打包、未发布。",
   "base_commit": "e22fc55",
   "allowed_paths": [
     "server/src/data/**",
@@ -45,7 +45,7 @@
     "docs/verification/2026-11/DATA-HISTORY-BINDING/README.md"
   ],
   "integration_ref": "050db8f3690fde6ed9b1283c2716b9f376e2a787",
-  "acceptance_ref": null
+  "acceptance_ref": "docs/verification/2026-11/DATA-HISTORY-BINDING/user-acceptance.md"
 }
 ```
 

@@ -5,11 +5,11 @@
   "id": "ENG-ACCEPT-01",
   "title": "可复用验收门禁运行器、最小 spec 模板与已知红灯盘点",
   "owner": "acceptance",
-  "state": "review",
+  "state": "closed",
   "milestone": "ENG",
   "base_commit": "e22fc554766982b1189994e228de4e795b2bb120",
   "summary": "新增 scripts/acceptance/gate.ts 可复用最小验收运行器：参数化 worktree/分支/TDX_ROOT/spec/输出目录，独立 run 与 SQLite、显式冻结样本、个人库前后指纹、manifest 所有权、生产构建、health 与 effectiveDir 校验、可选最小 Playwright 冒烟，失败也保留证据并始终清理。配套最小 spec 模板、纯函数单测、独立报告页（默认 127.0.0.1:4789）与 red-lights.json。补 6 个条件单/范围创建快照测试并显式绑定 1 个既有覆盖，剩余 3 个订单语义行与 proposed_default 留待产品确认。runtime-isolation 取消用例的 Windows 进程树清理红灯记录为环境性已知失败，未改产品语义或削弱断言。门禁 --spec 的 Windows 路径缺陷也已修复（playwrightFilterPath 回归单测），候选提交 88d4c13。",
-  "next_action": "候选提交 88d4c13 已修复 --spec 路径并复验：acceptance:test 6/6，最小门禁 gate-20261127T213618Z-ebddff38 14 项全过。待用户按报告页验收后合入 main；合入时回填矩阵 6 个创建行 test_ids（docs/status 已在本分支生成），剩余 3 个订单行与 ORDER-TPLUS1-SELL 需用户确认 oracle 后另开任务。",
+  "next_action": "用户已于 2026-11-28 确认通过；main 代码 5775e86、文档 b37a46d。可复用门禁已进入主线；剩余 3 个订单行与 ORDER-TPLUS1-SELL 仍需用户确认 oracle 后另开任务。本地集成，未推送、未打包、未发布。",
   "allowed_paths": [
     "package.json",
     "scripts/README.md",
@@ -44,7 +44,7 @@
   },
   "verification_refs": ["docs/verification/2026-11/ENG-ACCEPT-01/README.md"],
   "integration_ref": "88d4c133830d87089324d36762452109fb62205c",
-  "acceptance_ref": null
+  "acceptance_ref": "docs/verification/2026-11/ENG-ACCEPT-01/user-acceptance.md"
 }
 ```
 
