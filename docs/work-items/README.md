@@ -1,7 +1,7 @@
 # 任务与阶段
 
-- [DATA-HISTORY-BINDING](tasks/DATA-HISTORY-BINDING.md)：训练创建时定格选中股票日线＋权息快照，行情派生按快照读取；缺版展示持久事实并阻断，旧局不补绑。 用户已验收，合入主线（本地集成）；未推送、未发布。
-- [ENG-ACCEPT-01](tasks/ENG-ACCEPT-01.md)：可复用验收门禁、最小 spec 模板与已知红灯盘点；`--spec` 路径修复已入候选。 用户已验收，合入主线（本地集成）；未推送、未发布。
+- [DATA-HISTORY-BINDING](tasks/DATA-HISTORY-BINDING.md)：训练创建时定格选中股票日线＋权息快照，行情派生按快照读取；缺版展示持久事实并阻断，旧局不补绑。 用户已验收，已合入 main `5775e86`（本地）；未推送、未发布。
+- [ENG-ACCEPT-01](tasks/ENG-ACCEPT-01.md)：可复用验收门禁、最小 spec 模板与已知红灯盘点；`--spec` 路径修复已入候选。 用户已验收，已合入 main `5775e86`（本地）；未推送、未发布。
 
 - [CHART-UX-04](tasks/CHART-UX-04.md)：四项返修：结算层压住画线工具栏、Web 端点目录热切换与更新日线、价格尺整柱吸附与 B−A 涨跌色、画线端点收小。 本地候选，待维护者验收；未合并、未发布。
 
