@@ -6,7 +6,7 @@
 
 Issue #8 共 17 条评论，其中 9 条独立功能/缺陷诉求：7 条已在基线实现（#0/#1/#2/#3/#5/#6/#14），1 条部分实现（#13 只完成固定对比度，自定义颜色未做），1 条规则未冻结（#12 涨停起点训练）；其余 8 条为讨论与维护者回应。
 
-- **R1 涨停起点训练**：基线无任何 `limitUp|limit-up|涨停` 产品实现；规则未冻结，不能静默写产品码。交付[`docs/proposals/limit-up-start-training.md`](../../../proposals/limit-up-start-training.md)，推荐默认与待拍板项见该方案 D1–D11，最小拍板集 D1/D2/D4/D5/D9。
+- **R1 随机模式的「涨停起点」可选条件**：基线无任何 `limitUp|limit-up|涨停` 产品实现；用户 2026-11-28 决定不新增独立模式、不额外限制事件前可见 K 线数量，改为随机模式创建页的一个可选复选框。交付[`docs/proposals/limit-up-start-training.md`](../../../proposals/limit-up-start-training.md)，现只需确认方案的 A（涨停定义）与 B（筛选范围）两组；确认前不写产品码、不建实施卡。
 - **R2 指标逐项颜色**：浅色 DIF/K 的固定对比度修复已由 CHART-CONTRAST-01 交付并经用户确认；逐指标自定义颜色仍未冻结。
 - **R3 解压即便携**：当前只有 NSIS 安装形态，默认数据目录 `~/.a-share-kline-trainer`；不能承诺与旧便携版等价。属发布形态边界，未在本支改代码。
 - **R4 CHART-FILL-MARKS-01 卡状态**：代码 `4ffd45a` 与文档 `f589b12` 均为 `e22fc55` 祖先，`web/src/overlays.ts:6` 已注册 `bsMark`；卡仍为 `review`/`integration_ref:null`，属文档回填滞后，不是功能缺失。由 root/卡主回填，本支不改他人任务卡。
@@ -19,11 +19,25 @@ Issue #8 共 17 条评论，其中 9 条独立功能/缺陷诉求：7 条已在�
 
 | 文件 | 说明 |
 |---|---|
-| [`docs/proposals/limit-up-start-training.md`](../../../proposals/limit-up-start-training.md) | 收盘封板定义、板块/ST 日期表、起点/观察/推进、采样/遮蔽、API/DB、验收矩阵 LU-01–LU-16、待拍板 D1–D11 |
+| [`docs/proposals/limit-up-start-training.md`](../../../proposals/limit-up-start-training.md) | 随机模式可选条件、收盘封板定义、板块/ST 日期表、起点/推进、采样/遮蔽、API/DB、验收矩阵 LU-01–LU-17、待确认 A/B |
 | [`docs/work-items/tasks/ISSUE8-REMAINING.md`](../../../work-items/tasks/ISSUE8-REMAINING.md) | 17 条评论逐条对账、剩余项 R1–R6、回归证据、门禁与边界 |
 | [`docs/proposals/README.md`](../../../proposals/README.md) | 提案索引新增一行，明确“未实现、未验收” |
 | [`preview.html`](preview.html) | 自包含静态审阅页，不启动产品服务 |
 | 本记录 | 已验证命令、结果、未跑项与限制 |
+
+## 2026-11-28 方案改版（按用户反馈）
+
+用户 m05102 指出：不应限制涨停事件前可见 K 线的数量；涨停模式可以直接做成现有随机模式下的一个条件，用户自行决定是否打开，只确认涨停定义和筛选条件，其余按推荐默认。
+
+据此，方案从“独立模式 + 60 根观察 + 200 根预热 + D1–D11”改为：
+
+- 不新增独立入口，随机模式创建页增加复选框“涨停起点（从涨停次日收盘开始）”；
+- 删除事件前 60 根观察区和 200 根预热的数量上限，图表历史沿用随机模式现有窗口，指标沿用既有预热；
+- 起点仍为 `S = E 的下一交易日`，训练推进默认 20 根；
+- 成绩仍是 `range_mode='random'`，另记 `limit_up_start=1` 标签，默认不与普通随机混排；这不是独立模式；
+- 待用户确认的只剩 A 涨停定义（收盘封板、E 一字板、S 可交易性、涨停价）与 B 筛选范围（板块、ST/退、前 20 根、复权日、连续板、日期范围、采样），见方案第 9 节。
+
+本次改版只动 docs 与静态预览，未改产品代码；此前 51 项定向回归仍针对基线既有能力，与改版后的方案不构成实现证明。
 
 ## 回归证据
 
@@ -56,7 +70,7 @@ npx --no-install vitest run --config server/vitest.config.ts server/test/trainin
 | #6 底部空白 | 已实现 | CHART-LAYOUT-01、`e2e/layout-fill.spec.ts` |
 | #13 浅色白线 | 部分实现 | `web/src/theme.ts:30`（浅色 `#000000`）、`e2e/indicator-contrast.spec.ts`；逐项颜色未做 |
 | #14 主图买卖标记 | 已实现 | `web/src/overlays.ts:6`、`web/src/components/KlineChart.vue:947-952`、`e2e/fill-marker.spec.ts` |
-| #12 涨停起点 | 未冻结 | 基线无实现；方案见 proposal |
+| #12 涨停起点 | 待确认 A/B | 基线无实现；用户已定改为随机模式可选条件、不限制事件前可见 K 线；方案见 proposal |
 
 ## 门禁结果
 
@@ -81,21 +95,16 @@ docs:status --check   exit 1 — 1 error: docs/status.md 生成区过期（root 
 
 ## 静态预览
 
-`preview.html` 是自包含静态页，只展示对账与方案摘要，包含 R1–R6、D1–D11、回归证据和验收口径；页脚明确“未实现、未验收”。本地静态服务只暴露仓库 `docs` 子树（不暴露 `.git`、源码或数据库），地址：
+`preview.html` 是自包含静态页，只展示对账与方案摘要，包含 R1–R6、A/B 待确认项、回归证据和验收口径；页脚明确“未实现、未验收”。本地静态服务只暴露仓库 `docs` 子树（不暴露 `.git`、源码或数据库），地址：
 
 `http://127.0.0.1:6318/verification/2026-11/ISSUE8-REMAINING/preview.html`
 
 该页不占用产品服务或 Journey 端口。
 
-## 现有产品独立预览
+## 现有产品隔离预览（已停止）
 
-另按 [并行开发约定](../../../engineering/parallel-development.md) 启动隔离的生产预览，展示基线已有能力：
-
-- URL：`http://127.0.0.1:9570`（由 `npm run agent:dev` 动态分配）。
-- 启动：设置只读 TDX 根后执行 `npm run agent:dev`；运行器生成独立构建、独立数据库和动态端口，manifest 位于 `.runs\run-374bab01-f077-4a19-9b3c-526d5c5e71b4\manifest.json`，后台 job 为 `pwsh-a1e2de9d4a734e2b`。
-- 探针：`/api/health` 200；`/api/env` 返回 `tdx.connected=true`、`stockCount=5922`、`dataCutoff=2026-11-27`；`/api/settings/training` 返回可配置佣金/最低佣金/印花税字段。页面只展示基线已有能力，未新增涨停模式，也未改变任何模式语义。
-- 未记录本机 TDX 绝对路径；该预览使用独立数据库，未接触个人训练库。
+代理曾按 [并行开发约定](../../../engineering/parallel-development.md) 启动基线隔离预览，用于确认现有能力；代理退出后该端口已停止，不再作为审阅入口。本支没有改动产品，也没有新增涨停模式；静态方案页是唯一审阅入口。该预览当时使用独立数据库，未接触个人训练库。
 
 ## 边界
 
-本记录证明的是：Issue #8 评论已被逐条对账，已实现项的相关既有测试在独立数据库上通过，未冻结的涨停规则形成了可拍板方案，且本支没有把未冻结行为写进产品。它**不**证明涨停起点训练已实现、性能达标、浏览器交互通过或用户已验收。方案中的 E/S、60+20、遮蔽、独立榜等均为推荐默认，须用户确认 D1/D2/D4/D5/D9 后才能另立实施任务。
+本记录证明的是：Issue #8 评论已被逐条对账，已实现项的相关既有测试在独立数据库上通过，未冻结的涨停规则形成了可确认方案，且本支没有把未冻结行为写进产品。它**不**证明涨停起点训练已实现、性能达标、浏览器交互通过或用户已验收。方案中的 E/S、推进 20 根、遮蔽、标签口径等均为推荐默认；用户只需确认 A（涨停定义）与 B（筛选范围），确认后才能另立实施任务。**不再限制事件前可见 K 线数量**：图表历史沿用随机模式现有窗口，指标沿用既有预热逻辑。
