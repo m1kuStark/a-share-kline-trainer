@@ -1,6 +1,6 @@
 // 涨停起点（2026-11-28 用户拍板）：随机模式的可选条件，不新增独立模式。
-// 覆盖：勾选后周期档/起始日退场；创建载荷只带 limitUpStart 与维度必需字段；
-// 创建后固定 20 根窗口、训练页常驻「涨停起点」徽标、元信息保留标签。
+// 覆盖：勾选后只替换起点，训练周期仍可选；创建载荷带 limitUpStart 与用户选择的
+// window_months；训练页常驻「涨停起点」徽标、元信息保留标签；取消勾选恢复起始日。
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 
@@ -26,22 +26,26 @@ async function openLauncher(page: Page): Promise<void> {
   await expect(page.getByText('创建训练').first()).toBeVisible()
 }
 
-test('limit-up start hides the period controls and creates a fixed 20-bar window', async ({ page }) => {
+test('limit-up start keeps the period controls and uses the selected window', async ({ page }) => {
   test.setTimeout(120_000)
   await openLauncher(page)
   await page.getByRole('tab', { name: '随机模式' }).click()
-  await page.getByRole('button', { name: '随机时间段 · 我选股票' }).click()
-  await expect(page.getByPlaceholder(CODE_INPUT)).toBeVisible()
-
-  // 默认随机面板有周期档；勾选涨停起点后周期与自定义根数退场。
   await expect(page.getByText('训练周期', { exact: true })).toBeVisible()
+  await expect(page.getByText('起始日', { exact: true })).toBeVisible()
+
+  // 勾选涨停起点：只隐藏起始日，训练周期仍在（不再固定 20 根）；自定义范围档不适用。
   const startCheckbox = page.getByLabel('涨停起点（从涨停次日收盘开始）')
   await startCheckbox.check()
   const checkboxBox = await startCheckbox.boundingBox()
   expect(Math.round(checkboxBox?.width ?? 0)).toBe(16)
   expect(Math.round(checkboxBox?.height ?? 0)).toBe(16)
-  await expect(page.getByText('训练周期', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('训练窗口长度（交易日）', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('训练周期', { exact: true })).toBeVisible()
+  await expect(page.getByText('起始日', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '自定义范围', exact: true })).toHaveCount(0)
+
+  await page.getByRole('button', { name: '随机时间段 · 我选股票' }).click()
+  await expect(page.getByPlaceholder(CODE_INPUT)).toBeVisible()
+  await page.getByRole('button', { name: '6个月', exact: true }).click()
   await page.screenshot({ path: evidencePath('limit-up-start-panel.png') })
 
   // 真实目录检索选股（page.request 不经过 route mock）。
@@ -56,8 +60,7 @@ test('limit-up start hides the period controls and creates a fixed 20-bar window
   const creationResponse = await creation
   expect(creationResponse.status()).toBe(201)
   const body = creationResponse.request().postDataJSON() as Record<string, unknown>
-  expect(body).toMatchObject({ dimension: 'random_time', code: STOCK_CODE, limitUpStart: true })
-  expect(body).not.toHaveProperty('window_months')
+  expect(body).toMatchObject({ dimension: 'random_time', code: STOCK_CODE, limitUpStart: true, window_months: 6 })
   expect(body).not.toHaveProperty('window_bars')
   expect(body).not.toHaveProperty('start_date')
   expect(body).not.toHaveProperty('end_date')
@@ -69,17 +72,17 @@ test('limit-up start hides the period controls and creates a fixed 20-bar window
     range?: { barCount: number; mode?: string }
   }
   expect(active.limitUpStart).toBe(true)
-  expect(active.range?.barCount).toBe(20)
+  expect(active.range?.barCount).toBeGreaterThan(20)
   await page.screenshot({ path: evidencePath('limit-up-start-training.png') })
 })
 
-test('unchecking restores the random period controls', async ({ page }) => {
+test('unchecking restores the start date and keeps the period controls', async ({ page }) => {
   await openLauncher(page)
   await page.getByRole('tab', { name: '随机模式' }).click()
   await expect(page.getByText('训练周期', { exact: true })).toBeVisible()
   await expect(page.getByText('起始日', { exact: true })).toBeVisible()
   await page.getByLabel('涨停起点（从涨停次日收盘开始）').check()
-  await expect(page.getByText('训练周期', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('训练周期', { exact: true })).toBeVisible()
   await expect(page.getByText('起始日', { exact: true })).toHaveCount(0)
   await page.getByLabel('涨停起点（从涨停次日收盘开始）').uncheck()
   await expect(page.getByText('训练周期', { exact: true })).toBeVisible()

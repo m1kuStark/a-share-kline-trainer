@@ -51,7 +51,7 @@ import {
   type RandomDimension, type TrainingCreationRow, type TrainingMeta, type TrainingRow,
 } from './engine.js'
 import { snapshotViewOf, type TrainingSnapshotMetaView } from './snapshot-access.js'
-import { LIMIT_UP_MIN_HISTORY, LIMIT_UP_START_BARS, boardOf, findLimitUpEvents } from './limit-up.js'
+import { LIMIT_UP_MIN_HISTORY, boardOf, findLimitUpEvents } from './limit-up.js'
 
 export const RANDOM_DEFAULT_WINDOW_BARS = 250
 export const RANDOM_OFFSET_MAX_DAYS = 3650
@@ -257,7 +257,7 @@ export interface CreateRandomTrainingInput {
   tier?: unknown
   range?: unknown
   previewId?: unknown
-  /** 涨停起点模式：随机模式下的可选条件，true＝从随机涨停日 E 的下一交易日 S 收盘起训练 20 根 */
+  /** 涨停起点模式：随机模式下的可选条件，true＝起点为随机涨停日 E 的下一交易日 S 收盘；训练时长按用户选择的训练周期 */
   limitUpStart?: unknown
   /** 可注入随机源（缺省 Math.random）；全部随机决定只经此函数 */
   random?: () => number
@@ -339,12 +339,15 @@ function isLimitUpExcludedName(name: string): boolean {
  * 涨停起点随机选窗（用户 2026-11-28 拍板：随机模式的可选条件，不新增独立模式）。
  * 三种随机维度复用各自选股入口：random_time 固定用户股票，另外两种服务器选股；涨停口径按
  * 股票代码所属板块（主板 10%、创业板 2020-08-24 后 20%、科创板 20%）。事件取最近 5 年、
- * E 收盘封板、S=E 下一交易日收盘可交易，窗口固定 LIMIT_UP_START_BARS 根。
+ * E 收盘封板、S=E 下一交易日收盘可交易；起点确定后按用户选择的训练周期（自然月档或自定义根数）
+ * 截取完整窗口，不设固定根数上限，也不截短残窗。
  */
 async function pickLimitUpWindow(
   reader: MarketDataReader,
   dimension: RandomDimension,
   codeInput: unknown,
+  windowMonths: number | null,
+  windowBars: number | null,
   rng: () => number,
   now: Date,
 ): Promise<PickedWindow> {
@@ -386,24 +389,40 @@ async function pickLimitUpWindow(
     const rawBars = await reader.readBars(candidate.market, candidate.code)
     const bars = rawBars.filter(bar => bar.date <= cutoff)
     const events = await reader.readActions(candidate.market, candidate.code)
-    const found = findLimitUpEvents(candidate.code, bars, events, {
-      fromDate,
-      minHistory: LIMIT_UP_MIN_HISTORY,
-      tradeBars: LIMIT_UP_START_BARS,
-    })
+    const found = findLimitUpEvents(candidate.code, bars, events, { fromDate, minHistory: LIMIT_UP_MIN_HISTORY })
     if (found.length === 0) continue
-    const event = found[Math.floor(rng() * found.length)]
+    const lastDate = bars[bars.length - 1]?.date ?? ''
+    const windows: Array<{ event: (typeof found)[number]; window: DayBar[] }> = []
+    for (const event of found) {
+      if (windowBars !== null) {
+        const end = event.startIndex + windowBars
+        if (end > bars.length) continue
+        const window = bars.slice(event.startIndex, end)
+        if (window.length >= 2) windows.push({ event, window })
+        continue
+      }
+      const months = windowMonths ?? 3
+      const endDate = addMonths(event.startDate, months)
+      if (lastDate === '' || endDate > lastDate) continue
+      let endIndex = event.startIndex
+      while (endIndex + 1 < bars.length && bars[endIndex + 1].date <= endDate) endIndex += 1
+      const window = bars.slice(event.startIndex, endIndex + 1)
+      if (window.length >= 2) windows.push({ event, window })
+    }
+    if (windows.length === 0) continue
+    const chosen = windows[Math.floor(rng() * windows.length)] as (typeof windows)[number]
+    const durationNote = windowBars !== null ? `${windowBars} 根 K 线` : `${windowMonths ?? 3} 个自然月`
     return {
       market: candidate.market,
       code: candidate.code,
       name: candidate.name,
-      window: bars.slice(event.startIndex, event.startIndex + LIMIT_UP_START_BARS),
+      window: chosen.window,
       sourceBars: rawBars,
       sourceEvents: events,
       fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
       notes: [
-        `涨停起点模式：从涨停日 ${event.eventDate} 的下一交易日 ${event.startDate} 收盘开始，固定推进 ${LIMIT_UP_START_BARS} 根`,
-        `涨停口径：收盘封板且涨幅限制 ${event.limitPct}%${event.oneWord ? '（一字板）' : ''}；起点非收盘封板、非停牌、非权息日；事件范围最近 5 年（${fromDate} 起）`,
+        `涨停起点模式：从涨停日 ${chosen.event.eventDate} 的下一交易日 ${chosen.event.startDate} 收盘开始，训练周期 ${durationNote}`,
+        `涨停口径：收盘封板且涨幅限制 ${chosen.event.limitPct}%${chosen.event.oneWord ? '（一字板）' : ''}；起点非收盘封板、非停牌、非权息日；事件范围最近 5 年（${fromDate} 起）`,
       ],
     }
   }
@@ -434,8 +453,8 @@ export async function createRandomTraining(
     if (typeof input.limitUpStart !== 'boolean') throw new HttpError(400, 'limitUpStart 必须是布尔值')
     limitUpStart = input.limitUpStart
   }
-  if (limitUpStart && (input?.window_bars !== undefined || input?.window_months !== undefined || input?.start_date !== undefined || input?.end_date !== undefined)) {
-    throw new HttpError(400, '涨停起点模式固定从涨停日次日收盘开始推进 20 根，不接受 window_bars / window_months / start_date / end_date')
+  if (limitUpStart && (input?.start_date !== undefined || input?.end_date !== undefined)) {
+    throw new HttpError(400, '涨停起点模式的起点由涨停事件决定，不接受 start_date / end_date；训练时长请用 window_months 或 window_bars')
   }
   // 共享可选项与经典创建同语义
   let adjustMode: 'forward' | 'raw' | null = null
@@ -482,7 +501,11 @@ export async function createRandomTraining(
   let picked: PickedWindow | null = null
 
   if (limitUpStart) {
-    picked = await pickLimitUpWindow(reader, dimension, input?.code, rng, now)
+    if (dimension === 'random_stock' && windowBars !== null) {
+      throw new HttpError(400, '涨停起点 + random_stock 不接受 window_bars（随机股票无根数口径，训练周期按档位月跨度）')
+    }
+    const limitUpMonths = windowMonths ?? (windowBars === null ? 3 : null)
+    picked = await pickLimitUpWindow(reader, dimension, input?.code, limitUpMonths, windowBars, rng, now)
   } else if (dimension === 'random_stock') {
     if (input?.code !== undefined) throw new HttpError(400, 'random_stock 不接受 code（股票由服务器随机选取）')
     if (windowBars !== null) throw new HttpError(400, 'random_stock 不接受 window_bars（随机股票无根数口径，训练周期按档位月跨度或自定义起止日期）')

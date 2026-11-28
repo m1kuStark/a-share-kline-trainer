@@ -489,8 +489,8 @@ export interface RandomTrainingRequest {
   adjust_mode?: 'forward' | 'raw'
   clock_mode?: 'close_only' | 'open_close'
   orders_enabled?: boolean
-  /** 涨停起点（随机模式可选条件）：E 收盘封板、S＝E 下一交易日收盘开始，固定 20 根；
-   * 开启时不得再给 window_bars/window_months/start_date/end_date（服务端 400） */
+  /** 涨停起点（随机模式可选条件）：只把起点定为 E 收盘封板后的下一交易日 S 收盘；
+   * 时长仍由 window_months 或 window_bars 决定，start_date/end_date 仍拒绝（服务端 400） */
   limitUpStart?: boolean
 }
 

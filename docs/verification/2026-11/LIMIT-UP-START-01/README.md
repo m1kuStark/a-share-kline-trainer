@@ -10,7 +10,7 @@
 |---|---|---|
 | 随机模式可选，不新增模式 | 创建页复选框「涨停起点（从涨停次日收盘开始）」；`limitUpStart:true` 复用 `POST /api/trainings/random` | `e2e/limit-up-start.spec.ts` 2 条 |
 | 涨停定义按板 | 主板 10%；创业板 2020-08-24 前 10%、之后 20%；科创板 20%；北交所排除 | `server/test/limit-up-start.test.ts` 纯函数 8 条 |
-| 起点与窗口 | E 收盘封板，S=E 下一交易日收盘为第 1 根，固定 20 根 | 单测与 e2e 断言 `range.barCount=20` |
+| 起点与时长 | E 收盘封板，S=E 下一交易日收盘为第 1 根；时长按用户选择的月档/根数，不设固定 20 根 | 单测与 e2e 断言 6 个月窗口 >20 根、`window_bars=60` 得 60 根 |
 | 筛选 | 最近 5 年、排除北交所与 ST/*ST/退、E 前至少 20 根、S 非停牌/非权息/收盘未封板 | 单测覆盖连续板、一字板、S 封板、停牌、权息、历史不足 |
 | 可解释与可诊断 | 训练页「涨停起点」徽标；空池 422 `LIMIT_UP_POOL_EMPTY`；非法组合 400 | 集成 7 条 |
 
@@ -18,15 +18,15 @@
 
 | 检查 | 结果 |
 |---|---|
-| 定向单测 `npx vitest run --config server/vitest.config.ts server/test/limit-up-start.test.ts --reporter=dot` | 15/15 通过，exit 0（3.60s；含最近 5 年接线、`window_bars/end_date` 互斥与反推起点断言） |
-| 构建 `npm run build` | exit 0（typecheck:web、build:server、build:web；chunk >500 kB 仅警告；最终 CSS 133.17 kB） |
-| 浏览器 `TDX_ROOT=<冻结快照> npm run journey -- e2e/limit-up-start.spec.ts --retries=0` | 2/2 通过，0 skipped / 0 unexpected / 0 flaky，run `run-8221c665-4132-4949-ba1a-8913ced24d12`，端口 9099；创建响应断言 201 |
-| 复用验收门禁 `npm run acceptance:gate -- --worktree <LIMIT-UP-START-01> --branch task/LIMIT-UP-START-01 --tdx-root <冻结快照> --spec e2e/limit-up-start.spec.ts --build journey` | 通过：`gate-20261128T084819Z-2dd80dce`，目标 `task/LIMIT-UP-START-01 @ b595b6e`，run `run-63895f29-41c3-48f8-99b1-2f455c63f5a9`，端口 3247；14 项全过（冻结样本、独立库、build、browser 2/2、cleanup、个人库指纹） |
+| 定向单测 `npx vitest run --config server/vitest.config.ts server/test/limit-up-start.test.ts --reporter=verbose` | 16/16 通过，exit 0（4.38s；含用户所选 6 个月窗口、`window_bars=60`、放不下则 422、`start_date/end_date` 拒绝、`window_months` 接受） |
+| 构建 `npm run build` | exit 0（typecheck:web、build:server、build:web；chunk >500 kB 仅警告；最终 JS 797.37 kB、CSS 133.17 kB） |
+| 浏览器 `TDX_ROOT=<冻结快照> npm run journey -- e2e/limit-up-start.spec.ts --retries=0` | 2/2 通过，0 skipped / 0 unexpected / 0 flaky，run `run-296d09ab-fd02-47a1-8192-51d7ad551d3d`，端口 1593；创建响应 201，POST body 带 `window_months:6`、无起止字段，训练窗口 >20 根 |
+| 复用验收门禁 `npm run acceptance:gate -- --worktree <LIMIT-UP-START-01> --branch task/LIMIT-UP-START-01 --tdx-root <冻结快照> --spec e2e/limit-up-start.spec.ts --build journey` | 改版提交后复跑；此前 `gate-20261128T084819Z-2dd80dce` 对应固定 20 根旧版，不作为本次证据 |
 | 截图 | [创建页](limit-up-start-panel.png)、[训练页](limit-up-start-training.png)（1440×900） |
 | 首轮真实失败 | run `run-0f5a3ef0-79e3-4169-878c-413f52cda899`：random_stock 勾选后仍显示「起始日」，已修复为独立占位分支；复跑 2/2 通过 |
 | 视觉复验 | 首版复选框继承 `.launcher-form .form-field input` 的 `width:100%`，渲染成横条；已加专用选择器收紧为 16×16；e2e 直接断言 boundingBox 16×16，截图复核正常 |
 | 代码审查返修 | 三条空转的 `not.toBe` 起点断言改为用会话偏移反推，必须等于 S；补「最近 5 年」服务端接线用例；互斥用例补 `window_bars` 与 `end_date`；清理 `limit-up.ts` 冗余边界检查 |
-| 真实创建（random_stock） | 独立预览 10160 上 POST /api/trainings/random 返回 201：code/name 为 null（遮蔽）、limitUpStart=true、range.barCount=20、快照 rows=1492/events=6；放弃后揭晓 300857 |
+| 真实创建（random_stock） | 改造前预览 10160 上 POST /api/trainings/random 返回 201：code/name 为 null（遮蔽）、limitUpStart=true、range.barCount=20、快照 rows=1492/events=6；改造后需在重启预览上复测训练周期 |
 | 空池（random_time 固定 600519） | 独立预览 10160 上返回 422 `LIMIT_UP_POOL_EMPTY`，提示「最近 5 年（2021-11-28 起）没有找到满足涨停起点定义的可用事件（已排除北交所、ST/*ST 与退市整理股票）」 |
 
 ## 预览
@@ -39,7 +39,7 @@ $env:OPEN_BROWSER='0'
 npm run agent:dev
 ```
 
-验收路径：创建训练 → 随机模式 → 勾选「涨停起点」→ 选 300857 或留空让服务器选 → 开始训练 → 标题旁「涨停起点」徽标、剩余未推进 19 根（20 根窗口）。本次验收预览：http://127.0.0.1:10160（run `run-6a161395-d523-471b-b9bc-d72b65f98530`）；重启后端口会变化。
+验收路径：创建训练 → 随机模式 → 勾选「涨停起点」→ 选择训练周期（随机股票只用自然月档，默认 3 个月；随机时间段/全随机可再选自定义根数）→ 选 300857 或留空让服务器选 → 开始训练 → 标题旁「涨停起点」徽标、窗口长度与所选周期一致。旧预览 http://127.0.0.1:10160（run `run-6a161395-d523-471b-b9bc-d72b65f98530`）是固定 20 根版本；改造后需重启预览，端口以交付说明为准。
 
 ## 边界
 

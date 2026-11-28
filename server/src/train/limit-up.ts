@@ -1,9 +1,7 @@
 import type { DayBar } from '../tdx/dayfile.js'
 import type { AdjustmentEvent } from '../tdx/gbbq.js'
 
-/** 涨停起点模式固定推进根数（用户 2026-11-28 口径：不额外限制事件前可见 K 线）。 */
-export const LIMIT_UP_START_BARS = 20
-/** 事件日前至少保留的本地日 K 根数（B 筛选口径）。 */
+/** 事件日前至少保留的本地日 K 根数（B 筛选口径，不是可训练时长上限）。 */
 export const LIMIT_UP_MIN_HISTORY = 20
 
 export type LimitUpBoard = 'sh_main' | 'sz_main' | 'chinext' | 'star' | 'bse' | 'other'
@@ -25,8 +23,6 @@ export interface FindLimitUpOptions {
   fromDate?: string
   /** 事件日之前至少多少根本地日 K；默认 LIMIT_UP_MIN_HISTORY */
   minHistory?: number
-  /** 起点之后必须存在的可推进根数；默认 LIMIT_UP_START_BARS */
-  tradeBars?: number
 }
 
 /** A 股板块口径（B 筛选：北交所整体排除，ST 由名称过滤，不进入本函数）。 */
@@ -71,9 +67,9 @@ function closedAtLimit(prevClose: number, bar: DayBar, pct: number): boolean {
 }
 
 /**
- * 找出可用的涨停事件：E 收盘封板、S＝E 下一交易日收盘可交易（非停牌、非收盘封板、非权息日），
- * 且 S 之后有足够推进根数。连续板只把首板作为事件；E 为一字板时标记但保留。
- * 结果按时间升序返回，事件间互不重叠不需要，由调用方抽样。
+ * 找出可用的涨停事件：E 收盘封板、S＝E 下一交易日收盘可交易（非停牌、非收盘封板、非权息日）。
+ * S 之后的可训练长度由调用方按用户选择的训练周期核算；本函数不设固定根数上限。
+ * 连续板只把首板作为事件；E 为一字板时标记但保留。结果按时间升序返回，由调用方抽样。
  */
 export function findLimitUpEvents(
   code: string,
@@ -83,10 +79,9 @@ export function findLimitUpEvents(
 ): LimitUpEvent[] {
   if (boardOf(code) === 'bse' || boardOf(code) === 'other') return []
   const minHistory = options.minHistory ?? LIMIT_UP_MIN_HISTORY
-  const tradeBars = options.tradeBars ?? LIMIT_UP_START_BARS
   const actionDates = new Set(actions.map(item => item.date))
   const out: LimitUpEvent[] = []
-  for (let index = Math.max(1, minHistory); index < bars.length - tradeBars; index++) {
+  for (let index = Math.max(1, minHistory); index < bars.length - 1; index++) {
     const event = bars[index]
     const prev = bars[index - 1]
     if (!event || !prev || event.volume <= 0 || prev.close <= 0) continue

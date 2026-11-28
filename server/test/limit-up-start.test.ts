@@ -10,7 +10,7 @@ import { migrateDatabase } from '../src/db.js'
 import type { AppConfig } from '../src/config.js'
 
 // 涨停起点模式：合成日线夹具（显式 OHLC），覆盖随机模式的三种维度、板块/ST 过滤、
-// 固定 20 根起点、持久化标签与错误口径。期望值由本文件夹具独立推算。
+// 起点筛选与用户训练周期、持久化标签与错误口径。期望值由本文件夹具独立推算。
 
 const encryptedGbbqRecord = Buffer.from('9a7f1ae8eafde7194156de939ea709c237a8c90d0924e4d63f00000000', 'hex')
 
@@ -37,7 +37,19 @@ function weekdayDates(from: string, count: number): string[] {
   return out
 }
 
-const DATES = weekdayDates('2024-01-02', 100)
+const DATES = weekdayDates('2024-01-02', 200)
+
+function plusMonths(date: string, months: number): string {
+  const cursor = new Date(`${date}T00:00:00Z`)
+  cursor.setUTCMonth(cursor.getUTCMonth() + months)
+  return cursor.toISOString().slice(0, 10)
+}
+
+/** 与实现同口径：起点当日起、到 addMonths(start, months) 为止的全部夹具日线。 */
+function windowFor(startDate: string, months: number): string[] {
+  const end = plusMonths(startDate, months)
+  return DATES.filter(date => date >= startDate && date <= end)
+}
 
 /** 前 60 根平盘 10.00，第 60 根（下标）收 11.00 涨停，下一根收 10.80，之后平盘。 */
 function limitUpBars(): Buffer[] {
@@ -105,8 +117,11 @@ describe('limit-up start random training', () => {
       const training = await createRandomTraining(database, config, {
         dimension: 'random_stock', limitUpStart: true, random: () => 0,
       })
+      const expected = windowFor(DATES[61], 3)
       expect(training.startDate).toBe(DATES[61])
-      expect(training.plannedEnd).toBe(DATES[80])
+      expect(training.plannedEnd).toBe(expected[expected.length - 1])
+      expect(training.range?.barCount).toBe(expected.length)
+      expect(expected.length).toBeGreaterThan(20)
       expect(training.limitUpStart).toBe(true)
       expect(training.code).toBeNull()
       expect(training.name).toBeNull()
@@ -114,23 +129,26 @@ describe('limit-up start random training', () => {
     })
   })
 
-  it('creates a 20-bar window from the next day close and keeps the label after reload', async () => {
+  it('uses the selected six-month period from the next day close and keeps the label after reload', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
       const response = await app.inject({
         method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_stock', limitUpStart: true },
+        payload: { dimension: 'random_stock', limitUpStart: true, window_months: 6 },
       })
       expect(response.statusCode).toBe(201)
       const training = response.json().training as {
         startDate: string; plannedEnd: string; limitUpStart?: boolean
         range: { barCount: number; notes: string[] }
       }
+      const expected = windowFor(DATES[61], 6)
       expect(training.startDate).toBe(DATES[61])
-      expect(training.plannedEnd).toBe(DATES[80])
-      expect(training.range.barCount).toBe(20)
+      expect(training.plannedEnd).toBe(expected[expected.length - 1])
+      expect(training.range.barCount).toBe(expected.length)
+      expect(training.range.barCount).toBeGreaterThan(20)
       expect(training.limitUpStart).toBe(true)
       expect(training.range.notes.join('\n')).toContain('涨停起点模式')
+      expect(training.range.notes.join('\n')).toContain('训练周期 6 个自然月')
       const row = database.prepare('SELECT limit_up_start FROM trainings WHERE id = 1').get() as { limit_up_start: number }
       expect(row.limit_up_start).toBe(1)
       const detail = await app.inject({ method: 'GET', url: '/api/trainings/1' })
@@ -143,12 +161,13 @@ describe('limit-up start random training', () => {
     await withFixture(async ({ database, config }) => {
       vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
       const byTime = await createRandomTraining(database, config, {
-        dimension: 'random_time', code: '600001', limitUpStart: true, random: () => 0,
+        dimension: 'random_time', code: '600001', limitUpStart: true, window_months: 3, random: () => 0,
       })
       // random_time 偏移伪日期；用会话偏移反推，证明起点恰为涨停日次一交易日 S。
       const byTimeOffset = (database.prepare('SELECT random_time_offset_days FROM trainings WHERE id = 1').get() as { random_time_offset_days: number }).random_time_offset_days
       expect(deshiftDateString(byTime.startDate, byTimeOffset)).toBe(DATES[61])
-      expect(byTime.range?.barCount).toBe(20)
+      expect(byTime.range?.barCount).toBe(windowFor(DATES[61], 3).length)
+      expect(byTime.range?.barCount).toBeGreaterThan(20)
       expect(byTime.limitUpStart).toBe(true)
       expect(byTime.code).toBe('600001')
     })
@@ -158,9 +177,9 @@ describe('limit-up start random training', () => {
     await withFixture(async ({ database, config }) => {
       vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
       const byBoth = await createRandomTraining(database, config, {
-        dimension: 'random_both', limitUpStart: true, random: () => 0,
+        dimension: 'random_both', limitUpStart: true, window_bars: 60, random: () => 0,
       })
-      expect(byBoth.range?.barCount).toBe(20)
+      expect(byBoth.range?.barCount).toBe(60)
       const byBothOffset = (database.prepare('SELECT random_time_offset_days FROM trainings WHERE id = 1').get() as { random_time_offset_days: number }).random_time_offset_days
       expect(deshiftDateString(byBoth.startDate, byBothOffset)).toBe(DATES[61])
       expect(byBoth.code).toBeNull()
@@ -197,18 +216,35 @@ describe('limit-up start random training', () => {
     }, [STOCKS[2]])
   })
 
-  it('rejects custom period fields and non-boolean flags', async () => {
+  it('rejects start/end dates and non-boolean flags, but accepts a user-selected period', async () => {
     await withFixture(async ({ app }) => {
       for (const payload of [
-        { dimension: 'random_stock', limitUpStart: true, window_months: 3 },
         { dimension: 'random_stock', limitUpStart: true, start_date: '2025-01-02' },
-        { dimension: 'random_stock', limitUpStart: true, window_bars: 20 },
         { dimension: 'random_stock', limitUpStart: true, end_date: '2026-10-01' },
+        { dimension: 'random_stock', limitUpStart: true, window_bars: 20 },
         { dimension: 'random_stock', limitUpStart: 'yes' },
       ]) {
         const response = await app.inject({ method: 'POST', url: '/api/trainings/random', payload })
         expect(response.statusCode).toBe(400)
       }
+      const accepted = await app.inject({
+        method: 'POST', url: '/api/trainings/random',
+        payload: { dimension: 'random_stock', limitUpStart: true, window_months: 3 },
+      })
+      expect(accepted.statusCode).toBe(201)
+      expect(accepted.json().training.limitUpStart).toBe(true)
+    })
+  })
+
+  it('skips events that cannot fit the selected window instead of truncating it', async () => {
+    await withFixture(async ({ app }) => {
+      vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
+      const response = await app.inject({
+        method: 'POST', url: '/api/trainings/random',
+        payload: { dimension: 'random_time', code: '600001', limitUpStart: true, window_bars: 200 },
+      })
+      expect(response.statusCode).toBe(422)
+      expect(response.json().code).toBe('LIMIT_UP_POOL_EMPTY')
     })
   })
 })
@@ -317,12 +353,13 @@ describe('limit-up event filtering', () => {
     expect(findLimitUpEvents('600519', early, [])).toEqual([])
   })
 
-  it('honours fromDate and requires all 20 tradable bars after the start', () => {
+  it('honours fromDate and does not impose a fixed 20-bar window', () => {
     const bars = flatBars()
     bars[20] = bar(DATES[20], 10.2, 11, 10.1, 11)
     bars[21] = bar(DATES[21], 10.9, 10.9, 10.7, 10.8)
     expect(findLimitUpEvents('600519', bars, [], { fromDate: DATES[21] })).toEqual([])
     expect(findLimitUpEvents('600519', bars, [], { fromDate: DATES[20] })).toHaveLength(1)
-    expect(findLimitUpEvents('600519', bars.slice(0, 40), [])).toEqual([])
+    // 事件后只有 19 根可推进日线也仍应返回；窗口长度由调用方按用户训练周期另行截取。
+    expect(findLimitUpEvents('600519', bars.slice(0, 40), [])).toHaveLength(1)
   })
 })

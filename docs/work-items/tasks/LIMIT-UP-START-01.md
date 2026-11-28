@@ -8,13 +8,14 @@
   "state": "review",
   "milestone": "M7",
   "base_commit": "8955525",
-  "summary": "在随机模式创建页增加可选条件「涨停起点」：按板块涨停定义筛选最近 5 年事件，从涨停日下一交易日收盘开始固定 20 根；不新增独立模式，不限制事件前可见 K 线。",
-  "next_action": "实现、代码审查返修与验证已完成（功能 82f3c84，测试补强 d3a0823，单测 15/15、e2e 2/2、复用门禁 gate-20261128T084819Z-2dd80dce 通过；候选 HEAD b595b6e）；等待用户按独立验收端口 10160 确认后合入 main。",
+  "summary": "在随机模式创建页增加可选条件「涨停起点」：按板块涨停定义筛选最近 5 年事件，只把起点定为涨停日下一交易日收盘；训练时长仍按用户选择的训练周期（月档或根数），不新增独立模式，不限制事件前可见 K 线。",
+  "next_action": "按用户 2026-11-28 反馈（m06420）把涨停起点改为只筛选起点、训练时长按用户周期；改造已完成待提交与门禁复跑，之后重启独立验收端口交付。",
   "allowed_paths": [
     "docs/work-items/tasks/LIMIT-UP-START-01.md",
     "docs/verification/2026-11/LIMIT-UP-START-01/**",
     "docs/specs/training/rules.md",
     "docs/user/training-rules.md",
+    "docs/proposals/limit-up-start-training.md",
     "docs/status.md",
     "docs/work-items/README.md",
     "server/src/train/limit-up.ts",
@@ -34,6 +35,7 @@
       "docs/verification/2026-11/LIMIT-UP-START-01/README.md",
       "docs/specs/training/rules.md",
       "docs/user/training-rules.md",
+      "docs/proposals/limit-up-start-training.md",
       "docs/status.md",
       "docs/work-items/README.md"
     ],
@@ -51,8 +53,8 @@
 
 - 用户 2026-11-28 拍板（m05102/m05526/m05529）：不新增独立模式，只做随机模式创建页的可选复选框；涨停定义按所在板（主板 10%、创业板 2020-08-24 后 20%、科创板 20%），筛选排除北交所与 ST/*ST/退。
 - 事件 E：收盘等于涨停价、有成交、非权息日；连续板只取首板；E 可为一字板并标记。
-- 起点 S=E 的下一交易日收盘，S 有成交、非权息日、收盘未封板；窗口固定 20 根，S 为第 1 根。
-- 取样：最近 5 年、候选股票等概率，单股命中后随机取一个事件，最多尝试 400 只；空池 422。
+- 起点 S=E 的下一交易日收盘，S 有成交、非权息日、收盘未封板；训练时长按用户选择的 `window_months`/`window_bars`，S 为第 1 根；窗口必须完整放下，不截短。
+- 取样：最近 5 年、候选股票等概率，单股命中后随机取一个事件，最多尝试 400 只；事件前 20 根只是数据充分性过滤；空池 422。
 - 持久化：`trainings.limit_up_start=1`，元信息 `limitUpStart:true`，训练页显示「涨停起点」徽标。
 
 ## 边界
