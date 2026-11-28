@@ -25,6 +25,9 @@ const windowBars = ref(250)
 /** RF-04/RF2-01 随机训练周期档：默认 3M（与经典默认档一致）；
  * WINDOW_BARS＝自定义根数（random_time/random_both 旧口径）；RANGE＝自定义范围（random_stock 旧口径） */
 const randomTier = ref<Tier | 'WINDOW_BARS' | 'RANGE'>('3M')
+/** 涨停起点：随机模式可选条件（用户 2026-11-28/29 口径）。开启后由服务器选取涨停日 E 收盘
+ * 作为唯一起点；E 的次一交易日仅校验可交易性。训练时长仍由下方训练周期决定。 */
+const limitUpStart = ref(false)
 const RANDOM_DIMENSIONS: Array<{ value: RandomDimension; label: string; hint: string }> = [
   { value: 'random_stock', label: '随机股票 · 我选时间段', hint: '选定时间段内由服务器随机选股，结算前隐藏股票名称与代码' },
   { value: 'random_time', label: '随机时间段 · 我选股票', hint: '由服务器在该股票历史中随机选一段行情，结算前隐藏真实日期（图表日期为偏移伪日期）' },
@@ -33,7 +36,7 @@ const RANDOM_DIMENSIONS: Array<{ value: RandomDimension; label: string; hint: st
 const dimensionHint = computed(() => RANDOM_DIMENSIONS.find(item => item.value === randomDimension.value)?.hint ?? '')
 /** RF3-01 random_stock 档位（非自定义范围）起始日输入：完全照搬经典 preset start（同控件同行为，
  * 默认＝锚点回退档位月数、可改）；RANDOM-PANEL-LAYOUT（第八轮 W2）起位于维度条件输入槽内 */
-const showRandomStockStart = computed(() => mode.value === 'random' && randomDimension.value === 'random_stock' && randomTier.value !== 'RANGE')
+const showRandomStockStart = computed(() => mode.value === 'random' && !limitUpStart.value && randomDimension.value === 'random_stock' && randomTier.value !== 'RANGE')
 /** 经典 preset 起始日＋行内初始资金（原布局原样保留）；随机模式不再复用该拼行——
  * 随机维度条件输入进维度条件槽、初始资金恒为独立字段行（RANDOM-PANEL-LAYOUT） */
 const classicPresetStart = computed(() => mode.value === 'classic' && tier.value !== 'RANGE')
@@ -361,15 +364,30 @@ const randomStockPeriodOptions: Array<{ value: Tier | 'RANGE'; label: string }> 
 
 /** 当前维度的档位选项与网格提示（档位文案与经典完全一致）。
  * 各种提示同格占位，按当前宽度的最长文案预留高度，避免换行引起公共控件位移。 */
-const activeRandomPeriodOptions = computed(() =>
-  randomDimension.value === 'random_stock' ? randomStockPeriodOptions : randomPeriodOptions)
+const activeRandomPeriodOptions = computed(() => {
+  if (limitUpStart.value && randomDimension.value === 'random_stock') {
+    // 涨停起点 + random_stock：起点由事件决定，只保留自然月档；根数档与自定义范围不适用。
+    return randomStockPeriodOptions.filter(item => item.value !== 'RANGE')
+  }
+  return randomDimension.value === 'random_stock' ? randomStockPeriodOptions : randomPeriodOptions
+})
 const randomPeriodHints = [
   '窗口＝所选档位的自然月数（自起始日起，默认锚点＝本地最新数据日）；「自定义范围」＝起止日期',
   '起点随机，窗口＝所选档位的自然月数；「自定义根数」＝按 K 线根数随机',
+  '涨停起点只决定起点 E 收盘；窗口仍按所选档位的自然月数（或自定义根数）截取，E 之后可完整放下即可',
 ]
-const randomPeriodHint = computed(() => randomDimension.value === 'random_stock'
-  ? randomPeriodHints[0]
-  : randomPeriodHints[1])
+const randomPeriodHint = computed(() => limitUpStart.value
+  ? randomPeriodHints[2]
+  : randomDimension.value === 'random_stock'
+    ? randomPeriodHints[0]
+    : randomPeriodHints[1])
+
+function onLimitUpStartChange(): void {
+  errorMessage.value = ''
+  if (limitUpStart.value && randomDimension.value === 'random_stock' && randomTier.value === 'RANGE') {
+    randomTier.value = '3M'
+  }
+}
 
 function onRandomTierClick(value: Tier | 'WINDOW_BARS' | 'RANGE'): void {
   randomTier.value = value
@@ -528,12 +546,13 @@ async function performRandomCreate(): Promise<void> {
   }
   const params: RandomTrainingRequest = {
     dimension: randomDimension.value,
+    ...(limitUpStart.value ? { limitUpStart: true } : {}),
     initial_cash: cash,
     adjust_mode: adjustMode.value,
     clock_mode: clockMode.value,
     orders_enabled: ordersEnabled.value,
   }
-  if (randomDimension.value === 'random_stock') {
+  if (randomDimension.value === 'random_stock' && !limitUpStart.value) {
     // RF2-01：档位网格默认路径发 window_months（窗口＝最近 N 个自然月，服务端以数据末日为锚）；
     // 「自定义范围」档发旧 start_date/end_date（起止日期口径保留）
     if (randomTier.value === 'RANGE') {
@@ -568,8 +587,17 @@ async function performRandomCreate(): Promise<void> {
     }
     params.code = selected.value.code
   }
+  if (limitUpStart.value && randomDimension.value === 'random_stock') {
+    // 涨停起点 + random_stock：起点由事件决定，训练时长取自然月档（RANGE 已在勾选时归一为 3M）。
+    if (randomTier.value === 'RANGE' || randomTier.value === 'WINDOW_BARS') {
+      errorMessage.value = '涨停起点只决定起点，训练时长请选择自然月档'
+      return
+    }
+    params.window_months = TIER_MONTHS[randomTier.value]
+  }
   if (randomDimension.value !== 'random_stock') {
-    // RF-04：档位网格默认路径发 window_months（经典同口径月跨度）；「自定义根数」档发旧 window_bars
+    // RF-04：档位网格默认路径发 window_months（经典同口径月跨度）；「自定义根数」档发旧 window_bars。
+    // 涨停起点只改变起点，时长口径与普通随机模式相同。
     if (randomTier.value === 'WINDOW_BARS') {
       const window = Math.floor(Number(windowBars.value))
       if (!Number.isSafeInteger(window) || window < 20 || window > 2000) {
@@ -659,6 +687,10 @@ function randomCreateErrorMessage(error: unknown): string {
           <small class="form-hint">{{ dimensionHint }}</small>
           <span v-for="item in RANDOM_DIMENSIONS" :key="item.value" class="hint-sizing" aria-hidden="true">{{ item.hint }}</span>
         </div>
+        <div class="rule-choice" data-testid="random-limit-up-start">
+          <label class="recording-choice"><input v-model="limitUpStart" type="checkbox" @change="onLimitUpStartChange" />涨停起点（从涨停日收盘开始）</label>
+          <small class="form-hint">勾选后由服务器选一档最近 5 年的涨停事件：涨停日 E 收盘封板，从 E 收盘开始；E 的次一交易日仅校验可交易性（不停牌、非收盘封板）。训练时长仍按下方训练周期（自然月档或自定义根数）截取，E 之后可完整放下即可。</small>
+        </div>
       </div>
 
       <!-- RANDOM-PANEL-LAYOUT（第八轮 W2）维度条件输入槽：位于随机维度组正下方，三种维度的
@@ -684,6 +716,12 @@ function randomCreateErrorMessage(error: unknown): string {
           <small v-else-if="selected" class="form-hint">已选：{{ selected.name }}（{{ selected.code }}，数据截至 {{ selected.lastDate ?? 'N/A' }}）；重新选择请清空任一框</small>
           <small v-else-if="suggestions.length" class="form-hint">请点击下方检索结果确认股票</small>
           <small v-else class="form-hint">输入股票代码或名称（支持拼音首字母），点击检索结果确认选择</small>
+        </div>
+        <!-- 涨停起点 + random_stock：股票与起点都由服务器定，不再显示起始日/自定义范围 -->
+        <div v-else-if="limitUpStart && randomDimension === 'random_stock'" class="form-field">
+          <label>股票与时间段</label>
+          <div class="dimension-slot-empty" data-testid="random-limit-up-stock-placeholder">涨停起点由服务器选股与起点，无需选择</div>
+          <small class="form-hint">服务器在最近 5 年的涨停事件中选一只非北交所、非 ST 股票，从涨停日收盘开始；训练时长由下方训练周期决定</small>
         </div>
         <!-- random_stock：起始日输入（档位档，RF3-01 同款行为）｜起止日期对（「自定义范围」档） -->
         <template v-else-if="randomDimension === 'random_stock'">
@@ -877,6 +915,7 @@ function randomCreateErrorMessage(error: unknown): string {
 .rule-choice { display: grid; gap: 8px; }
 .rule-choice .recording-choice { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--font-size-md); color: var(--text-primary); }
 .rule-choice input { margin: 0; accent-color: var(--color-accent-fill); }
+.launcher-form .form-field .rule-choice input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 auto; }
 .rule-choice .form-hint { padding-left: 21px; }
 .rule-choice-hint.is-placeholder { visibility: hidden; }
 .launcher-submit-region { display: flex; align-items: center; justify-content: space-between; gap: 24px; border-top: 1px solid var(--surface-border); padding: 16px 26px; background: var(--surface-card); }

@@ -124,6 +124,8 @@ export interface TrainingMeta {
   random?: RandomTrainingMeta
   /** 创建时定格的历史行情快照视图；旧局标记创建版本不可证 */
   snapshot?: TrainingSnapshotViewMeta
+  /** 涨停起点模式（随机模式可选条件）：创建后常驻，用于标题徽标与历史标记 */
+  limitUpStart?: boolean
 }
 
 /** 服务端训练规则快照镜像（trainings.rules_json v1；TRAIN-01 冻结合同） */
@@ -487,6 +489,9 @@ export interface RandomTrainingRequest {
   adjust_mode?: 'forward' | 'raw'
   clock_mode?: 'close_only' | 'open_close'
   orders_enabled?: boolean
+  /** 涨停起点（随机模式可选条件）：只把起点定为涨停日 E 收盘；E 的次一交易日仅校验可交易性；
+   * 时长仍由 window_months 或 window_bars 决定，start_date/end_date 仍拒绝（服务端 400） */
+  limitUpStart?: boolean
 }
 
 export function createRandomTraining(input: RandomTrainingRequest): Promise<{ training: TrainingMeta }> {
