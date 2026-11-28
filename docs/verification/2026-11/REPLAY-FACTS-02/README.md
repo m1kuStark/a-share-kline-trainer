@@ -1,6 +1,6 @@
 # REPLAY-FACTS-02：本人训练录像的事实还原
 
-基线 `f242a48`。此候选针对本人在训练器里执行的订单，不支持外部交割单导入。A：拒绝撤单不补方向；B：[市价成交理由](market-reason.md)；C：当前步骤的阶段、成交和理由；D：[订单检查点](recording-orders.md)。旧录像里没有记录的字段保持未知，回放不查实盘、未来日期或后续步骤。本分支已于 2026-11-28 把 main `e22fc55`（含 CHART-UX-04）合入；候选 A-D 尚未合入 main，本分支未推送、未发布，人工验收未发生。
+基线 `f242a48`。此候选针对本人在训练器里执行的订单，不支持外部交割单导入。A：拒绝撤单不补方向；B：[市价成交理由](market-reason.md)；C：当前步骤的阶段、成交和理由；D：[订单检查点](recording-orders.md)。旧录像里没有记录的字段保持未知，回放不查实盘、未来日期或后续步骤。本分支已于 2026-11-28 把 main `e22fc55`（含 CHART-UX-04）合入；候选 A-D 已经用户验收并合入 main `fd53ae5`（2026-11-28），本分支未推送、未发布。用户验收记录见 [user-acceptance.md](user-acceptance.md)。
 
 ### 集成人的独立复跑
 
@@ -33,4 +33,5 @@
 - 独立 preview（production 构建、独立 SQLite/run、冻结 TDX）：<http://127.0.0.1:14944>（端口 14944，run `run-6916d958-3138-4a36-a4e8-df433c4c306c`，2026-11-28 晚重启；manifest.commit `7808599`，仅文档与 e2e 文件，产品代码仍 `c8b1db4`）。截图：[开盘步](acceptance/preview-open.png) · [收盘步](acceptance/preview-close.png)。
 - 演示导入步骤：打开 <http://127.0.0.1:14944> → 左侧「录像」/「训练录像」→「导入录制」→ 选择 `e2e/fixtures/replay-facts-acceptance-demo.gz` → 进入录制回放；`PageDown`/`PageUp` 切换步骤，成交/订单下拉查看逐步事实。演示为合成数据，不是用户个人录像。
 - 证据提交：`f317c0116baf8bad3e24b90ea4ef29bbd5708732`（新 spec、生成器、演示文件；签名，含 Task trailer）。本 README 与截图随后归档，最终 HEAD 由交付报告给出。
-- 已知边界：旧条件单总矩阵仍有 11 条 open（退出 3）；不支持外部交割单；旧录像未记录字段保持未知、不推断；回放只读且不写 `order.fill`；本分支未推送、未发布，人工验收未发生。
+- 主线门禁复跑（main 合并后）：`gate-20261128T071708Z-5189a52c`，目标 `task/REPLAY-FACTS-02@42de0a6`，14 项全过，浏览器 `e2e/replay-facts-acceptance.spec.ts` 2/2；合入 main `fd53ae5` 后，构建退出 0，相关服务端 10 文件 50/50，浏览器三套 spec 8 expected / 0 unexpected / 0 skipped / 0 flaky。
+- 已知边界：旧条件单总矩阵仍有 11 条 open（退出 3）；不支持外部交割单；旧录像未记录字段保持未知、不推断；回放只读且不写 `order.fill`；本分支未推送、未发布。
