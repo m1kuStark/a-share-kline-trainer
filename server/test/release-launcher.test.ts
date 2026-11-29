@@ -82,6 +82,10 @@ interface LauncherModule {
     tdxRoot: string | null
   }
   bindCheckPort(port: number): Promise<{ ok: boolean, code?: string }>
+  findFallbackPort(
+    preferred: number,
+    options?: { probe?: (port: number) => Promise<{ ok: boolean, code?: string }>, attempts?: number },
+  ): Promise<number | null>
   pidAlive(pid: number): boolean
   isTdxRootPath(root: string): Promise<boolean>
   lockPath(dataDir: string): string
@@ -680,10 +684,11 @@ describe('release launcher lifecycle', () => {
 // 根因：默认端口 8787 可落进 Windows WinNAT 排除端口段（bind EACCES，无监听者），
 // HTTP 探针无法发现。未配置端口 → 自动改用邻近可用端口并提示；显式端口 → 必须
 // 尊重，失败按错误码给出明确原因＋netsh 排查指引＋改端口方法。
-// 隔离注记：注入的 portProbe 把 8787（被模拟为保留段）与本机隔离规则禁用的 8791
-// 都标为不可用，回退扫描从 8788 向上，绝不会在测试里绑定 8787/8791/5173。
+// 隔离注记：注入的 portProbe 把 8787（被模拟为保留段）与 8788–8827（历史 40 次窗口）
+// 都标为不可用，回退扫描必须越过 8827；绝不会在测试里绑定 8787/8791/5173。
 describe('PORT-01 port fallback and explicit-port failures', () => {
-  const UNAVAILABLE = new Set([launcher.DEFAULT_PORT, 8791])
+  const UNAVAILABLE = new Set<number>([launcher.DEFAULT_PORT])
+  for (let port = launcher.DEFAULT_PORT + 1; port <= launcher.DEFAULT_PORT + 40; port += 1) UNAVAILABLE.add(port)
   const fallbackProbe = (port: number) => (UNAVAILABLE.has(port)
     ? Promise.resolve({ ok: false, code: 'EACCES' })
     : launcher.bindCheckPort(port))
@@ -697,6 +702,7 @@ describe('PORT-01 port fallback and explicit-port failures', () => {
     const first = await launchFixture(root, { FIXTURE_SPAWN_COUNTER: counter }, { portProbe: fallbackProbe })
     expect(first.reused).toBe(false)
     expect(first.port).not.toBe(launcher.DEFAULT_PORT)
+    expect(first.port).toBeGreaterThan(launcher.DEFAULT_PORT + 40)
     expect([launcher.DEFAULT_PORT, 8791, 5173]).not.toContain(first.port)
     expect(first.url).toBe(`http://127.0.0.1:${first.port}`)
     expect(first.portFallback).toMatchObject({ from: launcher.DEFAULT_PORT, to: first.port, reason: 'reserved' })
@@ -734,6 +740,22 @@ describe('PORT-01 port fallback and explicit-port failures', () => {
     expect(second.portFallback).toMatchObject({ from: launcher.DEFAULT_PORT, to: first.port, reason: 'reserved' })
     expect(await spawnCount(dataDir)).toBe(1)
   }, 30_000)
+
+  it('scans past a fully blocked 40-port window when using the default fallback budget', async () => {
+    // 纯函数档：8788–8827 全不可用，第 41 个（8828）可用。历史 40 次预算会返回 null；
+    // 放宽后的默认预算必须继续扫到 8828，防止本机 WinNAT 整段覆盖时零配置启动失败。
+    const blocked = new Set<number>()
+    for (let port = launcher.DEFAULT_PORT + 1; port <= launcher.DEFAULT_PORT + 40; port += 1) blocked.add(port)
+    const probed: number[] = []
+    const picked = await launcher.findFallbackPort(launcher.DEFAULT_PORT, {
+      probe: async (port: number) => {
+        probed.push(port)
+        return blocked.has(port) ? { ok: false, code: 'EACCES' } : { ok: true }
+      },
+    })
+    expect(picked).toBe(launcher.DEFAULT_PORT + 41)
+    expect(probed).toHaveLength(41)
+  })
 
   it('names the exact cause when an explicitly configured port is reserved (simulated WinNAT range)', async () => {
     const root = await makeFixture()
