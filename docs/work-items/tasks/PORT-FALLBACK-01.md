@@ -9,7 +9,7 @@
   "milestone": "M5",
   "base_commit": "2703c39",
   "summary": "本机 WinNAT 排除段 8762–8861、8874–8973 把默认端口 8787 上方连续 40 个候选全部覆盖，发布启动器与桌面端两套邻近端口回退都在 40 次内找不到可用端口，导致零配置启动失败。把两套回退预算同步放宽到 200 次，保持 preferred+1 起向上就近选端口语义；本机真实探测从 8787 落到 8862。",
-  "next_action": "提交候选并跑复用门禁；用户已要求继续打包，候选通过后合入 main，再按 1.3.8 打包交最终验收。未推送、未发布。",
+  "next_action": "候选 a57a354 已过 14 项复用门禁（gate-20261129T045821Z-8b6b26f2）；用户已要求继续打包，下一步合入 main，再按 1.3.8 打包交最终验收。未推送、未发布。",
   "allowed_paths": [
     "scripts/release/launcher.cjs",
     "server/test/release-launcher.test.ts",
@@ -33,7 +33,7 @@
   "verification_refs": [
     "docs/verification/2026-11/PORT-FALLBACK-01/README.md"
   ],
-  "integration_ref": null,
+  "integration_ref": "a57a3542a5dcbd9f601ea18290845dcd9ee92d58",
   "acceptance_ref": null
 }
 ```

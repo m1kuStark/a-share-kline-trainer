@@ -1,6 +1,6 @@
 # 任务与阶段
 
-- [PORT-FALLBACK-01](tasks/PORT-FALLBACK-01.md)：发布启动器与桌面端端口回退预算 40→200，跨过 WinNAT 整段 40 口保留区。 本地候选，待合入 main；未推送、未发布。
+- [PORT-FALLBACK-01](tasks/PORT-FALLBACK-01.md)：发布启动器与桌面端端口回退预算 40→200，跨过 WinNAT 整段 40 口保留区。 已提交候选 `a57a354`，14 项门禁通过；待合入 main；未推送、未发布。
 - [LIMIT-UP-START-01](tasks/LIMIT-UP-START-01.md)：随机模式可选「涨停起点」条件，训练从涨停日 E 收盘开始，E+1 只做可交易性校验；训练时长仍按用户选择的周期（月档或根数），不新增独立模式。 已合入 main 410dd54；待主线整体验收与打包授权；未推送、未发布。
 - [DATA-HISTORY-BINDING](tasks/DATA-HISTORY-BINDING.md)：训练创建时定格选中股票日线＋权息快照，行情派生按快照读取；缺版展示持久事实并阻断，旧局不补绑。 用户已验收，已合入 main `5775e86`（本地）；未推送、未发布。
 - [ENG-ACCEPT-01](tasks/ENG-ACCEPT-01.md)：可复用验收门禁、最小 spec 模板与已知红灯盘点；`--spec` 路径修复已入候选。 用户已验收，已合入 main `5775e86`（本地）；未推送、未发布。

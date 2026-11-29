@@ -40,6 +40,15 @@
 
 说明：同一整文件测试在未重定向输出、默认并发的两次捕获运行中，一次出现 `refuses to replace a live recorded server it cannot verify…` 的 20s 就绪超时（该用例使用显式 `freePort()`，不经过回退路径），一次在 12 个用例后无摘要退出；单跑该用例 1/1 通过（1.74s）。改用 `--maxWorkers=1` 并写日志后整文件 53/53。该不稳定属于既有测试进程/管道环境问题，未改动相关代码，也未据此宣称整表稳定。
 
+## 复用验收门禁
+
+`npm run acceptance:gate -- --branch task/PORT-FALLBACK-01 --tdx-root <冻结快照> --title "PORT-FALLBACK-01 candidate gate"`
+
+- exit 0；`gate-20261129T045821Z-8b6b26f2`，目标 `task/PORT-FALLBACK-01 @ a57a3542a5dcbd9f601ea18290845dcd9ee92d58`，`dirty=false`
+- `run-b47c536d-4997-441c-bce5-665ee417494a`，http://127.0.0.1:3204，production
+- 14 项全过：tdx-source、target-branch、environment、run-manifest、database-isolated、snapshot-frozen、manifest-owner、build、server-healthy、effective-dir、manifest-roundtrip、browser、personal-db、cleanup
+- 证据：`.runs/acceptance/gate-20261129T045821Z-8b6b26f2/gate.json`
+
 ## 矩阵绑定
 
 - `.zcode/skills/ai-harness/matrix/desktop-app.yaml`：`DESKTOP-PORT-CONFLICT-FOREIGN-AUTOPICK` 的 EARS/oracle/binding_note 改 200，并绑定新增桌面用例。
