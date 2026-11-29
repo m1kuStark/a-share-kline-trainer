@@ -56,6 +56,7 @@ const orderSide = ref<'buy' | 'sell'>('buy')
 const orderType = ref<'limit' | 'stop'>('limit')
 const orderTrigger = ref<number | null>(null)
 const orderReason = ref('')
+const marketReason = ref('')
 const orderError = ref('')
 const chartRef = ref<InstanceType<typeof KlineChart> | null>(null)
 // CHART-INVERT-01 多空反转（视图层镜像）：纯视图开关——不影响交易结算/录像/画线持久面；
@@ -557,6 +558,28 @@ onUnmounted(() => { cancelAnimationFrame(rollFrame); rollFrame = 0; clearTimeout
 // TRAIN-01：legacy raw 训练成绩未经验证，运行中禁止交易/推进/结算（服务端同样 409 兜底）
 const legacyRawLocked = computed(() =>
   training.value.rules?.corporateActionPolicy === 'legacy-raw-unverified' && training.value.status === 'running')
+// DATA-HISTORY-BINDING：创建时定格的历史行情快照。旧局标「创建版本不可证」；缺版/损坏/不符/库不可用
+// 时服务端已阻断行情派生操作，这里只呈现持久事实与原因，不提供回退到现势行情的入口。
+const snapshotBlocked = computed(() => {
+  const view = training.value.snapshot
+  return !!view && view.state !== 'ok' && view.state !== 'legacy' && training.value.status === 'running'
+})
+const snapshotNotice = computed(() => {
+  const view = training.value.snapshot
+  if (!view) return ''
+  if (view.state === 'legacy') {
+    return '创建版本不可证：本局创建于历史行情快照机制之前，没有可核验的创建时行情。已持久化的成交、权益点与日期保持不变，也不会补绑当前行情。'
+  }
+  if (view.state === 'ok') return ''
+  const label = {
+    missing: '创建时的历史行情快照缺失',
+    corrupt: '创建时的历史行情快照损坏',
+    mismatch: '创建时的历史行情快照与股票不符',
+    unavailable: '历史快照库暂不可用',
+  }[view.state] ?? '创建时的历史行情快照不可用'
+  const facts = `快照 ${view.id ?? '未知'} · 本局创建于 ${training.value.createdAt}`
+  return `${label}（${facts}）：${view.reason ?? '无法读取快照'}。为避免用现势行情顶替历史，已阻断 K 线、推进、交易与条件单等行情派生操作；提前结算与放弃仍可用，训练日期与既有成交等持久事实仍可查看。`
+})
 const rulesSummary = computed(() => {
   const rules = training.value.rules
   if (!rules) return ''
@@ -735,15 +758,25 @@ async function advance(): Promise<void> {
 
 async function trade(side: 'buy' | 'sell'): Promise<void> {
   if (loading.value || preparingRecording.value || training.value.status !== 'running') return
+  if (snapshotBlocked.value) {
+    errorMessage.value = '创建时的历史行情快照不可用，已阻断交易；可提前结算或放弃训练'
+    return
+  }
   loading.value = true
   errorMessage.value = ''
   // 按股数买卖为买卖共用：显式股数优先，留空按比例（买入比例按总权益、卖出按可卖持仓）
-  const payload = customShares.value
-    ? { side, shares: customShares.value }
-    : { side, weightPct: customWeight.value ?? weight.value }
+  const draft = marketReason.value
+  const reason = draft.trim()
+  const trainingId = training.value.id
+  const payload = {
+    side,
+    ...(customShares.value ? { shares: customShares.value } : { weightPct: customWeight.value ?? weight.value }),
+    ...(reason ? { reason } : {}),
+  }
   const recordingOp = recording.begin('training.trade', payload)
   try {
-    const result = await tradeTraining(training.value.id, payload)
+    const result = await tradeTraining(trainingId, payload)
+    if (training.value.id === trainingId && marketReason.value === draft) marketReason.value = ''
     snapshot.value = result.snapshot
     chartCostPrice.value = result.snapshot.account.costPrice
     recording.finish(recordingOp, 'accepted', { plan: result.plan })
@@ -883,6 +916,10 @@ async function finishSessionAndOpenHistory(): Promise<void> {
 
 async function placeOrder(): Promise<void> {
   if (!training.value.ordersEnabled || loading.value || orderTrigger.value === null) return
+  if (snapshotBlocked.value) {
+    orderError.value = '创建时的历史行情快照不可用，已阻断条件单；可提前结算或放弃训练'
+    return
+  }
   loading.value = true; orderError.value = ''
   // 仓位控件与普通下单共享：显式股数优先；否则按比例折算——买入按触发价折算总权益，
   // 卖出按可卖持仓折算（折算不足一手时按一手下限提交，由服务端校验兜底拒绝）
@@ -1100,6 +1137,7 @@ void load()
             :title="training.blind ? `盲训 · ${tierLabel}` : maskedStock ? hiddenTitle : revealInfo ? `${revealInfo.name ?? ''} · ${revealInfo.code ?? ''}` : `${training.name ?? ''} · ${training.code ?? ''}`"
           >{{ training.blind ? `盲训 · ${tierLabel}` : maskedStock ? '****** · ******' : revealInfo ? `${revealInfo.name ?? ''} · ${revealInfo.code ?? ''}` : `${training.name ?? ''} · ${training.code ?? ''}` }}</div>
           <span v-if="training.random" class="random-mode-badge" :title="`随机模式 · ${randomDimensionLabel}`">随机模式</span>
+          <span v-if="training.limitUpStart" class="random-mode-badge" title="涨停起点：涨停日收盘开始，训练周期按创建时选择">涨停起点</span>
           <button
             v-if="training.random"
             class="ghost-button compact-icon-button reveal-toggle"
@@ -1150,7 +1188,7 @@ void load()
         <button class="ghost-button data-refresh-btn" :class="{ 'is-updating': dataUpdating, attention: dataStatus?.freshness?.state === 'stale' && !dataUpdating, 'flash-ok': miniFlash === 'ok', 'flash-fail': miniFlash === 'fail' || !!dataRefreshError }" :disabled="dataUpdating" :title="miniTitle" :aria-label="`日线数据更新：${miniTitle}`" @click="onMiniRefresh">{{ miniLabel }}</button>
         <button class="ghost-button compact-icon-button" title="刷新图表" aria-label="刷新图表" :disabled="loading" @click="load"><RefreshCw :size="14" /></button>
         <button class="ghost-button compact-icon-button" title="回到最新K线" aria-label="回到最新K线" :disabled="loading" @click="chartRef?.resetView()"><SkipForward :size="14" /></button>
-        <button class="advance-button" :disabled="loading || legacyRawLocked || training.status !== 'running'" title="推进下一日（空格）" @click="advance"><StepForward :size="14" />推进下一日</button>
+        <button class="advance-button" :disabled="loading || legacyRawLocked || snapshotBlocked || training.status !== 'running'" title="推进下一日（空格）" @click="advance"><StepForward :size="14" />推进下一日</button>
         <template v-if="training.status === 'running'"><button class="ghost-button" :disabled="legacyRawLocked" @click="requestEnd('settle')">提前结算</button><button class="ghost-button danger" @click="requestEnd('abandon')">放弃训练</button></template>
         <button v-else class="ghost-button" @click="backToLauncher">返回首页</button>
       </div>
@@ -1159,6 +1197,9 @@ void load()
 
     <div v-if="legacyRawLocked" class="legacy-raw-banner" role="alert">
       旧版不复权训练缺少完整权息记录，请保留记录后新建训练。本训练已只读：不能交易、推进或结算，可查看、导出录像或放弃。
+    </div>
+    <div v-if="snapshotNotice" class="legacy-raw-banner snapshot-banner" :class="{ 'snapshot-blocked': snapshotBlocked }" role="alert">
+      {{ snapshotNotice }}
     </div>
 
     <section class="status-strip" aria-live="polite">
@@ -1238,9 +1279,10 @@ void load()
           <small>留空则按左侧比例</small>
         </div>
         <template v-if="orderTab !== 'conditional' || !training.ordersEnabled">
+          <input v-model="marketReason" type="text" maxlength="500" aria-label="市价成交理由" placeholder="成交理由（选填）" :disabled="loading || legacyRawLocked || training.status !== 'running'" />
           <div class="trade-actions">
-            <button class="trade-action buy" :disabled="legacyRawLocked || training.status !== 'running'" @click="trade('buy')">买入</button>
-            <button class="trade-action sell" :disabled="legacyRawLocked || training.status !== 'running'" @click="trade('sell')">卖出</button>
+            <button class="trade-action buy" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('buy')">买入</button>
+            <button class="trade-action sell" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('sell')">卖出</button>
           </div>
         </template>
         <div v-else class="order-form">
@@ -1253,7 +1295,7 @@ void load()
           </div>
           <p v-if="orderTriggerHint" class="order-hint" role="status">{{ orderTriggerHint }}</p>
           <input v-model="orderReason" maxlength="500" placeholder="挂单理由（可选）" aria-label="挂单理由" />
-          <button class="ghost-button order-submit" :disabled="loading || orderTrigger === null || legacyRawLocked || training.status !== 'running'" @click="placeOrder">提交条件单</button>
+          <button class="ghost-button order-submit" :disabled="loading || orderTrigger === null || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="placeOrder">提交条件单</button>
         </div>
 
         <div v-if="training.ordersEnabled" class="order-list">
@@ -1451,6 +1493,9 @@ void load()
 .shortcut-hint { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-2xs); }
 .keep-recording { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: var(--font-size-lg); }
 .legacy-raw-banner { margin: 8px 16px 0; padding: 8px 12px; border: 1px solid #e0b44c; border-radius: 6px; background: #fdf6e3; color: #7a5b12; font-size: var(--font-size-sm); line-height: 1.5; }
+.snapshot-banner { border-color: #b58a2b; }
+.snapshot-banner.snapshot-blocked { border-color: #c05b4d; background: #fdf0ed; color: #8a3528; }
+:global(body.dark .snapshot-banner.snapshot-blocked){ border-color: #a3483a; background: #2d1a16; color: #e69b8d; }
 :global(body.dark .legacy-raw-banner){ border-color: #8a6d1d; background: #2e2612; color: #d9b45c; }
 .legacy-drawing-notice { white-space: normal; line-height: 1.5; }
 .phase-tag { display: inline-flex; margin-left: 8px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--surface-border, #dfe5eb); color: var(--text-secondary, #51637a); font-size: var(--font-size-2xs); }

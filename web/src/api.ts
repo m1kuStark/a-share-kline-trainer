@@ -78,6 +78,22 @@ export function revealRandomTraining(id: number): Promise<{ training: RandomReve
   return request(`/api/trainings/${id}/reveal`, { method: 'POST' })
 }
 
+/** 训练行上暴露的历史快照视图（DATA-HISTORY-BINDING）：
+ * snapshot＝创建时已定格历史行情；unverifiable＝改造前创建，创建版本不可证。
+ * state 非 ok/legacy 时服务端已阻断 K 线与推进等行情派生操作，只保留持久事实。 */
+export interface TrainingSnapshotViewMeta {
+  creationVerification: 'snapshot' | 'unverifiable'
+  state: 'ok' | 'missing' | 'corrupt' | 'mismatch' | 'unavailable' | 'legacy'
+  id?: string
+  createdAt?: string
+  rows?: number
+  events?: number
+  contentSha256?: string
+  sourceKind?: string
+  sourceVersion?: string | null
+  reason?: string
+}
+
 export interface TrainingMeta {
   id: number
   tier: TrainingTier
@@ -106,6 +122,10 @@ export interface TrainingMeta {
   range?: TrainingRangeMeta
   /** 仅运行中的随机训练存在（M7-01 隐藏层注入）；结算/放弃后消失＝真实信息揭晓 */
   random?: RandomTrainingMeta
+  /** 创建时定格的历史行情快照视图；旧局标记创建版本不可证 */
+  snapshot?: TrainingSnapshotViewMeta
+  /** 涨停起点模式（随机模式可选条件）：创建后常驻，用于标题徽标与历史标记 */
+  limitUpStart?: boolean
 }
 
 /** 服务端训练规则快照镜像（trainings.rules_json v1；TRAIN-01 冻结合同） */
@@ -304,7 +324,7 @@ export interface SetupApplyAvailability {
   reason?: string
 }
 
-export function saveSetupChoice(root: string): Promise<{ saved: boolean; root: string; savedAt: string; apply: SetupApplyAvailability }> {
+export function saveSetupChoice(root: string): Promise<{ saved: boolean; root: string; savedAt: string; apply: SetupApplyAvailability; applied?: boolean }> {
   return request('/api/setup/save-choice', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -469,6 +489,9 @@ export interface RandomTrainingRequest {
   adjust_mode?: 'forward' | 'raw'
   clock_mode?: 'close_only' | 'open_close'
   orders_enabled?: boolean
+  /** 涨停起点（随机模式可选条件）：只把起点定为涨停日 E 收盘；E 的次一交易日仅校验可交易性；
+   * 时长仍由 window_months 或 window_bars 决定，start_date/end_date 仍拒绝（服务端 400） */
+  limitUpStart?: boolean
 }
 
 export function createRandomTraining(input: RandomTrainingRequest): Promise<{ training: TrainingMeta }> {

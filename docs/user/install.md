@@ -119,7 +119,9 @@ $env:OPEN_BROWSER = '0'                  # 不自动打开浏览器
 npm start
 ```
 
-源码运行不设 `TRAINER_DB` 时默认使用 `%USERPROFILE%\.a-share-kline-trainer\trainer.sqlite`，可能与桌面版使用同一份真实训练库，不能当测试库。开发调试用 `npm run dev`（页面5173、接口8787），启动前显式指定独立的 `TRAINER_DATA_DIR` 与 `TRAINER_DB`。普通 API 可经 Vite 同源代理访问；目录选择等 setup/control 端点另有来源与令牌守卫，请直接访问服务端页面 `http://127.0.0.1:8787` 使用这些功能。贡献与测试说明见[CONTRIBUTING](../../CONTRIBUTING.md)。
+源码运行不设 `TRAINER_DB` 时默认使用 `%USERPROFILE%\.a-share-kline-trainer\trainer.sqlite`，可能与桌面版使用同一份真实训练库，不能当测试库。开发调试用 `npm run dev`（页面5173、接口8787），启动前显式指定独立的 `TRAINER_DATA_DIR` 与 `TRAINER_DB`。普通 API 可经 Vite 同源代理访问；目录选择等 setup/control 端点另有来源与令牌守卫，请直接访问服务端页面 `http://127.0.0.1:8787` 使用这些功能。
+
+若要通过 Web 端点选择通达信目录并立即生效，可运行 `npm run agent:dev`。它以隔离的运行目录和生产构建启动，保存目录后当前进程即时切换，可直接更新日线，不写入安装版数据；地址以终端打印的 `http://127.0.0.1:<端口>` 为准。贡献与测试说明见[CONTRIBUTING](../../CONTRIBUTING.md)。
 
 ## 下一步
 

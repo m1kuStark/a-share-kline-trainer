@@ -1,7 +1,9 @@
 // REC-01 v2紧凑存储合同：web/src/recording/compactCodec.ts
 // 纯编解码（docs/engineering/recording-v2-contract.md「纯codec接口」节）。
 // 不依赖 Node crypto/fs；输入结构校验由调用者/后续 validator 任务负责，本模块不重复限制。
-import type { AccountView, Bar, Timeframe, TradeView, TrainingMeta } from '../api'
+import type { AccountView, Bar, OrderView, Timeframe, TradeView, TrainingMeta } from '../api'
+import { resolveOrderSnapshot } from './checkpointOrders'
+import { assertOrders, assertObservedTrade } from './validation'
 import type { Drawing } from '../drawingState'
 import type { JsonValue, RecordingCheckpoint, RecordingFile } from './types'
 import type {
@@ -207,7 +209,9 @@ export class CompactBuilder {
 
   private readonly contextTable: ContentTable<JsonValue>
 
-  constructor(resources?: CompactResources, checkpointCount = 0) {
+  private lastOrders: { index: number; metaRef: string; canonical: string } | null = null
+
+  constructor(resources?: CompactResources, checkpointCount = 0, history?: CompactCheckpoint[]) {
     this.resources = resources
       ? clone(resources)
       : { series: [], drawings: [], trainingMeta: [], accounts: [], trades: [], contexts: [] }
@@ -235,6 +239,12 @@ export class CompactBuilder {
     this.tradeTable = this.restoreTable('t', this.resources.trades)
     this.contextTable = this.restoreTable('x', this.resources.contexts)
     this.rebuildContentIndexes()
+    const last = history?.at(-1)?.training
+    if (history && last?.orderSnapshot !== undefined) {
+      const i = history.length - 1
+      const anchor = Array.isArray(last.orderSnapshot) ? i : last.orderSnapshot.checkpoint
+      this.lastOrders = { index: anchor, metaRef: last.metaRef, canonical: canonicalJson(resolveOrderSnapshot(history, i)) }
+    }
   }
 
   private indexRestoredSeries(version: SeriesVersion): void {
@@ -326,16 +336,36 @@ export class CompactBuilder {
     }
   }
 
-  capture(checkpoint: RecordingCheckpoint): CompactCheckpoint {
+  private captureOrders(orders: OrderView[], metaRef: string, index: number): OrderView[] | { checkpoint: number } {
+    const canonical = canonicalJson(orders)
+    if (orders.length && this.lastOrders?.metaRef === metaRef && this.lastOrders.canonical === canonical) {
+      return { checkpoint: this.lastOrders.index }
+    }
+    this.lastOrders = { index, metaRef, canonical }
+    return clone(orders)
+  }
+
+  capture(checkpoint: RecordingCheckpoint, source: 'live' | 'legacy-v1' = 'live'): CompactCheckpoint {
     const index = this.checkpointCount
     this.checkpointCount += 1
-    const training = checkpoint.training
+    const training: CompactCheckpoint['training'] = checkpoint.training
       ? {
           metaRef: this.intern(this.metaTable, clone(checkpoint.training.training)),
           accountRef: this.intern(this.accountTable, clone(checkpoint.training.account)),
           tradeRefs: checkpoint.training.trades.map(trade => this.intern(this.tradeTable, clone(trade))),
         }
       : null
+    let orders = checkpoint.training?.orders
+    if (source === 'legacy-v1' && orders !== undefined && checkpoint.training) {
+      // v1 had no orders contract. Promote a complete table, never reinterpret a malformed optional
+      // extension as either zero orders or a reason to reject the previously readable recording.
+      try { assertOrders(orders, checkpoint.training.training, 'legacy.training.orders') } catch { orders = undefined }
+    }
+    if (training && orders !== undefined) {
+      training.orderSnapshot = this.captureOrders(orders, training.metaRef, index)
+    } else {
+      this.lastOrders = null
+    }
     const chart = checkpoint.chart
       ? {
           timeframe: checkpoint.chart.timeframe,
@@ -643,7 +673,7 @@ function arrayCanonicalFrom(canonicalItems: string[]): string {
 /** v1 → v2 兼容迁移：保留全部事件/检查点/缺口，假定输入已通过v1结构检查 */
 export function compactRecording(file: RecordingFile): CompactRecordingFile {
   const builder = new CompactBuilder()
-  const checkpoints = file.checkpoints.map(checkpoint => builder.capture(checkpoint))
+  const checkpoints = file.checkpoints.map(checkpoint => builder.capture(checkpoint, 'legacy-v1'))
   return {
     format: file.format,
     schemaVersion: 2,
@@ -728,14 +758,20 @@ export class CompactReader {
       throw new Error(`检查点下标 ${index} 越界：有效范围 0..${checkpoints.length - 1}（共 ${checkpoints.length} 个检查点）`)
     }
     const compact = checkpoints[index]
+    const orders = resolveOrderSnapshot(checkpoints, index)
+    if (orders !== null && compact.training) {
+      assertOrders(orders, this.required(this.metaById, compact.training.metaRef, '训练元数据'), `checkpoints[${index}].training.orderSnapshot`)
+    }
     const training = compact.training
       ? {
           training: clone(this.required(this.metaById, compact.training.metaRef, '训练元数据')),
           account: clone(this.required(this.accountById, compact.training.accountRef, '账户视图')),
           trades: compact.training.tradeRefs.map(id => clone(this.required(this.tradeById, id, '成交视图'))),
-          orders: [],
+          orders: orders === null ? [] : clone(orders),
+          ...(orders === null ? {} : { ordersRecorded: true }),
         }
       : null
+    training?.trades.forEach((trade, tradeIndex) => assertObservedTrade(trade, training.training, `checkpoints[${index}].training.tradeRefs[${tradeIndex}]`))
     const chart = compact.chart
       ? {
           timeframe: compact.chart.timeframe,

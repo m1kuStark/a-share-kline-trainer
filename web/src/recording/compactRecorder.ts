@@ -22,6 +22,7 @@ import {
   assertEnum,
   assertJson,
   assertNumberOrNull,
+  assertOrders,
   assertRecord,
   assertString,
   assertStringOrNull,
@@ -319,7 +320,7 @@ export class CompactRecorder {
       throw new Error(`录制会话 ${id} 未通过校验：${reason}`)
     }
     // builder 从已保存资源与检查点数续接：后续 capture 的去重/链深/firstCheckpoint 与连续会话一致
-    this.builder = new CompactBuilder(loaded.resources, loaded.checkpoints.length)
+    this.builder = new CompactBuilder(loaded.resources, loaded.checkpoints.length, loaded.checkpoints)
     this.session = {
       sessionId: loaded.sessionId,
       createdAt: loaded.createdAt,
@@ -574,6 +575,7 @@ function assertCheckpointInputShape(input: CheckpointInput): void {
     const allowRange = metaRecord.tier === 'RANGE'
     assertTrainingMeta(training.training, 'checkpoint.training.training', { allowRange })
     assertAccountView(training.account, 'checkpoint.training.account')
+    if (training.orders !== undefined) assertOrders(training.orders, input.training!.training, 'checkpoint.training.orders')
     assertArray(training.trades, 'checkpoint.training.trades').forEach((trade, index) => {
       assertTrade(trade, `checkpoint.training.trades[${index}]`)
     })

@@ -1,0 +1,137 @@
+
+Running 3 tests using 1 worker
+
+(node:77304) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 e2e\chart-space-visibility.spec.ts:24:1 › random time masks marker names and trade rows without losing selection or price projection (28.7s)
+(node:24712) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  2 e2e\chart-space-visibility.spec.ts:54:1 › chart actions clear the candle legend at 1024 without reserving a new chart row (11.7s)
+(node:22080) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  3 e2e\chart-space-visibility.spec.ts:65:1 › hides a partially offscreen candle badge but retains every execution in the ledger (25.0s)
+
+
+  1) e2e\chart-space-visibility.spec.ts:24:1 › random time masks marker names and trade rows without losing selection or price projection
+
+    Error: expect(received).not.toMatch(expected)
+
+    Expected pattern: not /\d{4}-\d{2}-\d{2}/
+    Received string:      "买入 2 笔
+    1999-01-20  100 股  30.89 元
+    1999-01-20  200 股  30.89 元"
+
+      29 |   expect(first.date).not.toBe(revealed)
+      30 |   const name = await badge.getAttribute('aria-label')
+    > 31 |   expect.soft(name).not.toMatch(calendar)
+         |                         ^
+      32 |   expect.soft((await badge.getAttribute('title')) ?? '').not.toMatch(calendar)
+      33 |   await badge.focus(); await page.keyboard.press('Enter')
+      34 |   const rows = panel(page).locator('.details-list button')
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\e2e\chart-space-visibility.spec.ts:31:25
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 2
+    + Received  + 2
+
+      Array [
+    -   StringNotMatching /\d{4}-\d{2}-\d{2}/,
+    -   StringNotMatching /\d{4}-\d{2}-\d{2}/,
+    +   "1999-01-20 · #1 · 100股 · 30.89 元",
+    +   "1999-01-20 · #2 · 200股 · 30.89 元",
+      ]
+
+      35 |   await rows.nth(1).click()
+      36 |   const dateFact = panel(page).locator('.details-facts div').filter({has: page.getByText('日期',{exact:true})}).locator('dd')
+    > 37 |   expect.soft(await rows.allTextContents()).toEqual([expect.not.stringMatching(calendar), expect.not.stringMatching(calendar)])
+         |                                             ^
+      38 |   expect.soft(await dateFact.innerText()).toBe('******')
+      39 |   await expect(panel(page).locator('.details-facts')).toContainText(`#${second.seq}`)
+      40 |   await panel(page).getByRole('button', { name:'定位成交价' }).click()
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\e2e\chart-space-visibility.spec.ts:37:45
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "******"
+    Received: "1999-01-20"
+
+      36 |   const dateFact = panel(page).locator('.details-facts div').filter({has: page.getByText('日期',{exact:true})}).locator('dd')
+      37 |   expect.soft(await rows.allTextContents()).toEqual([expect.not.stringMatching(calendar), expect.not.stringMatching(calendar)])
+    > 38 |   expect.soft(await dateFact.innerText()).toBe('******')
+         |                                           ^
+      39 |   await expect(panel(page).locator('.details-facts')).toContainText(`#${second.seq}`)
+      40 |   await panel(page).getByRole('button', { name:'定位成交价' }).click()
+      41 |   await expect.poll(() => page.evaluate(() => (window as any).__trainerChart.overlayCount('bsMark'))).toBe(1)
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\e2e\chart-space-visibility.spec.ts:38:43
+
+    Error: expect(locator).toHaveAccessibleName(expected) failed
+
+    Locator: locator('.trade-marker-badge')
+    Expected pattern: /2004-03-11/
+    Received string:  "买入 2 笔 1999-01-20 100 股 30.89 元 1999-01-20 200 股 30.89 元"
+    Timeout: 15000ms
+
+    Call log:
+      - Expect "toHaveAccessibleName" locator('.trade-marker-badge') with timeout 15000ms
+      - waiting for locator('.trade-marker-badge')
+        33 × locator resolved to <button type="button" data-count="2" data-side="buy" data-v-4183f3a3="" aria-expanded="false" class="trade-marker-badge" aria-label="买入 2 笔↵1999-01-20  100 股  30.89 元↵1999-01-20  200 股  30.89 元">…</button>
+           - unexpected value "买入 2 笔 1999-01-20 100 股 30.89 元 1999-01-20 200 股 30.89 元"
+
+
+      44 |   await page.getByRole('button',{name:'显示被隐藏的信息'}).click()
+      45 |   await page.getByRole('dialog',{name:'显示随机训练隐藏信息'}).getByRole('button',{name:'确认显示',exact:true}).click()
+    > 46 |   await expect(badge).toHaveAccessibleName(new RegExp(revealed))
+         |                       ^
+      47 |   await ledger(page).click(); await rows.nth(1).click(); await expect(dateFact).toHaveText(revealed)
+      48 |   await expect(rows.nth(1)).toContainText(revealed)
+      49 |   await panel(page).getByRole('button',{name:'关闭',exact:true}).click()
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\e2e\chart-space-visibility.spec.ts:46:23
+
+    Error Context: .runs\run-a1f6294b-5bcc-4d0c-b3af-6de6b0b1c7cb\artifacts\test-results\chart-space-visibility-ran-a2e01-lection-or-price-projection\error-context.md
+
+  2) e2e\chart-space-visibility.spec.ts:54:1 › chart actions clear the candle legend at 1024 without reserving a new chart row
+
+    Error: no chart action should cover the first canvas legend row
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 93
+    Received:    121
+
+      59 |   })
+      60 |   expect(rects.host.height).toBe(rects.frame.height)
+    > 61 |   expect(rects.controls.bottom, 'no chart action should cover the first canvas legend row').toBeLessThanOrEqual(rects.plot.top)
+         |                                                                                             ^
+      62 |   await ledger(page).click(); await expect(panel(page).locator('.details-list li')).toHaveCount(2)
+      63 | })
+      64 |
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\e2e\chart-space-visibility.spec.ts:61:93
+
+    Error Context: .runs\run-a1f6294b-5bcc-4d0c-b3af-6de6b0b1c7cb\artifacts\test-results\chart-space-visibility-cha-8ddf5-t-reserving-a-new-chart-row\error-context.md
+
+  3) e2e\chart-space-visibility.spec.ts:65:1 › hides a partially offscreen candle badge but retains every execution in the ledger
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+    Call Log:
+    - Timeout 15000ms exceeded while waiting on the predicate
+
+      73 |   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x+dx, y, {steps:8}); await page.mouse.up()
+      74 |   // Ensure an in-bounds candle center with insufficient room, not a fully off-screen bar.
+    > 75 |   await expect.poll(async () => {const right = plot.width - await anchor(); return right >= 0 && right < width/2}).toBe(true)
+         |                                                                                                                    ^
+      76 |   const center = await anchor()
+      77 |   writeFileSync(evidencePath('badge-edge.json'), JSON.stringify({plotWidth:plot.width,center,badgeWidth:width,unclippedRight:center+width/2},null,2))
+      78 |   await expect(badge).toHaveCount(0)
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\e2e\chart-space-visibility.spec.ts:75:116
+
+    Error Context: .runs\run-a1f6294b-5bcc-4d0c-b3af-6de6b0b1c7cb\artifacts\test-results\chart-space-visibility-hid-5fbc9-ery-execution-in-the-ledger\error-context.md
+
+  3 failed
+    e2e\chart-space-visibility.spec.ts:24:1 › random time masks marker names and trade rows without losing selection or price projection
+    e2e\chart-space-visibility.spec.ts:54:1 › chart actions clear the candle legend at 1024 without reserving a new chart row
+    e2e\chart-space-visibility.spec.ts:65:1 › hides a partially offscreen candle badge but retains every execution in the ledger

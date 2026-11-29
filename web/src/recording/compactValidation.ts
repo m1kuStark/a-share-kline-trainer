@@ -2,6 +2,7 @@
 // 纯校验（docs/engineering/recording-v2-contract.md「校验、文件封装」节）。
 // 逐检查点/资源做有界校验并原样返回有效数据：不构造展开的v1会话，不重算业务，
 // 不执行输入中的任何代码或 URL；gzip/文件封装属后续独立任务。
+import { validateCheckpointOrders } from './checkpointOrders'
 import type {
   CompactRecordingFile,
 } from './compactTypes'
@@ -23,6 +24,7 @@ import {
   assertStringOrNull,
   assertTimestamp,
   assertTrade,
+  assertObservedTrade,
   assertTrainingMeta,
   assertBoolean,
   assertPositive,
@@ -85,6 +87,7 @@ interface SeriesSummary {
 }
 
 interface MetaCutoff {
+  currentPhase?: unknown
   currentDate: string | null
   blind: boolean
   startDate: string
@@ -576,6 +579,7 @@ export function validateCompactRecording(value: unknown): CompactRecordingFile {
   const tradeIds = assertValueTable(resourcesRaw.trades, 'resources.trades', (trade, field) => {
     assertTrade(trade, field)
   })
+  const tradeById = new Map((resourcesRaw.trades as CompactRecordingFile['resources']['trades']).map(row => [row.id, row.value]))
   const contextIds = assertValueTable(resourcesRaw.contexts, 'resources.contexts', () => {
     // context 为自由 JsonValue（无外部执行/读路径），全树 assertJson 已覆盖
   })
@@ -586,6 +590,7 @@ export function validateCompactRecording(value: unknown): CompactRecordingFile {
     const meta = entry.value
     metaCutoffs.set(entry.id, {
       currentDate: (meta.currentDate ?? null) as string | null,
+      currentPhase: meta.currentPhase,
       blind: Boolean(meta.blind),
       startDate: meta.startDate as string,
     })
@@ -607,10 +612,12 @@ export function validateCompactRecording(value: unknown): CompactRecordingFile {
       if (!accountIds.has(training.accountRef)) {
         fail(`checkpoints[${index}].training.accountRef`, `引用的账户视图 ${training.accountRef} 不存在`)
       }
+      const meta = metaCutoffs.get(training.metaRef)!
       training.tradeRefs.forEach((ref, tradeIndex) => {
         if (!tradeIds.has(ref)) {
           fail(`checkpoints[${index}].training.tradeRefs[${tradeIndex}]`, `引用的成交视图 ${ref} 不存在`)
         }
+        assertObservedTrade(tradeById.get(ref)!, meta, `checkpoints[${index}].training.tradeRefs[${tradeIndex}]`)
       })
     }
     if (checkpoint.chart !== null) {
@@ -658,5 +665,7 @@ export function validateCompactRecording(value: unknown): CompactRecordingFile {
     }
   })
 
-  return value as unknown as CompactRecordingFile
+  const file = value as unknown as CompactRecordingFile
+  validateCheckpointOrders(file.checkpoints, file.resources)
+  return file
 }

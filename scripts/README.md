@@ -6,6 +6,9 @@
 | task -- create/list/prepare/verify/promote/cleanup | [工作副本与候选集成](../docs/engineering/parallel-development.md)，不push、不reset |
 | agent:dev | 独立构建预览、数据库和动态端口；Ctrl+C结束服务 |
 | journey -- 参数 | 冻结真实样本、独立构建/服务、浏览器与独立证据 |
+| acceptance:gate -- --branch ID --tdx-root 目录 [--spec spec] [--no-browser] | [验收入口](acceptance/README.md)：独立构建/库/冻结样本，health与最小浏览器冒烟，证据JSON+MD，始终清理 |
+| acceptance:report | 只读报告页，默认127.0.0.1:4789，汇总门禁与已知红灯 |
+| acceptance:test | 门禁纯函数单测（环境清理、个人库拒绝、快照校验） |
 | build:journey | 仅生成独立journey构建及manifest，不启动服务 |
 | verify:baseline | 文档、单测、类型、隔离生产构建、样本M2、完整Journey；不写个人库/生产dist |
 | verify:candidate -- --base SHA --task ID | 增加范围影响检查，干净精确提交通过才生成候选证明 |

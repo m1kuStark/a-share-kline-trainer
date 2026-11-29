@@ -1,7 +1,7 @@
 // REC-01 v2紧凑存储合同：web/src/recording/compactTypes.ts
 // 纯类型模块（docs/engineering/recording-v2-contract.md「数据结构」节）。
 // 只复用 types.ts 既有形状，不修改旧类型；校验/压缩/IndexedDB 属后续独立任务。
-import type { AccountView, Bar, Timeframe, TradeView, TrainingMeta } from '../api'
+import type { AccountView, Bar, OrderView, Timeframe, TradeView, TrainingMeta } from '../api'
 import type { Drawing } from '../drawingState'
 import type {
   ChartCaptureView,
@@ -69,6 +69,8 @@ export interface CompactCheckpoint {
     accountRef: string
     /** 每个实际观察到的 TradeView 版本一个引用；同seq不同内容各自成版本 */
     tradeRefs: string[]
+    /** Absent = not observed; [] = observed empty. Only one hop to an earlier inline table. */
+    orderSnapshot?: OrderView[] | { checkpoint: number }
   }
   chart: null | {
     timeframe: Timeframe

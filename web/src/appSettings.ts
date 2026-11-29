@@ -253,7 +253,7 @@ export const TDX_APPLY_POLL_INTERVAL_MS = 700
 
 /** 受控重启编排的 IO 注入点（调用方传 api.ts 的 saveSetupChoice/applySetupChoice/fetchRestartStatus） */
 export interface TdxApplyFlowHooks {
-  saveChoice(root: string): Promise<{ apply: { available: boolean; reason?: string } }>
+  saveChoice(root: string): Promise<{ applied?: boolean; apply: { available: boolean; reason?: string } }>
   applyChoice(root: string, attemptId: string): Promise<unknown>
   fetchStatus(): Promise<{ phase: string; reason: string | null; done: boolean }>
   wait(ms: number): Promise<void>
@@ -278,6 +278,8 @@ export type TdxApplyFlowOutcome =
 export async function runTdxApplyFlow(root: string, hooks: TdxApplyFlowHooks): Promise<TdxApplyFlowOutcome> {
   try {
     const saved = await hooks.saveChoice(root)
+    // Hot-switch previews apply the directory in the running server; no restart to poll.
+    if (saved.applied) return { kind: 'ready' }
     if (!saved.apply.available) return { kind: 'saved-only', reason: saved.apply.reason }
     await hooks.applyChoice(root, hooks.newAttemptId())
     for (let attempt = 0; attempt < TDX_APPLY_POLL_ATTEMPTS; attempt++) {

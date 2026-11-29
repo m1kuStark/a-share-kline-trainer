@@ -1,0 +1,80 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/CHART-SPACE-02
+
+ ❯ server/test/trade-marker-layout.test.ts (14 tests | 3 failed) 40ms
+     × never groups distinct bars merely because they share a pixel 8ms
+     × retains every dense execution under its own period key 10ms
+     × projects 1D markers using the matching candle timestamp 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/trade-marker-layout.test.ts > wick marker layout > never groups distinct bars merely because they share a pixel
+AssertionError: expected [ [ 1, 2, 3 ] ] to deeply equal [ [ 1, 3 ], [ 2 ] ]
+
+- Expected
++ Received
+
+  [
+    [
+      1,
++     2,
+      3,
+-   ],
+-   [
+-     2,
+    ],
+  ]
+
+ ❯ server/test/trade-marker-layout.test.ts:20:57
+     18|     const trades = [trade(1, '2026-09-01'), trade(2, '2026-09-02'), tr…
+     19|     const clusters = groupTradeMarkers(trades, '1D', () => 102, 1020)
+     20|     expect(clusters.map(c => c.trades.map(t => t.seq))).toEqual([[1, 3…
+       |                                                         ^
+     21|   })
+     22|   it('retains every dense execution under its own period key', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  server/test/trade-marker-layout.test.ts > wick marker layout > retains every dense execution under its own period key
+AssertionError: expected 33 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 33
+
+ ❯ server/test/trade-marker-layout.test.ts:26:88
+     24|     const clusters = groupTradeMarkers(trades, '1M', () => 90, 500)
+     25|     expect(clusters.flatMap(c=>c.trades)).toEqual(trades)
+     26|     for (const c of clusters) expect(new Set(c.trades.map(t=>t.date.sl…
+       |                                                                                        ^
+     27|   })
+     28|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  server/test/trade-marker-layout.test.ts > wick marker layout > projects 1D markers using the matching candle timestamp
+AssertionError: expected [ { side: 'buy', x: 100, …(3) } ] to have a length of 2 but got 1
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ server/test/trade-marker-layout.test.ts:48:22
+     46|     }, 400)
+     47|     expect([...new Set(projected)]).toEqual(projectedDates.map(day))
+     48|     expect(clusters).toHaveLength(projectedDates.length)
+       |                      ^
+     49|     expect(clusters.reduce((n, c) => n + c.count, 0)).toBe(dates.lengt…
+     50|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 11 passed (14)
+   Start at  23:20:09
+   Duration  851ms (transform 61ms, setup 0ms, import 97ms, tests 40ms, environment 0ms)

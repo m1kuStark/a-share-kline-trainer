@@ -120,6 +120,11 @@ export function migrateDatabase(database: DatabaseSync): void {
   // M7-01 随机训练模式：维度与隐藏时间的会话级常量偏移（天）。旧训练/经典训练保持 NULL。
   addColumnIfMissing(database, 'trainings', 'random_mode', 'TEXT')
   addColumnIfMissing(database, 'trainings', 'random_time_offset_days', 'INTEGER')
+  // DATA-HISTORY-BINDING：训练创建时定格的历史行情快照 ID（内容寻址，存 history-versions 侧车）。
+  // 改造前创建的旧训练保持 NULL＝「创建版本不可证」，不补绑当前行情。
+  addColumnIfMissing(database, 'trainings', 'snapshot_id', 'TEXT')
+  // 涨停起点模式（M7 随机模式可选条件）：1＝从随机涨停日的下一交易日收盘开始；旧训练保持 0。
+  addColumnIfMissing(database, 'trainings', 'limit_up_start', 'INTEGER NOT NULL DEFAULT 0')
   // TRAIN-01：新增列与旧训练规则回填在同一个迁移事务中完成（DDL 在 SQLite 内可回滚）；
   // journal_mode 等 PRAGMA 留在事务之外。
   migrateTrainingRules(database)

@@ -24,6 +24,7 @@ describe('local HTTP request boundary', () => {
     })) vi.stubEnv(key, value)
     server = await startTrainerServer()
     expect(server.config.databasePath).toBe(databasePath)
+    expect(server.config.port).toBe(server.port)
   })
   afterAll(async () => {
     await server?.shutdown()
@@ -77,6 +78,21 @@ describe('local HTTP request boundary', () => {
     })
     expect(response.status).toBe(200)
     expect(JSON.parse(response.body).runId).toBe('builder-origin-test')
+    const saveChoice = await new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
+      const call = request({
+        host: '127.0.0.1', port: server.port, path: '/api/setup/save-choice', method: 'POST',
+        headers: { host: '127.0.0.1:' + server.port, origin: 'http://127.0.0.1:' + server.port, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      }, incoming => {
+        let body = ''
+        incoming.setEncoding('utf8')
+        incoming.on('data', part => { body += part })
+        incoming.on('end', () => resolve({ status: incoming.statusCode, body }))
+      })
+      call.on('error', reject)
+      call.end(JSON.stringify({ root: '' }))
+    })
+    expect(saveChoice.status).toBe(400)
+    expect(saveChoice.body).not.toContain('HOST_MISMATCH')
     for (const host of [`127.0.0.1:${server.port}`, 'localhost:5173', '[::1]:5173']) {
       // Vite preserves the original Host and Origin when proxying same-origin /api requests.
       const headers = { host, origin: `http://${host}`, 'sec-fetch-site': 'same-origin' }

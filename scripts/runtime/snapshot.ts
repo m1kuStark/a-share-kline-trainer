@@ -1,11 +1,24 @@
 import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { discoverTdxRoot, defaultTdxCandidates } from '../../server/src/tdx/discover.js'
 import type { RunManifest } from './run.js'
 
 export const SNAPSHOT_FILES = ['vipdoc/sh/lday/sh600519.day', 'vipdoc/sz/lday/sz300857.day',
   'vipdoc/sh/lday/sh000300.day', 'T0002/hq_cache/gbbq', 'T0002/hq_cache/shs.tnf', 'T0002/hq_cache/szs.tnf']
+
+/** Windows may briefly hold a freshly written tree (antivirus/indexer); retry the directory rename. */
+async function renameRetrying(from: string, to: string) {
+  for (let attempt = 1; ; attempt += 1) {
+    try { await rename(from, to); return }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (attempt >= 10 || (code !== 'EPERM' && code !== 'EBUSY')) throw error
+      await delay(300)
+    }
+  }
+}
 
 export async function snapshotTdx(source: string, destination: string, cutoff = 20260916) {
   try { await access(destination); throw new Error(`Snapshot already exists: ${destination}`) }
@@ -40,7 +53,7 @@ export async function snapshotTdx(source: string, destination: string, cutoff = 
     const date = String(cutoff)
     const manifest = { schemaVersion: 1, kind: 'tdx-browser-sample', cutoff: `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`, files }
     await writeFile(join(pending, 'snapshot.json'), JSON.stringify(manifest, null, 2))
-    await rename(pending, destination)
+    await renameRetrying(pending, destination)
     return manifest
   } finally { await rm(pending, { recursive: true, force: true }) }
 }

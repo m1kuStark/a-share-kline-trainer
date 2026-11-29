@@ -257,6 +257,16 @@ describe('POST /api/trainings 范围创建复核', () => {
     return response.json().preview
   }
 
+  async function previewBars(app: Awaited<ReturnType<typeof createFixture>>['app'], count = 5) {
+    vi.setSystemTime(new Date(`${LAST}T07:01:00Z`))
+    const response = await app.inject({
+      method: 'POST', url: '/api/training-ranges/preview',
+      payload: previewPayload({ mode: 'bars', startDate: '2026-07-01', count }),
+    })
+    expect(response.statusCode).toBe(200)
+    return response.json().preview
+  }
+
   it('复核一致创建成功并把范围元数据冻结到训练记录', async () => {
     await withFixture(async ({ app, database }) => {
       const preview = await previewPreset(app)
@@ -328,6 +338,114 @@ describe('POST /api/trainings 范围创建复核', () => {
         currentPhase: 'open',
         currentOpen: 9.95,
         currentClose: null,
+      })
+    })
+  })
+
+  // 训练创建快照：条件单矩阵 CREATE-RANGE-* / RANGE-BARS-* 行。只断言创建时冻结的
+  // 时钟、条件单开关与范围元数据，不改变产品语义。
+  it('preset 范围 close-only 关闭条件单：保留范围元数据与收盘阶段', async () => {
+    await withFixture(async ({ app }) => {
+      const preview = await previewPreset(app)
+      const created = await app.inject({
+        method: 'POST', url: '/api/trainings',
+        payload: {
+          code: '600519', range: { mode: 'preset', startDate: '2026-07-01', months: 1 },
+          previewId: preview.previewId, adjust_mode: 'forward', initial_cash: 500_000, orders_enabled: false,
+        },
+      })
+      expect(created.statusCode).toBe(201)
+      expect(created.json().training).toMatchObject({
+        tier: 'RANGE',
+        clockMode: 'close_only',
+        ordersEnabled: false,
+        currentPhase: 'close',
+        currentOpen: null,
+        currentClose: 10,
+        range: {
+          version: 1,
+          mode: 'preset',
+          requestedStart: '2026-07-01',
+          requestedEnd: '2026-08-01',
+          startDate: '2026-07-01',
+          endDate: '2026-07-31',
+          barCount: 23,
+        },
+      })
+    })
+  })
+
+  it('preset 范围 close-only 开启条件单：保留条件单开关与收盘阶段', async () => {
+    await withFixture(async ({ app }) => {
+      const preview = await previewPreset(app)
+      const created = await app.inject({
+        method: 'POST', url: '/api/trainings',
+        payload: {
+          code: '600519', range: { mode: 'preset', startDate: '2026-07-01', months: 1 },
+          previewId: preview.previewId, adjust_mode: 'forward', orders_enabled: true,
+        },
+      })
+      expect(created.statusCode).toBe(201)
+      expect(created.json().training).toMatchObject({
+        clockMode: 'close_only',
+        ordersEnabled: true,
+        currentPhase: 'close',
+        currentOpen: null,
+        currentClose: 10,
+        range: { mode: 'preset', startDate: '2026-07-01', endDate: '2026-07-31' },
+      })
+    })
+  })
+
+  it('preset 范围 open-close 关闭条件单：开盘阶段隐藏收盘价', async () => {
+    await withFixture(async ({ app }) => {
+      const preview = await previewPreset(app)
+      const created = await app.inject({
+        method: 'POST', url: '/api/trainings',
+        payload: {
+          code: '600519', range: { mode: 'preset', startDate: '2026-07-01', months: 1 },
+          previewId: preview.previewId, adjust_mode: 'forward', orders_enabled: false, clock_mode: 'open_close',
+        },
+      })
+      expect(created.statusCode).toBe(201)
+      expect(created.json().training).toMatchObject({
+        clockMode: 'open_close',
+        ordersEnabled: false,
+        currentPhase: 'open',
+        currentOpen: 9.95,
+        currentClose: null,
+        range: { mode: 'preset', startDate: '2026-07-01', endDate: '2026-07-31' },
+      })
+    })
+  })
+
+  it('bars 范围 open-close 开启条件单：同一快照保留范围类型与开关', async () => {
+    await withFixture(async ({ app }) => {
+      const preview = await previewBars(app, 5)
+      const created = await app.inject({
+        method: 'POST', url: '/api/trainings',
+        payload: {
+          code: '600519', range: { mode: 'bars', startDate: '2026-07-01', count: 5 },
+          previewId: preview.previewId, adjust_mode: 'forward', orders_enabled: true, clock_mode: 'open_close',
+        },
+      })
+      expect(created.statusCode).toBe(201)
+      expect(created.json().training).toMatchObject({
+        tier: 'RANGE',
+        clockMode: 'open_close',
+        ordersEnabled: true,
+        currentPhase: 'open',
+        currentOpen: 9.95,
+        currentClose: null,
+        range: {
+          version: 1,
+          mode: 'bars',
+          requestedStart: '2026-07-01',
+          requestedEnd: null,
+          startDate: '2026-07-01',
+          endDate: '2026-07-07',
+          barCount: 5,
+        },
       })
     })
   })

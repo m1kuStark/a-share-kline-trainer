@@ -1,0 +1,54 @@
+
+Running 2 tests using 1 worker
+
+(node:12556) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 e2e\chart-space.spec.ts:5:56 › chart space on the same real fills 1440 (12.5s)
+(node:19904) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  2 e2e\chart-space.spec.ts:5:56 › chart space on the same real fills 1024 (10.1s)
+
+
+  1) e2e\chart-space.spec.ts:5:56 › chart space on the same real fills 1440 ────────────────────────
+
+    Error: VOL
+
+    expect(received).toBeGreaterThan(expected)
+
+    Expected: > 100
+    Received:   100
+
+      18 |   expect(sizes.hostHeight).toBe(sizes.frameHeight); expect(sizes.rightGap).toBeLessThan(45)
+      19 |   expect(sizes.axes.find((a:any)=>a.pane==='MACD').ticks.some((t:string)=>t.startsWith('-'))).toBe(true); expect(sizes.ticks.some((t:string)=>t.length>=8)).toBe(true); for(const a of sizes.axes) expect(a.required,a.pane).toBeLessThanOrEqual(a.width+1)
+    > 20 |   for (const name of ['VOL','MACD','KDJ']) expect(sizes.panes.find((p:any)=>p.name===name).height,name).toBeGreaterThan(100)
+         |                                                                                                         ^
+      21 |   expect(sizes.mainHeight).toBeGreaterThanOrEqual(230); expect(sizes.axisWidth).toBeLessThan(62)
+      22 |   const b=page.locator('.trade-marker-badge[data-side="buy"]'); await expect.poll(() => b.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}),{message:'marker must receive a real pointer'}).toBe(true); await b.focus(); await page.keyboard.press('Enter'); const panel=page.locator('.trade-marker-details'); await expect(panel).toBeVisible(); await expect(panel.locator('.details-list li')).toHaveCount(2)
+      23 |   await panel.locator('.details-list button').last().click(); await panel.getByRole('tab',{name:'笔记'}).click(); const note=panel.getByLabel('本次交易笔记'); await note.fill('第二笔：复核成交'); await panel.getByRole('button',{name:'保存笔记'}).click(); await panel.getByRole('button',{name:'关闭',exact:true}).click(); await page.getByRole('button',{name:'主图成交标记'}).click(); await expect(b).toHaveCount(0)
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\e2e\chart-space.spec.ts:20:105
+
+    Error Context: .runs\run-a83bad65-b075-4850-8f2a-1a45e763de7b\artifacts\test-results\chart-space-chart-space-on-the-same-real-fills-1440\error-context.md
+
+  2) e2e\chart-space.spec.ts:5:56 › chart space on the same real fills 1024 ────────────────────────
+
+    Error: VOL
+
+    expect(received).toBeGreaterThan(expected)
+
+    Expected: > 100
+    Received:   100
+
+      18 |   expect(sizes.hostHeight).toBe(sizes.frameHeight); expect(sizes.rightGap).toBeLessThan(45)
+      19 |   expect(sizes.axes.find((a:any)=>a.pane==='MACD').ticks.some((t:string)=>t.startsWith('-'))).toBe(true); expect(sizes.ticks.some((t:string)=>t.length>=8)).toBe(true); for(const a of sizes.axes) expect(a.required,a.pane).toBeLessThanOrEqual(a.width+1)
+    > 20 |   for (const name of ['VOL','MACD','KDJ']) expect(sizes.panes.find((p:any)=>p.name===name).height,name).toBeGreaterThan(100)
+         |                                                                                                         ^
+      21 |   expect(sizes.mainHeight).toBeGreaterThanOrEqual(230); expect(sizes.axisWidth).toBeLessThan(62)
+      22 |   const b=page.locator('.trade-marker-badge[data-side="buy"]'); await expect.poll(() => b.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}),{message:'marker must receive a real pointer'}).toBe(true); await b.focus(); await page.keyboard.press('Enter'); const panel=page.locator('.trade-marker-details'); await expect(panel).toBeVisible(); await expect(panel.locator('.details-list li')).toHaveCount(2)
+      23 |   await panel.locator('.details-list button').last().click(); await panel.getByRole('tab',{name:'笔记'}).click(); const note=panel.getByLabel('本次交易笔记'); await note.fill('第二笔：复核成交'); await panel.getByRole('button',{name:'保存笔记'}).click(); await panel.getByRole('button',{name:'关闭',exact:true}).click(); await page.getByRole('button',{name:'主图成交标记'}).click(); await expect(b).toHaveCount(0)
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\CHART-SPACE-02\e2e\chart-space.spec.ts:20:105
+
+    Error Context: .runs\run-a83bad65-b075-4850-8f2a-1a45e763de7b\artifacts\test-results\chart-space-chart-space-on-the-same-real-fills-1024\error-context.md
+
+  2 failed
+    e2e\chart-space.spec.ts:5:56 › chart space on the same real fills 1440 ─────────────────────────
+    e2e\chart-space.spec.ts:5:56 › chart space on the same real fills 1024 ─────────────────────────

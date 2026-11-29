@@ -1,4 +1,18 @@
-# BUILDER-ACCEPT-01 本地验收脚本
+# 验收脚本
+
+## 通用验收门禁（ENG-ACCEPT-01）
+
+`gate.ts` 是面向任意 worktree 的最小验收运行器：显式绑定分支与提交，清理继承的 `TRAINER_*` 环境，创建独立 run/SQLite/端口，校验 manifest 所有权、个人库隔离与冻结样本 SHA-256，完成构建、health、`data-dir` 和可选的最小 Playwright 冒烟，最后停止进程并复核个人库指纹。证据写 `gate.json`/`gate.md`，浏览器跑法见 [最小 spec 模板](templates/minimal-smoke.spec.ts)。
+
+```powershell
+npm run acceptance:gate -- --branch task/<ID> --tdx-root D:\MySoftWares\TDX --no-browser
+npm run acceptance:report   # 127.0.0.1:4789，展示门禁与 red-lights.json
+npm run acceptance:test     # 纯函数单测
+```
+
+完整参数、检查链与写 spec 的规则见 [验收门禁运行器](../../docs/engineering/acceptance-gates.md)。
+
+## BUILDER-ACCEPT-01 本地验收脚本
 
 `history-v127.mjs` 接收经 SHA256 校验的 v1.2.7 包根与冻结 TDX 样本，所有写入限于新建的 `.runs/history-v127-*`。通过真实旧启动器/API 产生历史，调用交付导出工具和桌面生产导入函数验证合并、字段保留和幂等；结果写入任务证据目录。此脚本不替代 Electron 包内验证。
 
