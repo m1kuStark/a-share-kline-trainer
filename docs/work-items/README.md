@@ -1,5 +1,7 @@
 # 任务与阶段
 
+- [PACK-SMOKE-01](tasks/PACK-SMOKE-01.md)：修正 1.3.8 NSIS 冒烟安装/卸载命令与环境，真实安装/启动/退出/卸载通过（`SMOKE_PASS` 388.1s，exit 0）；安装包未重建，待集成人提交与主线验收，未推送、未发布。
+
 - [PORT-FALLBACK-01](tasks/PORT-FALLBACK-01.md)：发布启动器与桌面端端口回退预算 40→200，跨过 WinNAT 整段 40 口保留区。 已提交候选 `a57a354`，14 项门禁通过；待合入 main；未推送、未发布。
 - [LIMIT-UP-START-01](tasks/LIMIT-UP-START-01.md)：随机模式可选「涨停起点」条件，训练从涨停日 E 收盘开始，E+1 只做可交易性校验；训练时长仍按用户选择的周期（月档或根数），不新增独立模式。 已合入 main 410dd54；待主线整体验收与打包授权；未推送、未发布。
 - [DATA-HISTORY-BINDING](tasks/DATA-HISTORY-BINDING.md)：训练创建时定格选中股票日线＋权息快照，行情派生按快照读取；缺版展示持久事实并阻断，旧局不补绑。 用户已验收，已合入 main `5775e86`（本地）；未推送、未发布。

@@ -434,9 +434,11 @@ async function runNsisChild() {
   const keysBefore = uninstallKeys()
   log('nsis-snapshot', `desktop=${desktopDir} lnk=${lnkBefore.length} uninstallKeys=${keysBefore.length} windowTitles=${titleSnapshot}`)
 
-  // ===== 静默安装：setup.exe /S /D=<installDir>（/D= 必须末参不带引号→windowsVerbatimArguments） =====
+  // ===== 静默安装：setup.exe /S /currentuser /D=<installDir>（/D= 必须末参不带引号→windowsVerbatimArguments） =====
+  // /currentuser 不可省：perMachine=false 的静默安装若未显式指定，只会落文件而不写 HKCU 卸载键，
+  // 后续 uninstaller 的 initMultiUser 找不到 InstallLocation，会按默认目录卸载并留下本场景安装目录。
   const installerStat = await stat(installerArg)
-  const installer = spawn(installerArg, [`/S /D=${installDir}`], { cwd: sceneDir, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true })
+  const installer = spawn(installerArg, [`/S /currentuser /D=${installDir}`], { cwd: sceneDir, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true })
   const installResult = await waitForExit(installer, NSIS_INSTALL_TIMEOUT_MS, 'nsis-installer')
   if (!installResult.exited) { killTree(installer.pid); console.error(`[smoke] nsis-install: FAILED installer did not finish within ${NSIS_INSTALL_TIMEOUT_MS}ms`); process.exit(1) }
   if (installResult.code !== 0) { console.error(`[smoke] nsis-install: FAILED installer exit code ${installResult.code}`); process.exit(1) }
@@ -494,25 +496,29 @@ async function runNsisChild() {
     // windowsHide 必须 false：node 的 STARTUPINFO SW_HIDE 会被直启的 Electron 首窗口继承
     // （win.show() 也不呈现；渲染进程照常运行、心跳可达——2026-10-06 诊断实证）。便携 exe
     // 不受影响：其窗口属于解压启动器二跳 spawn 的子进程，不携带该旗标（阶段 A 同参可显示）。
+    const childEnv = {
+      ...process.env,
+      USERPROFILE: fakeHome,
+      HOMEDRIVE: fakeHome.slice(0, 2),
+      HOMEPATH: fakeHome.slice(2),
+      APPDATA: fakeRoaming,
+      LOCALAPPDATA: fakeLocal,
+      TEMP: fakeTemp,
+      TMP: fakeTemp,
+      PORT: String(port),
+      TRAINER_DATA_DIR: dataDir,
+      TRAINER_DB: join(dataDir, 'trainer.sqlite'),
+      TDX_ROOT: '',
+      OPEN_BROWSER: '0',
+    }
+    // 宿主若带 ELECTRON_RUN_AS_NODE=1（某些 agent/测试框架会设），Electron 会把安装版当 node 跑、
+    // 永不创建窗口和 server；冒烟要求真实桌面进程，故在子进程环境显式移除。
+    delete childEnv.ELECTRON_RUN_AS_NODE
     const child = spawn(appExePath, [], {
       cwd: installDir,
       stdio: ['ignore', stdoutLog.fd, stderrLog.fd],
       windowsHide: false,
-      env: {
-        ...process.env,
-        USERPROFILE: fakeHome,
-        HOMEDRIVE: fakeHome.slice(0, 2),
-        HOMEPATH: fakeHome.slice(2),
-        APPDATA: fakeRoaming,
-        LOCALAPPDATA: fakeLocal,
-        TEMP: fakeTemp,
-        TMP: fakeTemp,
-        PORT: String(port),
-        TRAINER_DATA_DIR: dataDir,
-        TRAINER_DB: join(dataDir, 'trainer.sqlite'),
-        TDX_ROOT: '',
-        OPEN_BROWSER: '0',
-      },
+      env: childEnv,
     })
     let healthy = null
     const deadline = Date.now() + HEALTH_TIMEOUT_MS
@@ -564,28 +570,43 @@ async function runNsisChild() {
     for (const handle of [stderrLog, stdoutLog]) { try { await handle.close() } catch { /* best-effort */ } }
   }
 
-  // ===== 静默卸载：Uninstall*.exe /S _?=<installDir>（_?= 阻止自拷贝副本、可等待退出） =====
+  // ===== 静默卸载：Uninstall*.exe /S /currentuser _?=<installDir> =====
+  // 卸载器靠 InstallLocation 或 _?= 定位安装目录；冒烟把应用装在临时目录，
+  // 必须像安装器升级旧版那样显式传 _?=，否则 initMultiUser 找不到登记会按默认目录卸载，
+  // 临时目录原样留下（实测卸载器仍退出 0，残留 19 项）。
   if (uninstallerPath && await stat(uninstallerPath).then(() => true).catch(() => false)) {
-    const uninstaller = spawn(uninstallerPath, [`/S _?=${installDir}`], { cwd: installDir, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true })
+    const uninstaller = spawn(uninstallerPath, [`/S /currentuser`, `_?=${installDir}`], { cwd: installDir, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true })
     const uninstallResult = await waitForExit(uninstaller, NSIS_UNINSTALL_TIMEOUT_MS, 'nsis-uninstaller')
     if (!uninstallResult.exited) { killTree(uninstaller.pid); failures++; log('nsis-uninstall', `FAILED uninstaller did not finish within ${NSIS_UNINSTALL_TIMEOUT_MS}ms`) }
-    else log('nsis-uninstall', `silent uninstall finished (exit ${uninstallResult.code})`)
+    else log('nsis-uninstall', `uninstaller launcher exited ${uninstallResult.code}; waiting for asynchronous cleanup`)
   } else {
     failures++
     log('nsis-uninstall', 'FAILED uninstaller exe not found; cannot clean up real-system traces')
   }
 
   // ===== 无残留断言 =====
-  await new Promise(resolveWait => setTimeout(resolveWait, 2_000))
-  const remaining = await readdir(installDir).catch(() => [])
+  // NSIS 卸载器会先退出、再由子进程异步删文件/清注册表；固定等待 2s 会误判残留（实测 19 项→9 项→0 项）。
+  // 轮询到「应用文件为空且卸载键消失」或 60s 超时，再做断言。
+  const residueDeadline = Date.now() + 60_000
+  let remaining = []
+  let keyGone = !recordedKey
+  for (;;) {
+    remaining = await readdir(installDir).catch(() => [])
+    if (recordedKey) {
+      try {
+        execFileSync('reg', ['query', recordedKey], { encoding: 'utf8', timeout: 15_000 })
+        keyGone = false
+      } catch { keyGone = true }
+    }
+    const pending = remaining.filter(name => !/^uninstall/i.test(name))
+    if (pending.length === 0 && keyGone) break
+    if (Date.now() >= residueDeadline) break
+    await new Promise(resolveWait => setTimeout(resolveWait, 500))
+  }
   const appRemains = remaining.filter(name => !/^uninstall/i.test(name))
   if (appRemains.length > 0) { failures++; log('nsis-residue', `FAILED app files remain after uninstall: ${appRemains.join(', ')}`) }
   else log('nsis-residue', `app files removed (only uninstaller residue may remain: ${remaining.join(', ') || 'none'})`)
   if (recordedKey) {
-    let keyGone = false
-    try {
-      execFileSync('reg', ['query', recordedKey], { encoding: 'utf8', timeout: 15_000 })
-    } catch { keyGone = true }
     if (!keyGone) { failures++; log('nsis-residue', `FAILED HKCU uninstall key still present: ${recordedKey}`) }
     else log('nsis-residue', 'HKCU uninstall key removed')
   }
