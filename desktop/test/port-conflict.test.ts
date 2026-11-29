@@ -1,6 +1,6 @@
 // PACK-02（DESKTOP-PORT-CONFLICT-FOREIGN-AUTOPICK / DESKTOP-PORT-CONFLICT-TRAINER-ASK）：
 // 端口决策层。oracle 独立性：全部期望手写自 scripts/release/launcher.cjs 冻结语义
-// （isTrainerHealth 三字段身份、findFallbackPort preferred+1 起向上 40 次、reuse 复核不启
+// （isTrainerHealth 三字段身份、findFallbackPort preferred+1 起向上 200 次、reuse 复核不启
 // 第二进程、restart 复核 pid 一致才杀、--conflict-answer 可注入）＋PACK-02 派发简报决策③
 // （新增 cancel 应答）；探测全部注入桩，不依赖真实网络。
 import { describe, expect, it } from 'vitest'
@@ -112,6 +112,17 @@ describe('DESKTOP-PORT-CONFLICT-FOREIGN-AUTOPICK：非训练器占用自动换�
     const quitPlan = await resolvePortPlan(9000, { ...exhausted, fallbackAttempts: 3 })
     expect(quitPlan).toMatchObject({ action: 'quit' })
     expect((quitPlan as { reason: string }).reason).toContain('9000')
+  })
+
+  it('DESKTOP-PORT-CONFLICT-FOREIGN-AUTOPICK: the default budget scans past a fully blocked 40-port window', async () => {
+    // 本机 WinNAT 可把 8788–8827 整段保留；默认预算必须继续扫到 8828，而不是 40 次后退出。
+    const busy = new Map<number, BindState>()
+    for (let port = 8787; port <= 8827; port += 1) busy.set(port, bindBusy('EACCES'))
+    busy.set(8828, bindOk())
+    const deps = makeDeps({ bindResults: busy })
+    const plan = await resolvePortPlan(8787, deps)
+    expect(plan).toEqual({ action: 'start', port: 8828, fallback: { from: 8787, reason: 'reserved' } })
+    expect(deps.boundPorts.filter(port => port > 8787)).toHaveLength(41)
   })
 
   it('DESKTOP-PORT-CONFLICT-FOREIGN-AUTOPICK: pickFallbackPort scans preferred+1 upward and stops at the ceiling', async () => {

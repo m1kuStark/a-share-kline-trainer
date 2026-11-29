@@ -2,7 +2,8 @@
 // 口径镜像自 scripts/release/launcher.cjs 冻结语义（launcher 不入桌面包、禁改，故镜像重实现）：
 //   - isTrainerHealth 三字段身份：status==='ok' && typeof runId==='string' && Number.isInteger(pid)
 //   - probeHealth：仅 127.0.0.1、重定向即拒（redirects:'error'）、仅 HTTP 200 计身份
-//   - PORT-01：bind 探测（EACCES→reserved，其他→occupied）＋preferred+1 起向上至多 40 次找首个可 bind
+//   - PORT-01：bind 探测（EACCES→reserved，其他→occupied）＋preferred+1 起向上至多 200 次找首个可 bind
+//     （WinNAT 排除段可整段覆盖默认端口上方数十个端口，40 次会全部落空）
 //   - PORT-02：reuse＝复核存活后不启第二进程；restart＝复核 pid 一致才杀→等退出＋端口释放
 //   - 桌面第三应答 cancel（PACK-02 派发简报决策③）；应答可注入 env（对齐 launcher --conflict-answer）
 // P0-4（PORT-UPD-01）：probeHealthHttp 换 server 侧 safe-http 原生网络层产物（与
@@ -13,7 +14,7 @@ import net from 'node:net'
 import { spawn } from 'node:child_process'
 import { safeRequest } from '../../server/dist/update/safe-http.js'
 
-export const FALLBACK_ATTEMPTS = 40
+export const FALLBACK_ATTEMPTS = 200
 
 // PORT-COEXIST-V127-NODE：重启分支杀后等端口真释放的预算与节奏
 export const PORT_RELEASE_WAIT_MS = 3_000

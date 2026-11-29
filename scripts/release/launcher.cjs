@@ -361,7 +361,10 @@ async function confirmOwnedServer(state, { attempts = 3, timeoutMs = 1_200 } = {
 //   - 未配置端口（默认 8787）：bind 失败时自动改用邻近可用端口，控制台与页面
 //     常驻提示实际端口，保持零配置一键启动。换端口不改数据库与数据目录。
 
-const PORT_FALLBACK_ATTEMPTS = 40
+// 邻近扫描预算。Windows WinNAT 的排除段可整段覆盖默认端口上方数十个端口
+// （本机 8762–8861、8874–8973 均保留），40 次在真实机器上会全部落空；放宽到
+// 200 仍保持“就近选端口”语义，又能跨过整段保留区。
+const PORT_FALLBACK_ATTEMPTS = 200
 
 /**
  * 真实 bind 探测：在 127.0.0.1 上试监听后立即释放。成功=端口可 bind；
