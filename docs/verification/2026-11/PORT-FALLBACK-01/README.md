@@ -48,6 +48,7 @@
 - `run-b47c536d-4997-441c-bce5-665ee417494a`，http://127.0.0.1:3204，production
 - 14 项全过：tdx-source、target-branch、environment、run-manifest、database-isolated、snapshot-frozen、manifest-owner、build、server-healthy、effective-dir、manifest-roundtrip、browser、personal-db、cleanup
 - 证据：`.runs/acceptance/gate-20261129T045821Z-8b6b26f2/gate.json`
+- 文档回填后最终 HEAD `d2e517672e30d75831f4e34218e3373721c023a8` 复跑：`gate-20261129T050042Z-b8f2f0b8`，run-6fc67bae-8e0f-46c3-81f1-a6c18e1596de，http://127.0.0.1:12123，同样 14 项全过
 
 ## 矩阵绑定
 
