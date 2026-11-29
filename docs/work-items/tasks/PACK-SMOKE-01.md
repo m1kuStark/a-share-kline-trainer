@@ -9,7 +9,7 @@
   "milestone": "M5",
   "base_commit": "54f9dfa",
   "summary": "1.3.8 安装包本身可安装、启动、关窗退出、卸载干净；冒烟失败来自测试自身的四处问题：自定义 /D= 静默安装未带 /currentuser；卸载侧中途只补 /currentuser 又丢了原有的 _?=<installDir>，卸载器 initMultiUser 找不到临时目录登记就按默认目录卸载（仍退出 0），19 项全留；卸载器父进程先退出、清理子进程异步完成，固定等 2s 会把 19 项→9 项→0 项的中间态误判为残留；宿主若继承 ELECTRON_RUN_AS_NODE=1，安装版 Electron 会当作 node 运行，永不创建 server/窗口。修正冒烟：安装 /S /currentuser /D=、卸载 /S /currentuser _?=、残留轮询最多 60s、启动前移除 ELECTRON_RUN_AS_NODE；最终 SMOKE_PASS 388.1s、exit 0。",
-  "next_action": "修正后的完整 NSIS 冒烟通过后，签名提交并合入 main；安装包不重建、不推送、不发布。",
+  "next_action": "已签名提交并合入 main；在最终主线门禁通过后交付 1.3.8 安装包与 SHA-256 给用户验收；安装包不重建、不推送、不发布。",
   "allowed_paths": [
     "desktop/scripts/smoke-desktop.mjs",
     "docs/work-items/tasks/PACK-SMOKE-01.md",
@@ -30,7 +30,7 @@
   "verification_refs": [
     "docs/verification/2026-11/PACK-SMOKE-01/README.md"
   ],
-  "integration_ref": null,
+  "integration_ref": "main@51da7d2aa539304303d23577bff3ba6758f10794",
   "acceptance_ref": null
 }
 ```
