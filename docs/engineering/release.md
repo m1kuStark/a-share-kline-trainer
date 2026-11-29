@@ -43,7 +43,7 @@
 6. `npm run release:tag -- --version X.Y.Z` dry-run 通过 → `--execute --push`；Release 资产按需用 `gh release create` 上传 → 核对 SHA256SUMS。
 7. 只移动对应通道的指针；稳定 feed 不指向预览。
 
-> 当前（2026-11-13）**v1.3.8**（仅移除重复的顶栏测量入口，其余同 v1.3.7）已合入 main 并推送 GitHub，**用户明确暂不发布**：不打 tag、不发 GitHub Release、不移动稳定 feed、不上传镜像；发布时机由用户另行授权。v1.3.7 为已验收未发布的验收候选（安装包与收据见 docs/verification/2026-11/REL-137）。
+> 当前（2026-11-29）**v1.3.9** 已按用户验收授权发布：内容为用户验收的 1.3.8 安装包同源代码（成交点与图表空间、右拖区间统计与自由价格尺、历史行情快照绑定、成交理由与录像回放、随机训练涨停起点等）加版本号与发布文档变更；NSIS 向导版与 ZIP 兜底版同批发布，稳定 feed 与国内镜像同步。M9 可执行公式系统仍留在 task/M9-ACCEPT-HOLD，未包含在本版；滚动交易日历 CAL-ROLLING-02 未合入。v1.3.8 当时未单独发布，除已撤出的 M9 模块外，其内容已并入本版。v1.3.7 为已验收未发布的验收候选（安装包与收据见 docs/verification/2026-11/REL-137）。
 
 > 历史（2026-11-12）**v1.3.7 候选**（CHART-LAYOUT-01 / UI-TOOLBAR-03 / CHART-MEASURE-04）已在本地打包交用户人工验收：未打 tag、未发 GitHub Release、未移动稳定更新 feed、未上传国内镜像；用户验收通过后才执行发布步骤。
 

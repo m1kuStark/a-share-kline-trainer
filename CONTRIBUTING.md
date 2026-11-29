@@ -48,7 +48,7 @@ npm run dev
 ## 提交流程
 
 1. 先开 Issue 描述问题或提议，确认方向后再动手。
-2. 从 `main` 拉出分支：维护者用 `task/<任务ID>`（先立任务卡）；外部贡献用 `feat/<slug>` 或 `fix/<slug>`。小步提交，提交信息使用 Conventional Commits（`feat(scope): 摘要`、`fix(scope): 摘要`、`docs:`、`test:`、`chore:` 等），可用中文描述。维护者在任务分支提交时需带 `Task: <任务ID>` trailer，详见 [提交规范](docs/engineering/commit-convention.md)。
+2. 从 `main` 拉出分支：维护者用 `task/<任务ID>`（先立任务卡）；外部贡献用 `feat/<slug>` 或 `fix/<slug>`。小步提交，提交信息使用 Conventional Commits（`feat(scope): 摘要`、`fix(scope): 摘要`、`docs:`、`test:`、`chore:` 等），可用中文描述。维护者在任务分支提交时需带 `Task: <任务ID>` trailer，详见 [提交规范](https://github.com/m1kuStark/a-share-kline-trainer/blob/main/docs/engineering/commit-convention.md)。
 3. 推送分支并开 PR；PR 标题同样使用 Conventional Commits，正文按模板填写改动、影响面、门禁命令与结果。main 禁止直接 push，必须经 PR。
 4. PR 需通过 `docs`、`verify`、`pr-policy` 三个必需检查；行为改动需在同一 PR 中同步更新受影响的文档（面向使用者的改动更新 `docs/user/`，代码内部约定写在代码附近的模块文档），避免文档与实现脱节。
 5. 等待维护者评审合并；合并后由维护者回填任务卡与验证记录。
