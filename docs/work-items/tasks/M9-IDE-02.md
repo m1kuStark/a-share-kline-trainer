@@ -9,7 +9,7 @@
   "state": "review",
   "base_commit": "70dec3d16b9c30ced839cf3af78e716642569599",
   "summary": "按 2026-12-06 用户验收反馈返修公式工作台：去掉重复入口，修正长行/批量修复、文件边界撤销与中文搜索；补齐可证实的 FILTERX/TR 语义与兼容诊断，FROMOPEN 仍按缺项跳过，不伪造缺失数据。",
-  "next_action": "收齐全量门禁后提交签名候选并开 PR；真实 UI 证据已落 docs/verification/2026-12/M9-IDE-02。",
+  "next_action": "Draft PR #76 已开且三项 checks 全绿；等待用户验收与合并，合并后回填 integration_ref。真实 UI 证据在 docs/verification/2026-12/M9-IDE-02。",
   "allowed_paths": [
     "docs/work-items/tasks/M9-IDE-02.md",
     "web/src/components/FormulaStudio.vue",

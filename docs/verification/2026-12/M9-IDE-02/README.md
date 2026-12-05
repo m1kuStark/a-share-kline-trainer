@@ -85,3 +85,10 @@ $env:TDX_ROOT='D:/MySoftWares/TDX'; npm run journey -- e2e/formula-ide.spec.ts -
 - `DRAWLINE` 仍未绘制；外部指数、未实现 FINANCE 编号、行业宽度只报缺，不补造。
 - 全角字符覆盖 ；，（）＝＋－＊／％＜＞［］；其余全角符号仍走语法错误与人工修改。
 - 撤销历史按文件重建；未保存草稿切走即丢弃（既有行为），本批未改。
+
+## 8. 远端候选
+
+- 分支 `task/M9-IDE-02` 已推送，候选提交 `4411cecf9f6b50d905e90d0f295b6a4e4999eec3`（签名 `G`），base 为 `70dec3d16b9c30ced839cf3af78e716642569599`。
+- Draft PR [#76](https://github.com/m1kuStark/a-share-kline-trainer/pull/76)，标题 `fix(formula): 修复公式工作台八项验收反馈`。
+- CI run [47575619228](https://github.com/m1kuStark/a-share-kline-trainer/actions/runs/47575619228)：`docs` pass 42s、`pr-policy` pass 25s、`verify` pass 5m10s（2026-12-06）。
+- 本机未生成 `candidate-proof.json`：`verify:candidate` 会包含 `release-launcher` 与整批 Journey，而本机 8787 被用户正在运行的训练器占用；CI 的 `verify` 已覆盖生产构建与全量 server 单测，候选证明留待集成/合并环节在干净环境补跑。
