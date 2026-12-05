@@ -89,6 +89,11 @@ verifier 只读审查，裁决 **修后可合**：Critical 1（C1 MA 线色未�
 | 顺手修：`currentFlags()` 直接返回已发布 `custom` 数组 | 改为返回副本，避免保存失败时把已发布标记改脏 |
 | A-M1 旧键 `trainer_theme` 双写 / A-M2 公式绘图柱色 / A-M3 预设 accent 死配置 / A-M5 公式预览图源码文本断言 | 不改，记入已知限制或已有建议卡片 |
 
+## PR 与 #71 处置
+
+- 本任务 PR：[#75](https://github.com/m1kuStark/a-share-kline-trainer/pull/75)（base `main`，head `task/THEME-CUSTOM-01`；两笔签名提交 `73fe552`、`2bff49d`）。
+- #71：已留言说明接手范围与三处口径差异（保留 ac-xy 署名）后显式关闭（[留言](https://github.com/m1kuStark/a-share-kline-trainer/pull/71#issuecomment-7444278358)）。未使用「Closes #71」自动关闭，按用户要求在 PR 开出后关闭。
+
 ## 证据
 
 - e2e 截图（1280×800）：`theme-preset-comfort-dark.png`、`theme-custom-direction-clamped.png`、`theme-reset-classic-dark.png`
