@@ -121,3 +121,62 @@ test('预览随配色即时变化；清除全部自定义与恢复默认主题�
   expect(state).toContain('classic-dark')
   await page.screenshot({ path: evidencePath('theme-reset-classic-dark.png') })
 })
+
+/** 训练视图下打开主题配色分栏：设置面板是局部弹层，不卸载训练与图表 */
+async function openThemeInTraining(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: '训练默认设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '训练默认设置', exact: true })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '主题配色', exact: true }).click()
+  await expect(dialog.getByRole('heading', { name: '主题配色', exact: true })).toBeVisible()
+  return dialog
+}
+
+/** 建一笔训练并等图表与 MA 指标就绪（探针只在 journey 模式注入） */
+async function openChart(page: Page): Promise<void> {
+  const active = await (await page.request.get('/api/trainings/active')).json()
+  if (active.training) await page.request.post(`/api/trainings/${active.training.id}/abandon`)
+  const created = await page.request.post('/api/trainings', { data: { code: '600519', tier: '1Y', start_date: '2025-01-02', initial_cash: 100_000_000 } })
+  expect(created.status()).toBe(201)
+  await page.goto('/')
+  await expect(page.locator('.training-current-date')).toBeVisible({ timeout: 120_000 })
+  await expect(page.locator('.loading-dot')).not.toBeVisible()
+  await expect.poll(() => page.evaluate(() => (window as any).__trainerChart?.ma()?.periods)).toEqual([25, 60, 144])
+}
+
+const chartMa = (page: Page) => page.evaluate(() => (window as any).__trainerChart.ma())
+
+test('主图均线实例真实取用「MA 设置」线色：主题页取色落到图表，换预设只动没改过的线', async ({ page }) => {
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openChart(page)
+  // 经典深色且无自定义：三条线是出厂默认色，不是主题另存的一份配色
+  expect((await chartMa(page)).colors.slice(0, 3)).toEqual(['#f5a623', '#54b8cc', '#c793e0'])
+  const dialog = await openThemeInTraining(page)
+  await setColorInput(dialog.locator('#theme-ma-0'), '#12ab34')
+  await expect.poll(async () => (await chartMa(page)).colors[0]).toBe('#12ab34')
+  await dialog.getByRole('radio', { name: /高对比深色/ }).click()
+  await expect.poll(async () => (await chartMa(page)).colors[1]).toBe('#38bdf8')
+  expect((await chartMa(page)).colors[0]).toBe('#12ab34')
+  await dialog.getByRole('button', { name: '恢复默认主题', exact: true }).click()
+  await expect.poll(async () => (await chartMa(page)).colors.slice(0, 3)).toEqual(['#f5a623', '#54b8cc', '#c793e0'])
+})
+
+test('公式工作台「均线设置」未保存的草稿不改已发布标记：改色不保存，这条线仍跟随预设', async ({ page }) => {
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openChart(page)
+  // 均线设置现在在公式工作台里（训练页不再有 MA 设置按钮）：草稿只改 maDraft，不碰已发布标记
+  await page.getByRole('button', { name: '公式工作台', exact: true }).click()
+  await page.getByRole('tab', { name: '均线设置', exact: true }).click()
+  await setColorInput(page.getByLabel('第 1 条均线颜色', { exact: true }), '#12ab34')
+  // 不点「保存均线设置」，直接收起工作台
+  await page.getByRole('button', { name: '公式工作台', exact: true }).click()
+  const dialog = await openThemeInTraining(page)
+  await expect(dialog.locator('#theme-ma-0')).toHaveValue('#f5a623')
+  await expect(dialog.locator('#theme-ma-0').locator('xpath=following-sibling::button[1]')).toHaveCount(0)
+  // 换预设：这条线没被标记，必须跟随预设色
+  await dialog.getByRole('radio', { name: /高对比深色/ }).click()
+  await expect(dialog.locator('#theme-ma-0')).toHaveValue('#fbbf24')
+  await expect.poll(async () => (await chartMa(page)).colors[0]).toBe('#fbbf24')
+})

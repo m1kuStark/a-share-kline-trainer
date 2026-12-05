@@ -1321,7 +1321,7 @@ function close(): void {
         </div>
         <div class="theme-group">
           <h4>均线</h4>
-          <p class="settings-section-note">与顶栏「MA 设置」共用同一份线色：这里改的就是 MA 设置里的颜色。预设色只套到没改过的线，周期仍在 MA 设置里改。</p>
+          <p class="settings-section-note">与公式工作台「均线设置」共用同一份线色：这里改的就是那里的颜色。预设色只套到没改过的线，周期仍在公式工作台里改。</p>
           <div v-for="index in THEME_MA_INDEXES" :key="`ma-${index}`" class="theme-color-row">
             <label :for="`theme-ma-${index}`">{{ themeMaLabel(index) }}</label>
             <input :id="`theme-ma-${index}`" type="color" :value="themeMaColor(index)" @input="onThemeMaInput(index, $event)" />

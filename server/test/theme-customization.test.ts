@@ -250,6 +250,8 @@ it('主题只写本机浏览器，不发起网络请求，也不进入录像契�
   expect([...env.values.keys()].sort()).toEqual(['trainer_ma_settings', 'trainer_theme', 'trainer_theme_state'])
   const parsed = JSON.parse(env.values.get('trainer_theme_state')!)
   expect(Object.keys(parsed).sort()).toEqual(['lastByMode', 'overrides', 'presetId', 'version'])
+  // 均线线色不进主题状态：主题状态里没有 ma 键，颜色只在 trainer_ma_settings
+  expect(Object.keys(parsed.overrides)).not.toContain('ma')
   const { readFile } = await import('node:fs/promises')
   const types = await readFile(new URL('../../web/src/recording/types.ts', import.meta.url), 'utf8')
   expect(types).toMatch(/theme: string/)
@@ -401,6 +403,34 @@ it('旧均线数据没有自定义标记时按出厂默认推断：改过颜色�
   ui.setPreset('warm-light')
   const warm = (await import('../../web/src/themeTokens')).PRESETS['warm-light'].tokens.chart
   expect(ma.appMaSettings.value.lines.slice(0, 3).map(line => line.color)).toEqual(['#123456', warm.ma[1], warm.ma[2]])
+})
+
+it('未传标记的调用方按颜色推断：回到出厂默认色不算自定义，改成别的颜色才算；显式标记优先', async () => {
+  const env = stubEnv()
+  const ma = await import('../../web/src/maSettings')
+  const ui = await import('../../web/src/theme')
+  // 先让主题把第一条线套成非出厂默认的预设色
+  ui.setPreset('comfort-dark')
+  const comfort = (await import('../../web/src/themeTokens')).PRESETS['comfort-dark'].tokens.chart
+  expect(ma.appMaSettings.value.lines[0]!.color).toBe(comfort.ma[0])
+  // 只传 period/color（公式管理器就是这样保存的）：颜色回到出厂默认 → 不算自定义，预设色仍可覆盖
+  const back = ma.appMaSettings.value.lines.map(line => ({ ...line }))
+  back[0]!.color = '#f5a623'
+  ma.saveMaSettings({ version: 1, lines: back })
+  expect(ma.appMaSettings.value.custom?.[0]).toBe(false)
+  // 改成任意别的颜色 → 视为显式取色
+  const other = ma.appMaSettings.value.lines.map(line => ({ ...line }))
+  other[0]!.color = '#123456'
+  ma.saveMaSettings({ version: 1, lines: other })
+  expect(ma.appMaSettings.value.custom?.[0]).toBe(true)
+  // 显式标记优先于颜色推断：主题页取色即使取成出厂默认色也保留标记
+  ma.saveMaSettings({
+    version: 1,
+    lines: ma.appMaSettings.value.lines.map((line, index) => (index === 0 ? { ...line, color: '#f5a623' } : line)),
+    custom: [true, false, false, false, false, false, false, false],
+  })
+  expect(ma.appMaSettings.value.custom?.[0]).toBe(true)
+  expect(env.values.has('trainer_ma_settings')).toBe(true)
 })
 
 it('公式预览图涨跌色取主题令牌，不再按深浅写死两套色', async () => {

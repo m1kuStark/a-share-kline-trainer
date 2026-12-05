@@ -105,7 +105,8 @@ function inRange(index: number, lines: readonly MaLine[]): boolean {
 
 function currentFlags(): boolean[] {
   const current = appMaSettings.value
-  return current.custom ?? current.lines.map((line, index) => line.color.toLowerCase() !== COLORS[index])
+  // 必须返回副本：直接返回已发布数组会让调用方在保存失败时把已发布标记改脏
+  return current.custom ? [...current.custom] : current.lines.map((line, index) => line.color.toLowerCase() !== COLORS[index])
 }
 
 /** 主题页取色：写 MA 设置并标记为已自定义——此后换预设不再覆盖这条线。非法值不做任何事。 */
@@ -145,16 +146,22 @@ export function applyMaPresetColors(colors: readonly string[]): void {
   if (changed) saveMaSettings({ version: 1, lines, custom: currentFlags() })
 }
 
-/** 清除全部自定义 / 恢复默认主题：清掉自定义标记并把前 N 条线回到给定预设色；周期一律不动。 */
+/**
+ * 清除全部自定义 / 恢复默认主题：只管主题接管的均线——清掉这些线的自定义标记并回到给定预设色；
+ * 主题不接管的线（第四到第八条）颜色与标记一律不动，周期一律不动。
+ */
 export function resetMaCustomColors(colors: readonly string[]): void {
   const current = appMaSettings.value
+  const custom = currentFlags()
   let changed = false
   const lines = current.lines.map((line, index) => {
     const preset = colors[index]
-    const color = preset !== undefined && HEX6.test(preset) ? preset.toLowerCase() : line.color
-    if (current.custom?.[index] !== true && line.color.toLowerCase() === color.toLowerCase()) return line
+    if (preset === undefined || !HEX6.test(preset)) return line
+    const color = preset.toLowerCase()
+    if (custom[index] !== true && line.color.toLowerCase() === color) return line
+    custom[index] = false
     changed = true
     return { ...line, color }
   })
-  if (changed) saveMaSettings({ version: 1, lines, custom: current.lines.map(() => false) })
+  if (changed) saveMaSettings({ version: 1, lines, custom })
 }

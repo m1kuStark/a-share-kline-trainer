@@ -4,7 +4,7 @@ import { init, dispose, utils, registerIndicator, getSupportedIndicators, type C
 import '../overlays'
 import '../indicators'
 import { setIndicatorBarPalette } from '../indicators'
-import { builtinLineStyles, chartPalette, chartStyles, themedDirectionColor, theme, themeState, DRAW_DEFAULT_COLOR } from '../theme'
+import { builtinLineStyles, chartPalette, chartStyles, themedDirectionColor, theme, themeState } from '../theme'
 import { appKdjSubchart, appVolSubchart, appMacdSubchart } from '../appSettings'
 import { trainingSettingsOpen } from '../settingsPanel'
 import { formulaStudioOpen } from '../formulaStudioPanel'

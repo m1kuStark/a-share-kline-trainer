@@ -5,7 +5,12 @@ import { appMaSettings, MA_MAX_PERIOD, MA_PRESETS, maPreset, maValidationError, 
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement | null>(null)
 const firstInput = ref<HTMLInputElement[]>([])
-const draft = ref<MaSettings>({ ...appMaSettings.value, lines: appMaSettings.value.lines.map(line => ({ ...line })) })
+const draft = ref<MaSettings>({
+  ...appMaSettings.value,
+  lines: appMaSettings.value.lines.map(line => ({ ...line })),
+  // custom 必须与已发布值深拷贝：共享引用会让「取消」也把已发布的自定义标记改掉
+  custom: appMaSettings.value.custom ? [...appMaSettings.value.custom] : undefined,
+})
 const error = ref('')
 const previousFocus = document.activeElement as HTMLElement | null
 onMounted(() => { dialog.value?.showModal(); firstInput.value[0]?.focus() })
@@ -16,11 +21,16 @@ function apply(): void {
   try { saveMaSettings(draft.value); emit('close') }
   catch { error.value = '无法保存均线设置，请检查浏览器是否允许本地存储后重试。' }
 }
-function preset(periods?: readonly number[]): void { draft.value = maPreset(periods); error.value = '' }
+function preset(periods?: readonly number[]): void {
+  const next = maPreset(periods)
+  // 恢复默认/换组合＝回到出厂色并清掉自定义标记，此后换主题预设会重新套预设色
+  draft.value = { ...next, custom: next.lines.map(() => false) }
+  error.value = ''
+}
 /** 显式取色即视为自定义：此后换主题预设不再覆盖这条线的颜色 */
 function onColorInput(index: number, line: MaLine, event: Event): void {
   line.color = (event.target as HTMLInputElement).value
-  const custom = draft.value.custom ?? draft.value.lines.map(() => false)
+  const custom = draft.value.custom ? [...draft.value.custom] : draft.value.lines.map(() => false)
   custom[index] = true
   draft.value.custom = custom
 }
