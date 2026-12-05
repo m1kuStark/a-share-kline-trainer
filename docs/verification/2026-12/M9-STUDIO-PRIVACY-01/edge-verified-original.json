@@ -1,0 +1,55 @@
+{
+  "mode": "original",
+  "runId": "run-7746be67-2a85-44db-a373-aceffdcf04bd",
+  "journeyArguments": [
+    "e2e/formula-studio.spec.ts",
+    "--grep",
+    "本机三份未改原式在工作台给出本步结果或确切缺项",
+    "--trace",
+    "on",
+    "--retries=0"
+  ],
+  "nativeExit": 0,
+  "stats": {
+    "expected": 1,
+    "unexpected": 0,
+    "skipped": 0,
+    "flaky": 0
+  },
+  "retries": 0,
+  "requiredCasesPresent": true,
+  "isolatedDbAndQuotes": true,
+  "port": 13096,
+  "pickerRequests": 0,
+  "canarySha256": [],
+  "artifactScan": {
+    "files": 31,
+    "zipMembers": 4,
+    "embeddedHtmlZips": 1,
+    "matchingPaths": []
+  },
+  "originalScan": {
+    "filesChecked": 14,
+    "sourceCount": 3,
+    "matchingPaths": [],
+    "limits": "text markers >=24 characters, nested HTML/ZIP and escaped text; not a claim about arbitrary substrings or images",
+    "exit": 0
+  },
+  "originalAllFilesScan": {
+    "files": 31,
+    "zipMembers": 4,
+    "embeddedHtmlZips": 1,
+    "matchingPaths": []
+  },
+  "originalReceiptVerified": true,
+  "forcedAttachmentsVerified": true,
+  "serverRequests": 30,
+  "trialResponses": 3,
+  "failureCheckpoint": false,
+  "formulaOperationRecords": 8,
+  "formulaRecordsWithData": 0,
+  "attachments": [
+    "trace"
+  ],
+  "gateExit": 0
+}

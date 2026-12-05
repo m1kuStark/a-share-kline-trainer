@@ -95,7 +95,10 @@ test.describe('random panel layout stability (RANDOM-PANEL-LAYOUT)', () => {
       await page.getByRole('button', { name: DIMENSION_BUTTON[key] }).click()
       await expect(page.getByRole('button', { name: DIMENSION_BUTTON[key] })).toHaveClass(/selected/)
       // 维度说明文案随维度联动（字面量锁定，M7-02 冻结文案）
-      const hint = page.locator('.form-field').filter({ has: page.getByText('随机维度', { exact: true }) }).locator('.form-hint')
+      const hint = page.locator('.form-field').filter({
+        has: page.getByRole('group', { name: '随机维度', exact: true }),
+      }).locator(':scope > .stable-hint > .form-hint')
+      await expect(hint).toBeVisible()
       await expect(hint).toHaveText(DIMENSION_HINT[key])
       anchors[key] = {
         period: (await requireBox(periodLabel(page))).y,

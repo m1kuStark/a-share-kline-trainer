@@ -1,0 +1,92 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-native-ema.test.ts (3 tests | 3 failed) 9ms
+   × EMA-SEED uses first valid sample in TDX only 7ms
+   × EMA-FLOAT rounds only the TDX EMA input and state to binary32 1ms
+   × EMA-PREFIX keeps prefixes and nested warmup independent of later bars 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-native-ema.test.ts > EMA-SEED uses first valid sample in TDX only
+AssertionError: expected [ NaN, NaN, 4, 7 ] to deeply equal [ 2, 4, 4, 7 ]
+
+- Expected
++ Received
+
+  [
+-   2,
+-   4,
++   NaN,
++   NaN,
+    4,
+    7,
+  ]
+
+ ❯ server/test/formula-native-ema.test.ts:8:51
+      6|   const b=bars([2,6,4,10]), src='X:EMA(C,3);'
+      7|   expect(eng.evaluate(src,b).outputs[0].data).toEqual([NaN,NaN,4,7])
+      8|   expect(eng.evaluate(src,b,tdx).outputs[0].data).toEqual([2,4,4,7])
+       |                                                   ^
+      9|   for(const period of [0,-1,1.2]) expect(()=>eng.evaluate(`X:EMA(C,${p…
+     10| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  server/test/formula-native-ema.test.ts > EMA-FLOAT rounds only the TDX EMA input and state to binary32
+AssertionError: expected [ NaN, NaN, 1000.0366666666665 ] to deeply equal [ 1000.010009765625, …(2) ]
+
+- Expected
++ Received
+
+  [
+-   1000.010009765625,
+-   1000.0150146484375,
+-   1000.0474853515625,
++   NaN,
++   NaN,
++   1000.0366666666665,
+  ]
+
+ ❯ server/test/formula-native-ema.test.ts:13:25
+     11| it('EMA-FLOAT rounds only the TDX EMA input and state to binary32', ()…
+     12|   const lines=eng.evaluate('X:EMA(C,3); Y:C;',bars([1000.01,1000.02,10…
+     13|   expect(lines[0].data).toEqual([1000.010009765625,1000.0150146484375,…
+       |                         ^
+     14| })
+     15| it('EMA-PREFIX keeps prefixes and nested warmup independent of later b…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  server/test/formula-native-ema.test.ts > EMA-PREFIX keeps prefixes and nested warmup independent of later bars
+AssertionError: expected [ NaN, NaN, NaN, NaN ] to deeply equal [ NaN, 2, 3, 3.5 ]
+
+- Expected
++ Received
+
+  [
+    NaN,
+-   2,
+-   3,
+-   3.5,
++   NaN,
++   NaN,
++   NaN,
+  ]
+
+ ❯ server/test/formula-native-ema.test.ts:17:51
+     15| it('EMA-PREFIX keeps prefixes and nested warmup independent of later b…
+     16|   const b=bars([2,6,4,10]), src='X:EMA(EMA(REF(C,1),3),3);'
+     17|   expect(eng.evaluate(src,b,tdx).outputs[0].data).toEqual([NaN,2,3,3.5…
+       |                                                   ^
+     18|   expect(eng.evaluate('X:EMA(IF(C=6,DRAWNULL,C),3);',b,tdx).outputs[0]…
+     19|   expect(eng.evaluate('X:EMA(DRAWNULL,3);',b,tdx).outputs[0].data).toE…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed (3)
+   Start at  20:24:01
+   Duration  389ms (transform 187ms, setup 0ms, import 223ms, tests 9ms, environment 0ms)
+

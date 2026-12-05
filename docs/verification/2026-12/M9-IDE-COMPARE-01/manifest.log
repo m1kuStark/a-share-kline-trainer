@@ -1,0 +1,43 @@
+# 任务简报：M9-IDE-COMPARE-01（生成于 2026-12-02T01:52:04.884Z）
+- 标题：通达信屏幕导出逐柱对照
+- 状态：active
+- base_commit：d7cf295990f27df273f2514382bb40a838c9db1c
+- 集成引用：未记录
+- 验收参考：未记录
+
+## next_action
+一次只对一个指标的日线：先锁单点负控，再验设置入口、口径和真实导出。
+
+## allowed_paths（写文件前逐条对照）
+- docs/work-items/tasks/M9-IDE-COMPARE-01.md
+- web/src/nativeExportComparison.ts
+- web/src/components/FormulaExportCompare.vue
+- web/src/components/FormulaPlotPreview.vue
+- web/src/components/FormulaSettings.vue
+- web/src/components/TrainingSettings.vue
+- web/src/App.vue
+- server/test/formula-export-compare.test.ts
+- e2e/formula-export-compare.spec.ts
+- web/README.md
+- docs/specs/formulas.md
+- docs/work-items/README.md
+- docs/work-items/milestones/M9.md
+- docs/verification/2026-12/M9-IDE-COMPARE-01/**
+
+## docs_impact.update（必须同步）
+- docs/specs/formulas.md
+- web/README.md
+
+## 行为矩阵（第 3 步用；改动相关模块先跑 check-binding）
+- matrix/matrix.yaml
+
+## 依赖
+- M9-IDE-01
+- M9-NATIVE-EMA-01
+
+## 锚点问题（回答进会话，未答不得动代码）
+- A1: 本任务 allowed_paths 的第 3 项是什么？（逐字）
+- A2: 本任务 base_commit 是什么？当前 HEAD 与它的关系？
+- A3: docs_impact 要求同步更新哪些文件？
+
+> 纪律：写文件前对照 allowed_paths；声明完成前跑第 4 步门禁；needs_user_decision/proposed_default 矩阵行不得实现。

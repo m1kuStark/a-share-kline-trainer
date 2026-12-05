@@ -1,0 +1,37 @@
+{
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "run": "run-7e314d83-68e6-49b6-8207-c5956cac2e68",
+  "inputs": {
+    "TDX_ROOT": "unset",
+    "TRAINER_TDX_HOT_SWITCH": "1",
+    "TRAINER_DATA_DIR": "absent sentinel",
+    "TRAINER_TDX_SOURCE": "saved-choice"
+  },
+  "exitCode": 0,
+  "stats": {
+    "startTime": "2026-12-01T15:36:01.203Z",
+    "duration": 33082.364,
+    "expected": 11,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "f": {
+    "status": "passed",
+    "durationMs": 471
+  },
+  "checks": {
+    "ownedSnapshot": true,
+    "isolatedDatabase": true,
+    "forbiddenParentDirectoryUncreated": true,
+    "nativePickerPosts": 0,
+    "inspectPosts": 1,
+    "savePosts": 0,
+    "applyPosts": 0
+  },
+  "sha256": {
+    "snapshot": "f3cbd67123cc9bf355c6fafb6f58aa0967855b9e37757d241379ffa71bfbb871",
+    "browserReport": "108cd41b2ff325677a8383244d9b5e672addaf26f9ba53309445813e662dbbe0",
+    "serverLog": "0126da4c152c3deb6bfbc89aef8a1625e02f0b0e67f623a4e2971de728a8367d"
+  }
+}

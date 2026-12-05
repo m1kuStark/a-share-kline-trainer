@@ -1,0 +1,60 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/journey-snapshot.test.ts (8 tests | 2 failed) 1696ms
+   × keeps the actual journey service on its frozen root even under a hot-switch parent 482ms
+   × normalizes a blank verify source before anchoring a manifest 147ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/journey-snapshot.test.ts > keeps the actual journey service on its frozen root even under a hot-switch parent
+AssertionError: expected { …(4) } to deeply equal { …(4) }
+
+- Expected
++ Received
+
+  {
+-   "dataDir": null,
++   "dataDir": "C:\\Users\\Stark_Du666\\AppData\\Local\\Temp\\trainer-snapshot-Kpty9I\\.runs\\run-758e5d35-b42c-4065-9fc2-3bef29846e7e",
+    "db": "C:\\Users\\Stark_Du666\\AppData\\Local\\Temp\\trainer-snapshot-Kpty9I\\.runs\\run-c90f6cdd-82ee-4ee2-8b5f-67d74d864965\\trainer.sqlite",
+-   "hotSwitch": false,
+-   "root": "C:\\Users\\Stark_Du666\\AppData\\Local\\Temp\\trainer-snapshot-Kpty9I\\.runs\\run-c90f6cdd-82ee-4ee2-8b5f-67d74d864965\\tdx-snapshot",
++   "hotSwitch": true,
++   "root": "C:\\Users\\STARK_~1\\AppData\\Local\\Temp\\trainer-snapshot-Kpty9I\\source",
+  }
+
+ ❯ server/test/journey-snapshot.test.ts:106:48
+    104|   vi.stubEnv('TRAINER_TDX_HOT_SWITCH', '1')
+    105|   try {
+    106|     expect(await effectiveConfig(runEnv(run))).toEqual({ root:join(run…
+       |                                                ^
+    107|     expect(await effectiveConfig(runEnv(foreign))).toEqual({ root:fixt…
+    108|     expect(await readFile(parentChoice)).toEqual(original)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  server/test/journey-snapshot.test.ts > normalizes a blank verify source before anchoring a manifest
+AssertionError: expected 'D:\Superlinear_Academy\Stock_WorkSpac…' to be undefined
+
+- Expected:
+undefined
+
++ Received:
+"D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\   "
+
+ ❯ server/test/journey-snapshot.test.ts:118:55
+    116|     // Same input as verify-candidate: normalization has to happen bef…
+    117|     const run = await createRun(root, 'verify', { tdxRoot:process.env.…
+    118|     expect((await readRun(run.manifestPath)).tdxRoot).toBeUndefined()
+       |                                                       ^
+    119|     await expect(prepareJourneySnapshot(run)).rejects.toThrow(/TDX_ROO…
+    120|     expect(probe).toHaveBeenCalledWith(localTdxCandidates())
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 6 passed (8)
+   Start at  23:33:55
+   Duration  1.95s (transform 83ms, setup 0ms, import 108ms, tests 1.70s, environment 0ms)
+

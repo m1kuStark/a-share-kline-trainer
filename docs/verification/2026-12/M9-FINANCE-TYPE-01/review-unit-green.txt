@@ -1,0 +1,17 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ✓ server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > returns the official board and four independent predicates on every bar 10ms
+ ✓ server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > rejects ambiguous or unverified instrument identities in both execution and inspection 3ms
+ ✓ server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > retains the legacy convention for explicit and unversioned formulas 1ms
+ ✓ server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > uses the callee dialect for both its value and dependency item 2ms
+ ✓ server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > keeps the exchange in a disclosed step but denies identity in masked and replay modes 1ms
+ ✓ server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > keeps two same-code markets distinct through the actual context and evaluate routes 403ms
+ ✓ server/test/formula-finance-type.test.ts > keeps both helper bases once regardless of declaration order 2ms
+ ✓ server/test/formula-finance-type.test.ts > does not disclose securities in unavailable dependency reasons 1ms
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  13:21:45
+   Duration  1.29s (transform 491ms, setup 0ms, import 729ms, tests 423ms, environment 0ms)
+

@@ -1,0 +1,36 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-language.test.ts (16 tests | 1 failed | 15 skipped) 10ms
+   × LANG-NAMESTYLE style-like indicator names stay callable and malformed postfix colors fail 9ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-NAMESTYLE style-like indicator names stay callable and malformed postfix colors fail
+AssertionError: expected [ 'ColorRed', 'COLORRED' ] to deeply equal [ 'ColorRed', 'ColorRed' ]
+
+- Expected
++ Received
+
+  [
+    "ColorRed",
+-   "ColorRed",
++   "COLORRED",
+  ]
+
+ ❯ server/test/formula-language.test.ts:174:18
+    172|     }}
+    173|     const r=engine.evaluate(`X:"${name}.V"(); Y:${name} {layout state}…
+    174|     expect(seen).toEqual([name,name]); expect(r.outputs.map(o=>o.data)…
+       |                  ^
+    175|   }
+    176|   expect(validateSource(api,'R:C\n COLORFACTOR;')).toMatchObject({ok:f…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 15 skipped (16)
+   Start at  18:10:16
+   Duration  446ms (transform 238ms, setup 0ms, import 285ms, tests 10ms, environment 0ms)
+

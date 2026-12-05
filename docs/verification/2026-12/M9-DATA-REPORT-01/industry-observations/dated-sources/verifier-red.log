@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_member_export.py", line 3, in <module>
+    from member_export import classify, inspect_window, load_csv
+ModuleNotFoundError: No module named 'member_export'

@@ -1,0 +1,56 @@
+{
+  "mode": "closed",
+  "scopedCodeSha256": "2d9991ddca6e40e1511bfed54faf0a53b1d0e672d93c3d521cd317db0ced115e",
+  "auditSha256": "12a9de7a1a7fe49107fb260b01a7c96645c89a0867407771a4ab56763ff2c0f3",
+  "sourceUnchangedDuringRun": true,
+  "suites": {
+    "formula-studio.spec.ts": 1
+  },
+  "compiledDiagnosticsSha256": "bcf4e80579e42403f52a6961a3325b52c849716b802fd1b257f16fba5361c62f",
+  "runId": "run-d6bd2b88-8662-4739-a0b6-ba9a44fc04b1",
+  "journeyArguments": [
+    "e2e/formula-studio.spec.ts",
+    "--grep",
+    "工作台验证器拒绝关闭页和隐藏读数",
+    "--trace",
+    "on",
+    "--retries=0"
+  ],
+  "nativeExit": 1,
+  "stats": {
+    "expected": 0,
+    "unexpected": 1,
+    "skipped": 0,
+    "flaky": 0
+  },
+  "retries": 0,
+  "requiredCasesPresent": true,
+  "isolatedDbAndQuotes": true,
+  "port": 6470,
+  "pickerRequests": 0,
+  "canarySha256": [
+    "0dc23e786ff286209f1bf1fd3459e94ff614239bfa1b8da8b425e4138b152860"
+  ],
+  "artifactScan": {
+    "files": 31,
+    "zipMembers": 6,
+    "embeddedHtmlZips": 1,
+    "matchingPaths": []
+  },
+  "originalScan": null,
+  "originalAllFilesScan": null,
+  "originalReceiptVerified": null,
+  "forcedAttachmentsVerified": true,
+  "serverRequests": 24,
+  "trialResponses": 1,
+  "failureCheckpoint": true,
+  "actualCheckpoint": "failure-control",
+  "expectedCheckpoint": "page-closed",
+  "formulaOperationRecords": 4,
+  "formulaRecordsWithData": 0,
+  "attachments": [
+    "error-context",
+    "trace"
+  ],
+  "gateExit": 1
+}

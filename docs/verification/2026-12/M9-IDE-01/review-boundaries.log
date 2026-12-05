@@ -1,0 +1,8 @@
+
+> a-share-kline-trainer@1.3.9 journey
+> tsx scripts/runtime.ts journey e2e/formula-studio.spec.ts e2e/formula-figures.spec.ts --grep 无快照的存量|存量盲训没有遮蔽|非法参数声明|存量盲训公开|FIG-BLIND-STEP|隐藏时间的工作台 --retries=0
+
+Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-582833ae-4b6b-41ed-959a-cebbb4b98d73\manifest.json
+Isolated server: http://127.0.0.1:14291
+Evidence retained: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-582833ae-4b6b-41ed-959a-cebbb4b98d73\artifacts
+Command exited with 1; see D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-582833ae-4b6b-41ed-959a-cebbb4b98d73\artifacts\journey.log

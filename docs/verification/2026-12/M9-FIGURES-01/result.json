@@ -1,0 +1,267 @@
+{
+  "task": "M9-FIGURES-01",
+  "date": "2026-12-01",
+  "baseCommit": "4f50f5a4d7a88e6d43cab5edbbc3bb7e3a243873",
+  "branch": "task/M9-ACCEPT-HOLD",
+  "sourceFilesSha256": {
+    "e2e/formula-figures.spec.ts": "0e73e3410f7a316933c7f784775da345930899ffcde3cbfbd7878dc8d70db2bb",
+    "server/src/formulas/api.ts": "fcd5c8659c08fac024361650d32a8dc35efa0e1d9b2a53378316250e462aef78",
+    "server/src/formulas/data.ts": "5a9a5abea6adbe42b338a2a6585058bd941f578a9083f3ecb148dfd79d8e1d2f",
+    "server/src/formulas/engine.ts": "7baa4dbcacf277feb780453024c32d3b3a6a3b542ad57f6a750580540bb57999",
+    "server/src/formulas/evaluate.ts": "5a035f99bf3739a6bbd8c6a860ec6f5bc6ac93f26e78c1ef3c8e7e91aaed270c",
+    "server/src/formulas/types.ts": "352d07b435327dd25bb3638b12e56ae7ef7a2fd3534cc3421d130d4dc932313b",
+    "server/src/train/engine.ts": "3a29f3d523b90f067399b80b3e9193db87d29179325f406572a33a94d9ddebed",
+    "server/test/formula-figures.test.ts": "3d8c16bcbf2b43ef482c5ad6640c5fd9fa0156f09df5c7d86976ca8de6e684dd",
+    "web/src/App.vue": "b39e57152d1610fe243ad438e827f9f6cac0a8222a31ecad510d69a402020b28",
+    "web/src/api.ts": "be5f8be4fdcee369b5d3cb58904585971fd4868053d401656cd4bdeecba4d80b",
+    "web/src/components/FormulaPlotPreview.vue": "a8db4ccb1a2b125c9a08e1a9f6af9f5f53a2c95a75240f8f8ed1218b641e608f",
+    "web/src/components/FormulaSettings.vue": "a17c2ec02ec4843378e55f5950960d034a780d29478cb1d5662c340b2b3767bf",
+    "web/src/components/KlineChart.vue": "a9fc5c54b6cf0095bc0068d8722ebb02d944b92748a3748eb9474905cf807844",
+    "web/src/components/TrainingSettings.vue": "f3de92c64d3e4d5a060fb2485b2e0486fa817b0b7a5ad9f69d34e67b10949295",
+    "web/src/formula-engine/FormulaEngine.ts": "de3fa3e9ccc9ad237d40d002632f4f8635df0fbab104487976a65f84df97dd12",
+    "web/src/formula-engine/interpreter/Interpreter.ts": "eefe9e382a4aae58db5913513688579c056532d4e79762178e37d02de30666a2",
+    "web/src/formula-engine/interpreter/functions/kdjReference.ts": "d1cda5521d3e975310e8b677c81f5d4e07ce4f3eb1f6ad04bbaf4d40eae023ae",
+    "web/src/formula-engine/parser/Parser.ts": "9e4fe77030481923dd6f6664daa41fc87e2996a9bbb6749edafee20bbc3e1fbf",
+    "web/src/formulaIndicators.ts": "b055f9f857eb3cd60d016cf434718c027de32313337e7dd29c027e32658f8706",
+    "web/src/formulaPlot.ts": "976b0257423902ca9777fa7811414c4df55172e9fb5d3bbde6ceaf55022f127e",
+    "web/src/views/Training.vue": "0cccc7f340de80d7bbb2a13805ea47b15b09a60e9a25148c8f841bb0357f8f9c"
+  },
+  "environment": {
+    "os": "Windows",
+    "node": "v24.15.0",
+    "edge": "158.0.4370.45",
+    "fixtureCutoff": "2026-09-16",
+    "fixtureManifestSha256": "6258729b56a7ed0091c17c2de64250bf8c4ff59623920cf39fa3790e32a8d699",
+    "independentDbAndPorts": true,
+    "corpusEnabled": true
+  },
+  "localLogDirectory": ".control/tmp/M9-FIGURES-01-20261201 (workspace root)",
+  "checks": [
+    {
+      "command": "npm run build",
+      "exitCode": 0,
+      "log": "63-candidate-build.log"
+    },
+    {
+      "command": "node node_modules/vitest/vitest.mjs run --config server/vitest.config.ts formula kdj-indicator chart-invert train-engine train-account rights-cost-basis chart-cost-basis random-mode",
+      "exitCode": 0,
+      "tests": 939,
+      "log": "64-candidate-contract.log"
+    },
+    {
+      "command": "node --import tsx scripts/verify-m2.ts",
+      "exitCode": 0,
+      "checks": 24,
+      "isolatedDb": true,
+      "log": "65-candidate-m2.log"
+    },
+    {
+      "command": "npm run journey -- e2e/formula-figures.spec.ts e2e/formula-chart.spec.ts e2e/formula-manager.spec.ts e2e/formula-parameters.spec.ts e2e/formula-resume.spec.ts e2e/formula-workbench-entry.spec.ts e2e/formula-enable.spec.ts e2e/kdj-indicator.spec.ts e2e/chart-invert.spec.ts --retries=0",
+      "exitCode": 0,
+      "runId": "run-1deab32b-ecd8-4e31-a747-4e5a7bcd7df9",
+      "expected": 52,
+      "unexpected": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "browserResultsSha256": "8bfd0fa78f055755e81e5f028dbc46a98a5d542906aea922746fa3fae270a64d",
+      "log": "62-candidate-edge.log"
+    },
+    {
+      "command": "node compare-archived-tdx.cjs --require-match",
+      "exitCode": 2,
+      "reason": "strict parity intentionally not claimed: monthly KDJ and legacy VOL differ",
+      "report": "tdx-historical-columns.json",
+      "log": "61-tdx-archived.json"
+    },
+    {
+      "command": "node corpus.cjs ../../..",
+      "exitCode": 0,
+      "output": "corpus.json"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix formula-figures.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 7 行 | covered=7 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix formula-chart.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 5 行 | covered=5 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix formula-engine.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 13 行 | covered=13 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix formula-cross-period.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 7 行 | covered=7 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix formula-parameters.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 9 行 | covered=9 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix formula-workbench-entry.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 10 行 | covered=10 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix formula-ui.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 8 行 | covered=8 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix formula-market-context.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 7 行 | covered=7 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix kdj-subchart.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 6 行 | covered=6 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix random-training-mode.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "summary": "矩阵: 25 行 | covered=25 open(未闭合)=0 RED=0"
+    },
+    {
+      "command": "check-binding.mjs --repo . --matrix formula-resume.yaml --strict --include-untracked",
+      "exitCode": 3,
+      "summary": "矩阵: 19 行 | covered=17 open(未闭合)=2 RED=0"
+    },
+    {
+      "command": "npm test",
+      "coverage": "attempt launched before the last KDJ initialisation change; not a final full-suite pass",
+      "exitCode": 1,
+      "log": "53-final-full-unit.log",
+      "summary": [
+        "Test Files  1 failed | 209 passed (210)",
+        "Tests  1 failed | 2797 passed (2798)"
+      ],
+      "failures": [
+        "FAIL  server/test/runtime-isolation.test.ts > runtime processes > cancels an owned child command and preserves its failure log"
+      ]
+    },
+    {
+      "command": "npm run test:desktop",
+      "coverage": "attempt launched before the last KDJ initialisation change; not a final full-suite pass",
+      "exitCode": -1073740791,
+      "log": "54-final-desktop.log",
+      "summary": [],
+      "failures": []
+    },
+    {
+      "command": "previous selection, same nine Edge specs, --retries=0",
+      "runId": "run-c84f65c6-64a4-42b0-88e2-38a471a5acbd",
+      "coverage": "prior to archived KDJ initialisation correction",
+      "exitCode": 1,
+      "expected": 51,
+      "unexpected": 1,
+      "flaky": 0,
+      "skipped": 0,
+      "browserResultsSha256": "3c44b754a978d3d7b20e63f1505595dd7d9682405eca55e13dc0c6e3fb722e11",
+      "failure": "formula-enable main toggle worker exited unexpectedly, code=3221226505, signal=null; not spliced with later runs"
+    },
+    {
+      "command": "npm run docs:check",
+      "exitCode": 1,
+      "log": "70-docs-check.log",
+      "errors": [
+        "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+      ]
+    },
+    {
+      "command": "npm run docs:impact -- --base 4f50f5a --task M9-FIGURES-01",
+      "exitCode": 0,
+      "log": "70-docs-impact.log",
+      "errors": []
+    },
+    {
+      "command": "npm run docs:status -- --check",
+      "exitCode": 1,
+      "log": "70-docs-status.log",
+      "errors": [
+        "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+      ]
+    }
+  ],
+  "paired": [
+    {
+      "id": "blind-progress",
+      "red": "45-blind-step-red-unit.log",
+      "redEdge": "run-bd9dea03-4c88-4aed-a122-e4f9c35e4e91",
+      "green": "48-blind-step-green-edge.log",
+      "greenExit": 0
+    },
+    {
+      "id": "archived-kdj-seed",
+      "red": "59-kdj-archived-red.log",
+      "redExit": 1,
+      "green": "60-kdj-archived-green.log",
+      "greenExit": 0
+    },
+    {
+      "id": "scene-and-warmup",
+      "red": "01-red-vitest.log / 08-confirm-red.log",
+      "redEdge": "02-red-journey.log",
+      "green": "62/64"
+    }
+  ],
+  "rawLogSha256BeforeWhitespaceCleanup": [
+    {
+      "file": "binding.txt",
+      "sha256WithOriginalWhitespace": "262773a3623ec9b12007b371909efdeea1ab7f99ec65146240c7a3b4a47eb60b"
+    },
+    {
+      "file": "contract.txt",
+      "sha256WithOriginalWhitespace": "e9e547c2874f4f2ab95052868ccd53c3bc530af58e0fa9dc2a05d38057aa4c9f"
+    },
+    {
+      "file": "red-blind-step-edge.txt",
+      "sha256WithOriginalWhitespace": "ee17b6a8fd04281dab40943b5c0a7c6f8f36dbca4278f3f005d656ed929fbfe8"
+    },
+    {
+      "file": "red-blind-step.txt",
+      "sha256WithOriginalWhitespace": "b72a9722a2bc382b1b6381b7468b654d495e701826b22542199283d61fa2e51c"
+    },
+    {
+      "file": "red-journey.txt",
+      "sha256WithOriginalWhitespace": "17aab02990dd51dce3552fde0bbeb0abf3b6c5ad6d243e132e67a3c5c1614814"
+    },
+    {
+      "file": "red-tdx-kdj.txt",
+      "sha256WithOriginalWhitespace": "77ffcbeb4cd035462a3a1cdcb3ed5bf6af0d6b5d839f9fbb28baa3c1feb72337"
+    },
+    {
+      "file": "red-vitest.txt",
+      "sha256WithOriginalWhitespace": "dbf14e0580f7e3b87e83c324814e8ce8ae802b6f243c8819296b318b9e915028"
+    }
+  ],
+  "audited": "Read-only reviewer reproduced old/current blind close and independently recomputed the two archived KDJ oracles. No blocking issue for this local checkpoint.",
+  "artifactsSha256": {
+    "binding.txt": "cd14827bb81d5bbffbe54c943b5f2dac6f8253d00a33dcb32617d82d3f1c9df2",
+    "compare-archived-tdx.cjs": "0cebc3ca2992fcdcc4c9117ba97b5504dbc86ae3030ddab4f323ee9959b92819",
+    "contract.txt": "017aeaaa8d3a29c3eb19fa66d05915c848ce3fd32b8ae67e484e33a18dff63da",
+    "corpus.cjs": "21b666ed1052a3374d330d6bf31f830fdaa42e3a9c8e7d901111ba3f6dad46c2",
+    "corpus.json": "5ddc7cd2f8d59ed24f5009240bfe9be8c7c6d073e96820a29016b9d5cac32580",
+    "formula-figures-corpus.png": "6139f00d7acd13008c199828b097e13e34c4c6059fe6dc6d4e1af77b687292a8",
+    "formula-figures-daily.png": "9128dbfe98d4cbfbf7746e791e155d1c7060606d8002a1101c4b57c5e4a65b00",
+    "formula-figures-editor.png": "85c2da8ace120156f1a41c99c4cc13cf03952661f59b571b8a96a7c44fe37252",
+    "formula-figures-weekly.png": "4cedc522c526d87edbdbaf1445aaf7529cd607ee7e3e446688ca95f0ab1fed4c",
+    "red-blind-step-edge.txt": "509626faa2b840106af4b32f418e8430e3c718d096d75736aece194f080b8358",
+    "red-blind-step.txt": "bb7e47f330cc4804eaddcdfc82b5a9d4b80ef5dc850a62d185bb0c32c9c8b2b6",
+    "red-journey.txt": "625bb1b00de9dc4a362d905fbfb4a801734325d5cc694283d367364e5c417946",
+    "red-tdx-kdj.txt": "14dd655984df0cb4f2e420124f208531ea7df5bf9ccde51d0e11c188a64471d7",
+    "red-vitest.txt": "b3eb9710bdd4d6c94b28f088cef47179886ad1698e48aa21530e77801afaa6de",
+    "tdx-historical-columns.json": "11248d35d010d7e354b166141d905a1ad61958e521fa16892a19c5af087987bc"
+  },
+  "limits": [
+    "No native client screenshots or matching complete source for the target main and volume panes; the archived export is only a numeric column oracle.",
+    "Legacy VOL is not TDX lots; no migration of stored formulas, no change to PERIOD or DATE.",
+    "No full journey pass, new Windows package, integration, user acceptance or release."
+  ]
+}

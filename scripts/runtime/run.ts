@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -107,11 +107,12 @@ export async function createRun(root: string, mode: RunMode, options: { tdxRoot?
   await assertOwned(root, join(root, '.runs'), '.runs')
   await mkdir(runDir)
   const commit = await exec('git', ['rev-parse', 'HEAD'], { cwd: root, windowsHide: true }).then(result => result.stdout.trim(), () => 'unversioned')
+  const tdxRoot = options.tdxRoot?.trim()
   const run: RunManifest = {
     schemaVersion: 1, runId, mode, root, runDir, manifestPath: join(runDir, 'manifest.json'),
     databasePath: join(runDir, 'trainer.sqlite'), webDir: join(runDir, 'web'), serverDir: join(runDir, 'server'),
     artifactsDir: join(runDir, 'artifacts'), readyFile: join(runDir, 'ready.json'),
-    ...(options.tdxRoot ? { tdxRoot: resolve(options.tdxRoot) } : {}),
+    ...(tdxRoot ? { tdxRoot: resolve(tdxRoot) } : {}),
     ...(options.tdxHotSwitch ? { tdxHotSwitch: true } : {}), commit, createdAt: new Date().toISOString(),
   }
   await Promise.all([run.webDir, run.serverDir, run.artifactsDir].map(path => mkdir(path)))
@@ -124,8 +125,14 @@ export async function createRun(root: string, mode: RunMode, options: { tdxRoot?
 
 export function runEnv(run: RunManifest): NodeJS.ProcessEnv {
   validateManifest(run)
+  // A preview may have saved a different root. Never import that directory/switch into a journey.
+  // Windows environment names are case-insensitive; remove aliases before writing canonical keys.
+  const inherited = { ...process.env }
+  for (const key of Object.keys(inherited)) {
+    if (['TDX_ROOT', 'TRAINER_TDX_HOT_SWITCH', 'TRAINER_DATA_DIR', 'TRAINER_TDX_SOURCE'].includes(key.toUpperCase())) delete inherited[key]
+  }
   return {
-    ...process.env, TRAINER_RUN_MANIFEST: run.manifestPath, TRAINER_RUN_ID: run.runId,
+    ...inherited, TRAINER_RUN_MANIFEST: run.manifestPath, TRAINER_RUN_ID: run.runId,
     TRAINER_DB: run.databasePath, TRAINER_STATIC_DIR: run.webDir, TRAINER_READY_FILE: run.readyFile,
     TRAINER_BASE_URL: run.baseURL ?? '',
     TRAINER_VERIFY_DIR: run.artifactsDir,
@@ -235,6 +242,12 @@ export async function runNode(run: RunManifest, args: string[], logName: string,
 
 export async function buildRun(run: RunManifest, mode: 'journey' | 'production', options: { signal?: AbortSignal } = {}): Promise<void> {
   await runNode(run, [join(run.root, 'node_modules/typescript/bin/tsc'), '-p', 'server/tsconfig.json', '--outDir', run.serverDir], 'build-server.log', options)
+  // M9-04A 引擎 bundle 与 npm run build:server 同源：journey 直接 tsc 编译，需显式把 bundle 写入 run.serverDir。
+  // 项目夹具（projectFixture/测试临时根）只复制 server/src、没有 web/src，跳过 bundle（该形态不调用公式接口）。
+  const engineEntry = join(run.root, 'web', 'src', 'formula-engine', 'index.ts')
+  if (await access(engineEntry).then(() => true, () => false)) {
+    await runNode(run, [join(run.root, 'scripts/build/formula-engine-bundle.mjs'), '--outdir', join(run.serverDir, 'formulas', 'engine-bundle')], 'build-server.log', options)
+  }
   await runNode(run, [join(run.root, 'node_modules/vite/bin/vite.js'), 'build', '--config', 'web/vite.config.ts', '--mode', mode], 'build-web.log', options)
 }
 

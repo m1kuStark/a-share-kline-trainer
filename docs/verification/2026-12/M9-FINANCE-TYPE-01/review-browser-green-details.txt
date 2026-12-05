@@ -1,0 +1,9 @@
+
+Running 2 tests using 1 worker
+
+(node:59064) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 e2e\formula-studio.spec.ts:245:1 › 同市场错证券不落图，行情仍是本次训练 (11.4s)
+  ok 2 e2e\formula-studio.spec.ts:261:1 › 同时引用新旧辅助式在工作台可看见两种依据 (7.4s)
+
+  2 passed (20.0s)

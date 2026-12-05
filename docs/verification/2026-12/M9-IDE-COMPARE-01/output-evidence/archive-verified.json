@@ -1,0 +1,88 @@
+{
+  "evidenceClass": "replay of the existing screen export, not a new native witness",
+  "tableHash": "5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c",
+  "sourceHash": "ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09",
+  "from": "2025-03-12",
+  "to": "2026-12-01",
+  "actual": {
+    "rows": 420,
+    "matching": 420,
+    "lines": [
+      {
+        "name": "DIFF",
+        "finitePairs": 420,
+        "emptyPairs": 0,
+        "numericDifferences": 0,
+        "missingDifferences": 0,
+        "firstIndex": null,
+        "status": "within-precision"
+      },
+      {
+        "name": "DEA",
+        "finitePairs": 420,
+        "emptyPairs": 0,
+        "numericDifferences": 0,
+        "missingDifferences": 0,
+        "firstIndex": null,
+        "status": "within-precision"
+      },
+      {
+        "name": "MACD",
+        "finitePairs": 420,
+        "emptyPairs": 0,
+        "numericDifferences": 0,
+        "missingDifferences": 0,
+        "firstIndex": null,
+        "status": "within-precision"
+      }
+    ],
+    "conditionCounts": {
+      "native": 21,
+      "calculated": 21
+    },
+    "conditionDateDifferences": 0
+  },
+  "inMemoryNegative": {
+    "rows": 420,
+    "matching": 418,
+    "lines": [
+      {
+        "name": "DIFF",
+        "finitePairs": 420,
+        "emptyPairs": 0,
+        "numericDifferences": 1,
+        "missingDifferences": 0,
+        "firstIndex": 1,
+        "status": "different"
+      },
+      {
+        "name": "DEA",
+        "finitePairs": 419,
+        "emptyPairs": 0,
+        "numericDifferences": 0,
+        "missingDifferences": 1,
+        "firstIndex": 3,
+        "status": "different"
+      },
+      {
+        "name": "MACD",
+        "finitePairs": 420,
+        "emptyPairs": 0,
+        "numericDifferences": 0,
+        "missingDifferences": 0,
+        "firstIndex": null,
+        "status": "within-precision"
+      }
+    ],
+    "conditionCounts": {
+      "native": 21,
+      "calculated": 21
+    },
+    "conditionDateDifferences": 0
+  },
+  "missingFromThisOriginal": [
+    "M9FNCHECK",
+    "M9MACHECK",
+    "M9VOLCHECK"
+  ]
+}

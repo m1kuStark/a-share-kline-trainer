@@ -5,7 +5,7 @@
   "id": "REPLAY-FIELDS-AUDIT-01",
   "title": "成交理由与录像字段缺口清单",
   "owner": "integrator",
-  "state": "review",
+  "state": "closed",
   "milestone": "V4",
   "base_commit": "6e5387a1fa10a1f0c943756c54122235f03d6743",
   "summary": "采集、存储、恢复和展示的逐项对照；只盘点本人训练，未实施产品改动。",

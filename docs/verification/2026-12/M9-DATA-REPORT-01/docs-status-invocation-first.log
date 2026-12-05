@@ -1,0 +1,1 @@
+用法：tsx scripts/docs.ts check | impact --base SHA --task DOC-01 | status [--check]

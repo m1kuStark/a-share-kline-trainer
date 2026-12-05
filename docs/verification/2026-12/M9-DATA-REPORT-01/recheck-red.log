@@ -1,0 +1,416 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ✓ server/test/formula-native-ema.test.ts > EMA-SEED uses first valid sample in TDX only 6ms
+ ✓ server/test/formula-native-ema.test.ts > EMA-FLOAT rounds only the TDX EMA input and state to binary32 0ms
+ ✓ server/test/formula-native-ema.test.ts > EMA-PREFIX keeps prefixes and nested warmup independent of later bars 1ms
+ ✓ server/test/formula-native-ema.test.ts > EMA-EXPR accepts deterministic fixed functions without inferring from flat prices 1ms
+ ✓ server/test/formula-native-ema.test.ts > EMA-GATE rejects a displaced printed value, mask or trigger date 7ms
+ × server/test/formula-native-ema.test.ts > EMA-PURE folds only fully constant pointwise calls 4ms
+   → EMA 周期必须是固定正整数
+ ✓ server/test/formula-capabilities.test.ts > DATA-GRAPH expands actual helper lines without scanning strings or shadowed names 17ms
+ ✓ server/test/formula-capabilities.test.ts > DATA-FIRST attributes only the actual runtime blocker including a resolved finance argument 2ms
+ ✓ server/test/formula-capabilities.test.ts > DATA-TIME separates observed identity from undated membership across A and B 4ms
+ ✓ server/test/formula-capabilities.test.ts > DATA-PATH shares preview chart and replay results without poisoning a sibling 2ms
+ ✓ server/test/formula-capabilities.test.ts > DATA-ROUTE does not invent an auxiliary route for refused or undeclared provider lines 2ms
+ ✓ server/test/formula-capabilities.test.ts > DATA-VALUE distinguishes an unusable argument and an unobserved dated index field 1ms
+ ✓ server/test/formula-capabilities.test.ts > DATA-HTTP uses the draft root and does not promote a code placeholder to a known name 196ms
+ × server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant 29ms
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(2 matching properties omitted from actual)
+   → expected '公式「CHECK」求值失败：FINANCE 的编号必须是有限的非负整数' to match /固定/
+   → expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(2 matching properties omitted from actual)
+   → expected '公式「CHECK」求值失败：FINANCE 的编号必须是有限的非负整数' to match /固定/
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(4 matching properties omitted from actual)
+   → expected '公式「CHECK」求值失败：FINANCE(N) 仅实现 N=3（品种类型…' to match /固定/
+   → expected 'FINANCE(41)' to be null
+   → expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(4 matching properties omitted from actual)
+   → expected '公式「CHECK」求值失败：FINANCE(N) 仅实现 N=3（品种类型…' to match /固定/
+   → expected 'FINANCE(41)' to be null
+   → expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(4 matching properties omitted from actual)
+   → expected '公式「CHECK」求值失败：FINANCE(N) 仅实现 N=3（品种类型…' to match /固定/
+   → expected 'FINANCE(41)' to be null
+   → expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(4 matching properties omitted from actual)
+   → expected '公式「CHECK」求值失败：FINANCE(N) 仅实现 N=3（品种类型…' to match /固定/
+   → expected 'FINANCE(41)' to be null
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+   → expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+   → .toMatch() expects to receive a string, but got object
+ × server/test/formula-capabilities.test.ts > DATA-ARITY rejects malformed clock calls without a data blocker 1ms
+   → expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(4 matching properties omitted from actual)
+ × server/test/formula-capabilities.test.ts > DATA-BARE follows provider fallback for unshadowed bare aliases on the right axis 4ms
+   → expected { items: [], …(2) } to match object { complete: true, …(2) }
+   → expected { items: [], …(2) } to match object { complete: true, …(2) }
+   → expected { items: [], …(2) } to match object { complete: true, …(2) }
+   → expected [Function] to throw an error
+   → expected { items: [], firstMissing: null, …(1) } to match object { complete: false, items: [] }
+(1 matching property omitted from actual)
+ × server/test/formula-capabilities.test.ts > DATA-NOCALL bypasses callable claims on a getLine-only provider 1ms
+   → Parser error at line 1, column 3: plugin cannot validate non-existent callLine
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+AssertionError: expected { ok: true, …(6) } to match object { ok: false, error: { …(1) }, …(1) }
+(5 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "dependencies": {
+      "firstMissing": null,
+    },
+-   "error": {
+-     "message": StringMatching /固定/,
+-   },
+-   "ok": false,
++   "ok": true,
+  }
+
+ ❯ server/test/formula-capabilities.test.ts:107:21
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+TypeError: .toMatch() expects to receive a string, but got object
+ ❯ server/test/formula-capabilities.test.ts:107:149
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+AssertionError: expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(2 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "dependencies": {
+      "firstMissing": null,
+    },
+    "error": {
+-     "message": StringMatching /固定/,
++     "message": "运行错误：FINANCE 的编号必须是有限的非负整数",
+    },
+    "ok": false,
+  }
+
+ ❯ server/test/formula-capabilities.test.ts:107:21
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+AssertionError: expected '公式「CHECK」求值失败：FINANCE 的编号必须是有限的非负整数' to match /固定/
+
+- Expected:
+/固定/
+
++ Received:
+"公式「CHECK」求值失败：FINANCE 的编号必须是有限的非负整数"
+
+ ❯ server/test/formula-capabilities.test.ts:107:149
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+AssertionError: expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(4 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "dependencies": {
+-     "firstMissing": null,
++     "firstMissing": "FINANCE(41)",
+    },
+    "error": {
+-     "message": StringMatching /固定/,
++     "message": "运行错误：FINANCE(N) 仅实现 N=3（品种类型，按证券代码前缀派生），收到 N=41——其余编号显式未实现，不返回假值",
+    },
+    "ok": false,
+  }
+
+ ❯ server/test/formula-capabilities.test.ts:107:21
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+AssertionError: expected '公式「CHECK」求值失败：FINANCE(N) 仅实现 N=3（品种类型…' to match /固定/
+
+- Expected:
+/固定/
+
++ Received:
+"公式「CHECK」求值失败：FINANCE(N) 仅实现 N=3（品种类型，按证券代码前缀派生），收到 N=41——其余编号显式未实现，不返回假值"
+
+ ❯ server/test/formula-capabilities.test.ts:107:149
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+ FAIL  server/test/formula-capabilities.test.ts > DATA-CODE never promotes a varying financial identifier to a window constant
+AssertionError: expected 'FINANCE(41)' to be null
+
+- Expected:
+null
+
++ Received:
+"FINANCE(41)"
+
+ ❯ server/test/formula-capabilities.test.ts:107:209
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-ARITY rejects malformed clock calls without a data blocker
+AssertionError: expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(4 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "dependencies": {
+-     "firstMissing": null,
++     "firstMissing": "FROMOPEN",
+    },
+    "error": {
+-     "message": StringMatching /0 个参数|0 arguments/,
++     "message": "运行错误：FROMOPEN 需要盘中开盘时钟；日、周、月线不提供该数据",
+    },
+    "ok": false,
+  }
+
+ ❯ server/test/formula-capabilities.test.ts:112:83
+    110| })
+    111| it('DATA-ARITY rejects malformed clock calls without a data blocker',(…
+    112|  for(const src of ['X:FROMOPEN(1);','X:FROMOPEN(FROMOPEN);'])expect(pr…
+       |                                                                                   ^
+    113|  for(const src of ['X:FROMOPEN;','X:FROMOPEN();'])expect(record(previe…
+    114| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BARE follows provider fallback for unshadowed bare aliases on the right axis
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BARE follows provider fallback for unshadowed bare aliases on the right axis
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BARE follows provider fallback for unshadowed bare aliases on the right axis
+AssertionError: expected { items: [], …(2) } to match object { complete: true, …(2) }
+
+- Expected
++ Received
+
+  {
+    "complete": true,
+    "firstMissing": "FROMOPEN",
+-   "items": [
+-     {
+-       "field": "FROMOPEN",
+-       "origin": "helper",
+-     },
+-   ],
++   "items": [],
+  }
+
+ ❯ server/test/formula-capabilities.test.ts:119:53
+    117|  for(const alias of ['DIF','DEA','MACD']){
+    118|   const opt={builtinIndicators:provider,auxiliaryFormulas:{MACD:{sourc…
+    119|   expect.soft(e.inspectDependencies(src,opt,error)).toMatchObject({com…
+       |                                                     ^
+    120|   const safe=`${alias}:=3; X:${alias};`;expect(e.evaluate(safe,b,opt).…
+    121|  }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BARE follows provider fallback for unshadowed bare aliases on the right axis
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ server/test/formula-capabilities.test.ts:123:56
+    121|  }
+    122|  const opts={seriesTimeframe:'1W' as const,builtinIndicators:provider,…
+    123|  expect.soft(()=>e.evaluate('R:"WRAP.V#DAY";',b,opts)).toThrow(/已聚合.*#…
+       |                                                        ^
+    124|  expect(e.evaluate('R:"WRAP.V#WEEK";',b,opts).outputs[0].data).toEqual…
+    125|  expect(e.evaluate('R:"WRAP.V#DAY";',b,{...opts,auxiliaryFormulas:{...…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BARE follows provider fallback for unshadowed bare aliases on the right axis
+AssertionError: expected { items: [], firstMissing: null, …(1) } to match object { complete: false, items: [] }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "complete": false,
++   "complete": true,
+    "items": [],
+  }
+
+ ❯ server/test/formula-capabilities.test.ts:126:121
+    124|  expect(e.evaluate('R:"WRAP.V#WEEK";',b,opts).outputs[0].data).toEqual…
+    125|  expect(e.evaluate('R:"WRAP.V#DAY";',b,{...opts,auxiliaryFormulas:{...…
+    126|  expect(e.inspectDependencies('X:DIF;',{builtinIndicators:{getLine:()=…
+       |                                                                                                                         ^
+    127| })
+    128| it('DATA-NOCALL bypasses callable claims on a getLine-only provider',(…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/60]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-NOCALL bypasses callable claims on a getLine-only provider
+ParserError: Parser error at line 1, column 3: plugin cannot validate non-existent callLine
+ ❯ web/src/formula-engine/FormulaEngine.ts:113:29
+    111|       if (!isPeriodReference(node) || !node.arguments || !node.locatio…
+    112|       try { builtins.validateCall!(node.indicator,node.line,node.argum…
+    113|       catch (error) { throw new ParserError(error instanceof Error ? e…
+       |                             ^
+    114|     });
+    115|     const values = resolveFormulaParameters(ast, parameters, undefined…
+ ❯ visitFormulaNodes web/src/formula-engine/parameters.ts:40:5
+ ❯ FormulaEngine.parse web/src/formula-engine/FormulaEngine.ts:110:32
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:152:22
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:137:17
+ ❯ server/test/formula-capabilities.test.ts:131:42
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/60]⎯
+
+ FAIL  server/test/formula-native-ema.test.ts > EMA-PURE folds only fully constant pointwise calls
+Error: EMA 周期必须是固定正整数
+ ❯ Interpreter.visitFunctionCall web/src/formula-engine/interpreter/Interpreter.ts:422:39
+    420|       if (node.arguments.length !== 2) throw new Error(`EMA expects 2 …
+    421|       const period = this.scalarOperand(node.arguments[1], true);
+    422|       if (period === undefined) throw new Error('EMA 周期必须是固定正整数');
+       |                                       ^
+    423|       return tdxEMA(this.expectNumberArray(this.visitExpression(node.a…
+    424|     }
+ ❯ Interpreter.visitExpression web/src/formula-engine/interpreter/Interpreter.ts:230:21
+ ❯ Interpreter.visitOutputDeclaration web/src/formula-engine/interpreter/Interpreter.ts:206:24
+ ❯ Interpreter.visitStatement web/src/formula-engine/interpreter/Interpreter.ts:112:14
+ ❯ Interpreter.visitProgram web/src/formula-engine/interpreter/Interpreter.ts:98:12
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:168:17
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:137:17
+ ❯ server/test/formula-native-ema.test.ts:36:14
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/60]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  5 failed | 12 passed (17)
+   Start at  21:53:48
+   Duration  1.45s (transform 687ms, setup 0ms, import 974ms, tests 281ms, environment 0ms)
+

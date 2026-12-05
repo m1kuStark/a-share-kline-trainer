@@ -1,0 +1,51 @@
+schema_version: "harness-matrix-v2"
+module: "m9-native-ma"
+spec_source: "docs/work-items/tasks/M9-NATIVE-MA-01.md"
+axes:
+  surface: ["engine", "workbench", "evidence"]
+rows:
+  - id: "TMA-PRINT"
+    axes: {surface: "engine"}
+    ears: "WHEN 显式通达信 MA 求均值 THE SYSTEM SHALL 多根窗口按本根向前逐项累计单精度输入、和及结果；单根保持输入，旧方言及裸股手数不改"
+    oracle: "二进制 2^24 邻域手算；原表的三个具名列"
+    test_ids:
+      - "server/test/formula-native-ma.test.ts::TMA-PRINT adds the newest sample first with binary32 inputs, sum and quotient only in the TDX dialect"
+    status: "covered"
+  - id: "TMA-WINDOW"
+    axes: {surface: "engine"}
+    ears: "WHEN 本根周期或窗口数据缺失 THE SYSTEM SHALL 留空；正整数周期逐根生效，不从未来补值，也不沿用首根周期"
+    oracle: "独立小数列、短前缀、内部空洞与非整数反例"
+    test_ids:
+      - "server/test/formula-native-ma.test.ts::TMA-WINDOW resolves N at the observed bar and does not replace missing periods or samples"
+    status: "covered"
+  - id: "TMA-AXIS"
+    axes: {surface: "engine"}
+    ears: "WHEN 上游临时序列长度与真实行情前缀不等 THE SYSTEM SHALL 以当次已披露柱数为轴，在轴内保留缺失，不读取或产出额外柱位"
+    oracle: "COUNT 暖机长于前缀时依次披露 1 至 6 根，或轴内缺数据/缺周期的手算短列"
+    test_ids:
+      - "server/test/formula-native-ma.test.ts::TMA-AXIS ignores phantom warmup slots and emits one value for each disclosed bar"
+    status: "covered"
+  - id: "TMA-PARAM"
+    axes: {surface: "workbench"}
+    ears: "WHEN 用户以非默认参数试算并核对导出 THE SYSTEM SHALL 按有效参数算出空值和值；与外部设置不符则拒绝比较"
+    oracle: "有非默认参数的手算输入与真实 Edge 操作；不冒充原生导出"
+    test_ids:
+      - "server/test/formula-native-ma.test.ts::TMA-PARAM uses the trial length without mutating the default, retaining all leading empty cells"
+      - "e2e/formula-export-compare.spec.ts::带参均线按三根试算保留暖机空值，昨均量按终端精度打印"
+    status: "covered"
+  - id: "TMA-WITNESS"
+    axes: {surface: "evidence"}
+    ears: "WHEN 核对原表独立输出 THE SYSTEM SHALL 保留全部日期、暖机空值，按打印文本逐格核对；一格不同不得称为全匹配"
+    oracle: "散列固定的未修改原件与明确映射；变更一分钱或一格暖机掩码的负控必须报错"
+    test_ids:
+      - "server/test/formula-native-ma.test.ts::TMA-WITNESS distinguishes printed digits, matched warmup masks and a displaced zero"
+      - "server/test/formula-native-ma.test.ts::TMA-LOCAL matches three verified native columns on every date and rejects single-cell controls"
+    status: "covered"
+  - id: "TMA-LIVE"
+    axes: {surface: "workbench"}
+    ears: "WHEN 同轴工作台按缺省参数挂图、试算并保存 THE SYSTEM SHALL 保持原保存时机，TDX 多根均值与独立单精度期望严格相等；旧方言挂图仍等于双精度平均"
+    oracle: "原有 IDE 保存与失效契约不动；同次原表及预计算真值、独立算术和旧方言 UI 路径"
+    test_ids:
+      - "e2e/formula-studio.spec.ts::同轴试算与保存分开，缺时钟只清草稿"
+      - "e2e/formula-studio.spec.ts::工作台的旧方言挂图保留原双精度均值，试算不改已保存指标"
+    status: "covered"

@@ -5,7 +5,7 @@
   "id": "CHART-RULER-02",
   "title": "右拖唯一统计与自由精确价格尺",
   "owner": "integrator",
-  "state": "review",
+  "state": "closed",
   "milestone": "M6",
   "base_commit": "88a315fd890492c28f90c63c1d571a1268825037",
   "summary": "右拖唯一统计与自由精确价格尺",

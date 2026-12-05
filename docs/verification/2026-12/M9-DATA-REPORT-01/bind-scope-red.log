@@ -1,0 +1,151 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-capabilities.test.ts (12 tests | 1 failed | 11 skipped) 35ms
+   × DATA-BIND-SCOPE never expands a helper used only inside a fixed argument 34ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+AssertionError: expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(2 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -1,8 +1,8 @@
+  {
+    "dependencies": {
+-     "complete": true,
++     "complete": false,
+      "firstMissing": null,
+    },
+    "error": {
+      "message": StringMatching /固定/,
+    },
+
+ ❯ server/test/formula-capabilities.test.ts:141:100
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/13]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+AssertionError: expected [ { field: 'FROMOPEN', …(7) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "axis": "1D",
++     "field": "FROMOPEN",
++     "kind": "data",
++     "origin": "helper",
++     "purpose": "开盘后经过的分钟",
++     "reason": "日、周、月 K 不包含盘中时钟",
++     "source": "盘中交易时钟",
++     "state": "unavailable",
++   },
++ ]
+
+ ❯ server/test/formula-capabilities.test.ts:142:65
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/13]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+AssertionError: expected '公式「ROOT」求值失败：已聚合的 1W 数据不能求 #DAY，请切到日线…' to match /固定/
+
+- Expected:
+/固定/
+
++ Received:
+"公式「ROOT」求值失败：已聚合的 1W 数据不能求 #DAY，请切到日线提供日线明细"
+
+ ❯ server/test/formula-capabilities.test.ts:141:71
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/13]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+AssertionError: expected { ok: false, error: { …(2) }, …(2) } to match object { ok: false, error: { …(1) }, …(1) }
+(2 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -2,9 +2,9 @@
+    "dependencies": {
+      "complete": true,
+      "firstMissing": null,
+    },
+    "error": {
+-     "message": StringMatching /固定/,
++     "message": "运行错误：已聚合的 1W 数据不能求 #DAY，请切到日线提供日线明细",
+    },
+    "ok": false,
+  }
+
+ ❯ server/test/formula-capabilities.test.ts:141:100
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/13]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+AssertionError: expected [ { field: 'FROMOPEN', …(7) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "axis": "1W",
++     "field": "FROMOPEN",
++     "kind": "data",
++     "origin": "helper",
++     "purpose": "开盘后经过的分钟",
++     "reason": "日、周、月 K 不包含盘中时钟",
++     "source": "盘中交易时钟",
++     "state": "unavailable",
++   },
++ ]
+
+ ❯ server/test/formula-capabilities.test.ts:142:65
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/13]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument
+AssertionError: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ server/test/formula-capabilities.test.ts:145:159
+    143|  }
+    144|  for(const src of ['V:EMA(C,HLP.X());','V:FROMOPEN(HLP.X());']){
+    145|    const {preview:p}=both(src,'1D',true,'tdx-a-share-v1');expect.soft(…
+       |                                                                                                                                                               ^
+    146|    expect.soft(record(p).firstMissing).toBeNull();
+    147|  }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/13]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 11 skipped (12)
+   Start at  22:06:13
+   Duration  941ms (transform 450ms, setup 0ms, import 675ms, tests 35ms, environment 0ms)
+

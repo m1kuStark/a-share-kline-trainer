@@ -1,0 +1,14 @@
+{
+  "candidateCard": "review",
+  "sharedRevision": 341,
+  "sharedActiveTask": "M9-DATA-REPORT-01",
+  "integrationEvidenceOnWorkingMain": "7e36136a12dac8e6ee92792ebdbc8efe33489700；v1.3.9 tag 可达",
+  "sharedOldCard": "closed",
+  "committedMainCard": "review",
+  "action": "documented existing difference; old card, main checkout, and shared state not edited by this task",
+  "acceptanceOnWorkingMain": null,
+  "localV139Commit": "9215b88b5172cd829e76e4ca8d59ab7335932833",
+  "mergeIsAncestorOfLocalReleaseExit": 0,
+  "workingMainCard": "closed",
+  "workingMainCardGitStatus": " M docs/work-items/tasks/CHART-ANALYSIS-01.md"
+}

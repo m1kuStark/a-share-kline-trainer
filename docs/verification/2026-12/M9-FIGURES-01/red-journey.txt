@@ -1,0 +1,53 @@
+
+Running 2 tests using 1 worker
+
+(node:62340) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 e2e\formula-figures.spec.ts:30:1 › FIG-JOURNEY main and sub figures paint real chart pixels and leave native panes and price scale intact (21.5s)
+(node:54808) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  2 e2e\formula-figures.spec.ts:43:1 › FIG-JOURNEY both editor entries preview installed weekly history and display actual styled figures (8.0s)
+
+
+  1) e2e\formula-figures.spec.ts:30:1 › FIG-JOURNEY main and sub figures paint real chart pixels and leave native panes and price scale intact
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 50
+    Received:   0
+
+    Call Log:
+    - Timeout 15000ms exceeded while waiting on the predicate
+
+      30 | test('FIG-JOURNEY main and sub figures paint real chart pixels and leave native panes and price scale intact',async({page})=>{
+      31 |   await start(page)
+    > 32 |   await expect.poll(()=>colorPixels(page,'.chart-host canvas',[23,93,195])).toBeGreaterThan(50)
+         |                                                                             ^
+      33 |   await expect.poll(()=>colorPixels(page,'.chart-host canvas',[195,23,93])).toBeGreaterThan(50)
+      34 |   const natives=await page.evaluate(()=>({panes:(window as any).__trainerChart.indicatorPanes(),range:(window as any).__trainerChart.yRange(),ma:(window as any).__trainerChart.ma()?.periods}))
+      35 |   expect(natives.panes).toEqual(expect.arrayContaining(['VOL','MACD'])); expect(natives.ma).toContain(144); expect(natives.range.to).toBeLessThan(100000)
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-figures.spec.ts:32:77
+
+    Error Context: .runs\run-9d91ec52-7db2-4bc8-96bb-3da1754429cd\artifacts\test-results\formula-figures-FIG-JOURNE-f72f4-anes-and-price-scale-intact\error-context.md
+
+  2) e2e\formula-figures.spec.ts:43:1 › FIG-JOURNEY both editor entries preview installed weekly history and display actual styled figures
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "1W"
+    Received: undefined
+
+      54 |     const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/formulas/evaluate')
+      55 |     await dialog.getByRole('button',{name:'预览',exact:true}).click(); const r=await response
+    > 56 |     expect(r.request().postDataJSON().timeframe).toBe('1W'); expect(r.status()).toBe(200)
+         |                                                  ^
+      57 |     const payload=await r.json(); expect(payload.ok).toBe(true); expect(payload.bars.map((b:{date:string})=>b.date)).toEqual(weekly.slice(-120).map(b=>b.date))
+      58 |     expect(payload.outputs[0].data.at(-1)).toBeCloseTo(mean,8)
+      59 |     await expect(dialog.getByLabel('公式预览',{exact:true})).toContainText(`长均（${mean.toFixed(3)}）`)
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-figures.spec.ts:56:50
+
+    Error Context: .runs\run-9d91ec52-7db2-4bc8-96bb-3da1754429cd\artifacts\test-results\formula-figures-FIG-JOURNE-9bc5f-splay-actual-styled-figures\error-context.md
+
+  2 failed
+    e2e\formula-figures.spec.ts:30:1 › FIG-JOURNEY main and sub figures paint real chart pixels and leave native panes and price scale intact
+    e2e\formula-figures.spec.ts:43:1 › FIG-JOURNEY both editor entries preview installed weekly history and display actual styled figures

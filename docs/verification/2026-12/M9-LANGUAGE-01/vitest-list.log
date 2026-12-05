@@ -1,0 +1,16 @@
+server/test/formula-language.test.ts > LANG-LAYOUT LF and CRLF are trivia between tokens but do not end a statement
+server/test/formula-language.test.ts > LANG-EMPTY semicolons between statements produce neither outputs nor drawing events
+server/test/formula-language.test.ts > LANG-ERROR malformed syntax points to the original token even after a comment or blank lines
+server/test/formula-language.test.ts > LANG-BIND user indicators compose by output and positional arguments without rewriting their definitions
+server/test/formula-language.test.ts > LANG-GUARD invalid references fail explicitly and do not poison subsequent evaluations
+server/test/formula-language.test.ts > LANG-CATALOG builtins and helpers share reference syntax and arguments stay visible to static checks
+server/test/formula-language.test.ts > LANG-DECOR recognized postfix style tokens decorate outputs and drawings but not operands
+server/test/formula-language.test.ts > LANG-PERIOD bar counts use only the current disclosed prefix with or without parentheses
+server/test/formula-language.test.ts > LANG-OFFSET backward references use each disclosed offset and never borrow a later bar
+server/test/formula-language.test.ts > LANG-ORIGIN fixed arguments follow the actual identifier binding even on a flat or single bar
+server/test/formula-language.test.ts > LANG-INVALID-OFFSET distinguishes an invalid fixed offset from a missing event
+server/test/formula-language.test.ts > LANG-ROUTE provider fallback on a partial builtin keeps the auxiliary axis guard
+server/test/formula-language.test.ts > LANG-PROVIDER legacy providers keep native parameterized calls without dropping the arguments
+server/test/formula-language.test.ts > LANG-CACHE reused catalogue reads the current bar prefix and same-length price revision
+server/test/formula-language.test.ts > LANG-NAMESTYLE style-like indicator names stay callable and malformed postfix colors fail
+server/test/formula-language.test.ts > LANG-SCALAR positional scalar binding does not require a price bar

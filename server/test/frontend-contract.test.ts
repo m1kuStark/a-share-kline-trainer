@@ -277,7 +277,7 @@ describe('M2 chart interaction contract', () => {
     expect(chart).toContain("name: 'KDJ', styles: builtinLineStyles('KDJ', theme.value)")
     expect(chart).toContain("name: 'MACD', styles: builtinLineStyles('MACD', theme.value)")
     // 开关：任一副图偏好切换立即生效（watch），并且不发 chart.viewport（非用户导航）
-    expect(chart).toMatch(/watch\(\[appKdjSubchart, appVolSubchart, appMacdSubchart\], \(\) => \{ applySubchartPanes\(\); scheduleChartCapture\(\) \}\)/)
+    expect(chart).toMatch(/watch\(\[appKdjSubchart, appVolSubchart, appMacdSubchart\], \(\) => \{ if \(!props\.paneSelection\) applySubchartPanes\(\); scheduleChartCapture\(\) \}\)/)
     // 副图同等语义：paneName/actualPaneId 两处判定都纳入 KDJ（画线持久化与录像 paneHeights 的语义名）
     expect(chart.match(/\['VOL', 'MACD', 'KDJ'\]/g)?.length).toBeGreaterThanOrEqual(2)
     // 录像回放边界：目标副图当前不存在时跳过该项，不得把副图高度写回主图
@@ -290,18 +290,24 @@ describe('M2 chart interaction contract', () => {
     expect(chart).toMatch(/indicatorPanes: \(\) => \(chart\?\.getPaneOptions\(\) as Array<\{ id: string \}> \?\? \[\]\)/)
   })
 
-  it('moves the KDJ/VOL/MACD toggles into the period row with independent persisted preferences (M6-04)', async () => {
+  it('replaces the training header toggles with per-pane indicator selectors (M6-04 -> M9-IDE-02)', async () => {
     const chart = await readFile(chartPath, 'utf8')
     const training = await readFile(trainingPath, 'utf8')
     const app = await readFile(appPath, 'utf8')
     const appSettings = await readFile(new URL('../../web/src/appSettings.ts', import.meta.url), 'utf8')
-    // 三开关与周期按钮（日K/周K/月K）同行同区（股票信息条内），aria-pressed 语义保留
-    expect(training).toMatch(/<div class="indicator-toggles" role="group" aria-label="副图指标开关">/)
-    expect(training).toMatch(/:aria-pressed="item\.enabled\.value \? 'true' : 'false'"/)
-    expect(training).toMatch(/@click="item\.toggle\(!item\.enabled\.value\)"/)
-    expect(training).toMatch(/\{ name: 'VOL', label: '[^']+', enabled: appVolSubchart, toggle: setVolSubchart \}/)
-    expect(training).toMatch(/\{ name: 'MACD', label: '[^']+', enabled: appMacdSubchart, toggle: setMacdSubchart \}/)
-    expect(training).toMatch(/\{ name: 'KDJ', label: '[^']+', enabled: appKdjSubchart, toggle: setKdjSubchart \}/)
+    // 旧的 VOL/MACD/KDJ 顶栏开关与「公式管理」按钮已移除；改由每个窗格左上角的选择器切换。
+    expect(training).not.toMatch(/indicatorToggles|formula-workbench-button|open-formula-management/)
+    expect(training).toMatch(/:pane-selection="chartPaneSelection"/)
+    expect(training).toMatch(/reconcileChartPaneFormulas\(formulas\.value\)/)
+    expect(training).toMatch(/selectedFormulaIds: activeFormulaIds\.value/)
+    expect(chart).toMatch(/paneSelection\?: ChartPaneSelection \| null/)
+    expect(chart).toMatch(/class="pane-selector-button"[^>]*aria-haspopup="menu"/)
+    expect(chart).toMatch(/role="menuitemradio"/)
+    expect(chart).toMatch(/BUILTIN_SUB_INDICATORS/)
+    expect(chart).toMatch(/selectMainIndicator\(/)
+    expect(chart).toMatch(/selectSubIndicator\(/)
+    // 训练页仅保留「多空反转」视图开关
+    expect(training).toMatch(/<div class="indicator-toggles" role="group" aria-label="图表视图开关">/)
     // 顶栏原 KDJ 按钮删除（"记录操作/导出录制/TD 状态"等顶栏元素不动）
     expect(app).not.toMatch(/kdj-toggle|appKdjSubchart|setKdjSubchart/)
     expect(app).toMatch(/class="top-actions"/)
@@ -320,6 +326,40 @@ describe('M2 chart interaction contract', () => {
     expect(appSettings).toMatch(/storage\.setItem\(MACD_SUBCHART_STORAGE_KEY, enabled \? '1' : '0'\)/)
     // 回放 paneHeights 守卫沿用 KDJ 机制：目标窗格不存在（任一偏好关闭）即跳过该项
     expect(chart).toMatch(/if \(name !== 'candle_pane' && actualPaneId\(name\) === 'candle_pane'\) continue/)
+  })
+
+  it('keeps the built-in pane legend clear of the pane selector buttons and restores the library default without a selection', async () => {
+    const chart = await readFile(chartPath, 'utf8')
+    const layout = await readFile(new URL('../../web/src/chartPaneLayout.ts', import.meta.url), 'utf8')
+    // 偏移常量由按钮几何推导（不变量断言与独立 oracle 在 chart-pane-layout.test.ts）
+    expect(layout).toMatch(/export function paneSelectorLegendOffset\(/)
+    expect(chart).toMatch(/import \{[^}]*paneSelectorLegendOffset[^}]*\} from '\.\.\/chartPaneLayout'/)
+    expect(chart).toMatch(/const KLINECHARTS_DEFAULT_CANDLE_TOOLTIP_OFFSET = 4/)
+    // 两个键必须同时设：只设 indicator 那个主图图例不会动（2026-12-05 实测）
+    expect(chart).toMatch(/function applyLegendOffset\(offset: number\): void \{[\s\S]*?chart\.setStyles\(\{ indicator: \{ tooltip: \{ offsetLeft: offset \} \}, candle: \{ tooltip: \{ offsetLeft: offset \} \} \}\)/)
+    // 偏移按实际按钮宽度取（渲染后量一次），不是固定按 CSS 上限
+    expect(chart).toMatch(/paneSelectorLegendOffset\(Math\.max\(\.\.\.widths\)\)/)
+    expect(chart).toMatch(/watch\(paneSelectors, \(\) => \{ syncLegendOffsetWithButtons\(\) \}, \{ flush: 'post' \}\)/)
+    // 主图图例由 CandleTooltipView 绘制（读 candle.tooltip.offsetLeft），副图由 IndicatorTooltipView 绘制
+    // （读 indicator.tooltip.offsetLeft）：两个键都必须设；只设 indicator 那个主图图例不会动（2026-12-05 实测）。
+    // 回放/旧口径：副图回 0（既有口径），主图回库默认 4（本轮之前产品从未写过 candle 键）
+    expect(chart).toMatch(/candle: \{ tooltip: \{ offsetLeft: KLINECHARTS_DEFAULT_CANDLE_TOOLTIP_OFFSET \} \}/)
+    expect(chart).toMatch(/indicator: \{ tooltip: \{ offsetLeft: 0 \} \}/)
+    // 按钮几何与纯函数常量同源：改样式必须同步改常量
+    expect(chart).toMatch(/\.pane-selector-button \{[^}]*max-width: 136px/)
+    expect(chart).toMatch(/left: Math\.max\(4, rect\.left \+ 6\)/)
+  })
+
+  it('repositions pane selector buttons after the chart re-lays out panes on a host resize', async () => {
+    const chart = await readFile(chartPath, 'utf8')
+    // wrap 的 ResizeObserver 回调早于 klinecharts 窗格重排，只观察它会读到旧 rect（实测副图按钮滞后 106px）。
+    expect(chart).toMatch(/function observePaneSelectorPanes\(\): void \{[\s\S]*?paneSelectorObserver\.observe\(dom\)/)
+    // 宿主尺寸变化后，在库重排完成的那一帧再量一次
+    expect(chart).toMatch(/function settlePaneSelectors\(\): void \{[\s\S]*?bumpPaneSelectors\(\)/)
+    expect(chart).toMatch(/markerResizeObserver = new ResizeObserver\(\(\) => \{[^}]*settlePaneSelectors\(\)/)
+    // 普通四窗格分支也必须触发重算（原来直接 return，三个副图按钮停在旧位置）
+    const ordinary = chart.slice(chart.indexOf('if (!subs.some(pane => formulaPanes.has(pane.id)))'), chart.indexOf('originalMainMinHeight ??='))
+    expect(ordinary).toMatch(/bumpPaneSelectors\(\)/)
   })
 
   it('shows a dwell-triggered hover card with OHLC and pct, replacing the badge; the corner legend keeps MA only (M6-03)', async () => {
@@ -362,7 +402,8 @@ describe('M2 chart interaction contract', () => {
     expect(chart).toMatch(/\.hover-card-value\.pct-up \{ color: #ef4444;/)
     expect(chart).toMatch(/\.hover-card-value\.pct-down \{ color: #16a34a;/)
     expect(chart).toMatch(/\.hover-card-value\.pct-flat \{ color: #94a3b8;/)
-    expect(chart).toMatch(/\.hover-card \{[^}]*background: var\(--surface-background, #fff\)/)
+    // UIUX-2026-12-05 起悬浮卡走材质令牌 --material-float-bg（同为深浅两套定义），原意「背景随主题令牌」不变
+    expect(chart).toMatch(/\.hover-card \{[^}]*background: var\(--(surface-background|material-float-bg), #fff\)/)
     // 左上角只留均线（CARD-CORNER-MA-ONLY）：candle legend 模板返回空，OHLC 不再出现于左上角；
     // MA(25,60,144) 数值走库内 indicator tooltip legend（默认 showRule 'always'），不受 candle legend 影响
     const legendBlock = themeSource.match(/candleLegendTemplate[\s\S]{0,300}/)?.[0] ?? ''
@@ -504,6 +545,8 @@ describe('M2 chart interaction contract', () => {
     expect(training).not.toMatch(/motion-toggle|动效开关/)
     // 设置面板：分栏结构可扩展（activeSection 增 'animation' 档；nav 按钮平铺追加）
     expect(settings).toMatch(/'defaults' \| 'preferences' \| 'animation' \| 'data'/)
+    // M9-IDE-02：公式管理不再藏在设置里，设置面板保留其余分栏。
+    expect(settings).not.toMatch(/>公式指标<\/button>|FormulaSettings/)
     expect(settings).toMatch(/activeSection = 'animation'">动画效果<\/button>/)
     expect(settings).toMatch(/aria-label="动画效果"/)
     // 首项"数字滚动动效"开关：读 appOdoMotion、切换 setOdoMotion（即改即生效，localStorage）
@@ -519,9 +562,19 @@ describe('M2 chart interaction contract', () => {
     // devDependencies 于 PACK-01（桌面 exe 形态）按派发简报授权新增 electron＋electron-builder，
     // 均为构建工具链，不进生产依赖；dependencies 于 PACK-04（更新通道整合）按派发简报显式授权
     // 新增 electron-updater（桌面主进程运行时依赖，随 exe 打包；ODO 动效自身仍零依赖）。
+    // M9-04A：服务端公式引擎 bundle 需构建期 esbuild（devDependency，构建工具链，不进生产依赖），
+    // 用户 2026-11-16 拍板默认方案；引擎源码仍唯一在 web/src/formula-engine，不新增运行时依赖。
+    // M9-04A：devDependencies 增加构建期 esbuild（引擎 bundle 工具链，非运行时依赖；用户 2026-11-16 拍板）
+    // M9-IDE-02：devDependencies 增加 CodeMirror 6 编辑器栈（MIT，构建期打包进前端产物，
+    // 不进生产依赖）；公式 IDE 的语法高亮/补全/诊断复用官方语言服务扩展。
     const raw = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8')) as { dependencies: Record<string, string>; devDependencies: Record<string, string> }
     expect(Object.keys(raw.dependencies).sort()).toEqual(['@fastify/cors', '@fastify/static', 'electron-updater', 'fastify', 'klinecharts', 'lucide-vue-next', 'pinia', 'pinyin-pro', 'vue'])
-    expect(Object.keys(raw.devDependencies).sort()).toEqual(['@playwright/test', '@types/node', '@vitejs/plugin-vue', 'concurrently', 'electron', 'electron-builder', 'esbuild', 'tsx', 'typescript', 'vite', 'vitest', 'vue-tsc'])
+    expect(Object.keys(raw.devDependencies).sort()).toEqual([
+      '@codemirror/autocomplete', '@codemirror/commands', '@codemirror/language', '@codemirror/lint',
+      '@codemirror/search', '@codemirror/state', '@codemirror/view', '@lezer/highlight',
+      '@playwright/test', '@types/node', '@vitejs/plugin-vue', 'codemirror', 'concurrently', 'electron',
+      'electron-builder', 'esbuild', 'tsx', 'typescript', 'vite', 'vitest', 'vue-tsc',
+    ])
   })
 
   it('keeps the blind toggle out of the creation form (V1 shows stock info openly)', async () => {
@@ -578,7 +631,9 @@ describe('M2 chart interaction contract', () => {
     expect(source).toMatch(/clampBarSpace\(/)
     expect(source).toMatch(/type === 'forward'/)
     expect(source).toMatch(/async function loadEarlierBars\(/)
-    expect(source).toMatch(/fetchEarlier\?: \(before: string, count: number\) =>/)
+    expect(source).toMatch(/fetchEarlier\?: \(before: string, count: number, timeframe: Timeframe\) =>/)
+    expect(source).toMatch(/loadEarlierBars\(callback, timeframe, version\)/)
+    expect(source).toMatch(/await props\.fetchEarlier\(first\.date, [^\n]+, timeframe\)/)
     expect(source).toMatch(/loadedData = \[\.\.\.older, \.\.\.loadedData\]/)
     // date 必须随 KLineData 保留，否则 before 参数丢失导致重复加载整个窗口
     expect(source).toMatch(/volume: bar\.volume, date: bar\.date \}/)
@@ -697,5 +752,16 @@ describe('M4 history/report interaction contract', () => {
     expect(api).toMatch(/-ReferencedAssemblies \$formsAssembly/)
     expect(api).toMatch(/ShowDialog\(\[HwndOwner\]::new\(\$owner\)\)/)
     expect(api).toMatch(/cancelActiveDirectoryPicker/)
+  })
+
+  it('UIUX-2026-12-05：材质令牌在深浅两套主题都有定义，且有实色回退', async () => {
+    const tokens = await readFile(new URL('../../web/src/tokens.css', import.meta.url), 'utf8')
+    expect(tokens).toMatch(/--material-float-bg: rgba\(255, 255, 255/)
+    expect(tokens).toMatch(/--material-bar-bg: rgba\(243, 246, 244/)
+    expect(tokens).toMatch(/body\.dark \{[\s\S]*?--material-float-bg: rgba\(38, 38, 38/)
+    expect(tokens).toMatch(/body\.dark \{[\s\S]*?--material-bar-bg: rgba\(32, 32, 32/)
+    // 不支持模糊或用户要求减少透明度时，材质退回实色、模糊半径归零
+    expect(tokens).toMatch(/@supports not \(\(backdrop-filter: blur\(1px\)\)/)
+    expect(tokens).toMatch(/prefers-reduced-transparency: reduce/)
   })
 })

@@ -1,0 +1,113 @@
+
+> a-share-kline-trainer@1.3.9 test
+> vitest run --config server/vitest.config.ts && npm run test:desktop
+
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+{"level":30,"time":1796132899715,"pid":67936,"hostname":"StarkDu","msg":"Server listening at http://127.0.0.1:4283"}
+{"level":30,"time":1796132900161,"pid":67936,"hostname":"StarkDu","msg":"Server listening at http://127.0.0.1:4288"}
+{"level":30,"time":1796132937114,"pid":67936,"hostname":"StarkDu","msg":"Server listening at http://127.0.0.1:14244"}
+{"level":30,"time":1796132937134,"pid":67936,"hostname":"StarkDu","reqId":"req-1","req":{"method":"PUT","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937141,"pid":67936,"hostname":"StarkDu","reqId":"req-2","req":{"method":"GET","url":"/api/trainings/history","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937142,"pid":67936,"hostname":"StarkDu","reqId":"req-3","req":{"method":"PUT","url":"/api/settings/app","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937143,"pid":67936,"hostname":"StarkDu","reqId":"req-4","req":{"method":"GET","url":"/api/trainings/history","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937144,"pid":67936,"hostname":"StarkDu","reqId":"req-5","req":{"method":"PUT","url":"/api/settings/app","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937144,"pid":67936,"hostname":"StarkDu","reqId":"req-6","req":{"method":"GET","url":"/api/trainings/history","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937144,"pid":67936,"hostname":"StarkDu","reqId":"req-7","req":{"method":"PUT","url":"/api/settings/app","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937145,"pid":67936,"hostname":"StarkDu","reqId":"req-8","req":{"method":"GET","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937146,"pid":67936,"hostname":"StarkDu","reqId":"req-9","req":{"method":"PUT","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937148,"pid":67936,"hostname":"StarkDu","reqId":"req-a","req":{"method":"GET","url":"/api/trainings/history","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937148,"pid":67936,"hostname":"StarkDu","reqId":"req-b","req":{"method":"GET","url":"/api/trainings/history","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937149,"pid":67936,"hostname":"StarkDu","reqId":"req-c","req":{"method":"GET","url":"/api/trainings/history","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937149,"pid":67936,"hostname":"StarkDu","reqId":"req-d","req":{"method":"PUT","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937150,"pid":67936,"hostname":"StarkDu","reqId":"req-e","req":{"method":"PUT","url":"/api/settings/app","host":"review-example.invalid:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937151,"pid":67936,"hostname":"StarkDu","reqId":"req-f","req":{"method":"PUT","url":"/api/settings/app","host":"127.0.0.1.review-example.invalid:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937151,"pid":67936,"hostname":"StarkDu","reqId":"req-g","req":{"method":"GET","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937152,"pid":67936,"hostname":"StarkDu","reqId":"req-h","req":{"method":"PUT","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937159,"pid":67936,"hostname":"StarkDu","reqId":"req-i","req":{"method":"GET","url":"/api/health","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1","remotePort":14247},"msg":"incoming request"}
+{"level":30,"time":1796132937160,"pid":67936,"hostname":"StarkDu","reqId":"req-i","res":{"statusCode":200},"responseTime":0.8856999999843538,"msg":"request completed"}
+{"level":30,"time":1796132937163,"pid":67936,"hostname":"StarkDu","reqId":"req-j","req":{"method":"POST","url":"/api/setup/save-choice","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1","remotePort":14247},"msg":"incoming request"}
+{"level":30,"time":1796132937165,"pid":67936,"hostname":"StarkDu","reqId":"req-k","req":{"method":"PUT","url":"/api/settings/app","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937166,"pid":67936,"hostname":"StarkDu","reqId":"req-l","req":{"method":"GET","url":"/api/settings/app","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937167,"pid":67936,"hostname":"StarkDu","reqId":"req-m","req":{"method":"PUT","url":"/api/settings/app","host":"localhost:5173","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937168,"pid":67936,"hostname":"StarkDu","reqId":"req-n","req":{"method":"GET","url":"/api/settings/app","host":"localhost:5173","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937168,"pid":67936,"hostname":"StarkDu","reqId":"req-o","req":{"method":"PUT","url":"/api/settings/app","host":"[::1]:5173","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937169,"pid":67936,"hostname":"StarkDu","reqId":"req-p","req":{"method":"GET","url":"/api/settings/app","host":"[::1]:5173","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937169,"pid":67936,"hostname":"StarkDu","reqId":"req-q","req":{"method":"POST","url":"/api/setup/control/prepare","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937170,"pid":67936,"hostname":"StarkDu","reqId":"req-1","res":{"statusCode":200},"responseTime":6.48410000000149,"msg":"request completed"}
+{"level":30,"time":1796132937171,"pid":67936,"hostname":"StarkDu","reqId":"req-r","req":{"method":"PUT","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937172,"pid":67936,"hostname":"StarkDu","reqId":"req-s","req":{"method":"PUT","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937173,"pid":67936,"hostname":"StarkDu","reqId":"req-t","req":{"method":"OPTIONS","url":"/api/settings/app","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937174,"pid":67936,"hostname":"StarkDu","reqId":"req-u","req":{"method":"PUT","url":"/api/settings/app","host":"127.0.0.1:14244","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937174,"pid":67936,"hostname":"StarkDu","reqId":"req-v","req":{"method":"GET","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937175,"pid":67936,"hostname":"StarkDu","reqId":"req-w","req":{"method":"PUT","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937269,"pid":67936,"hostname":"StarkDu","reqId":"req-2","res":{"statusCode":403},"responseTime":0.34279999998398125,"msg":"request completed"}
+{"level":30,"time":1796132937271,"pid":67936,"hostname":"StarkDu","reqId":"req-3","res":{"statusCode":403},"responseTime":0.17710000002989545,"msg":"request completed"}
+{"level":30,"time":1796132937273,"pid":67936,"hostname":"StarkDu","reqId":"req-4","res":{"statusCode":403},"responseTime":0.17999999999301508,"msg":"request completed"}
+{"level":30,"time":1796132937275,"pid":67936,"hostname":"StarkDu","reqId":"req-5","res":{"statusCode":403},"responseTime":0.176099999982398,"msg":"request completed"}
+{"level":30,"time":1796132937276,"pid":67936,"hostname":"StarkDu","reqId":"req-6","res":{"statusCode":403},"responseTime":0.1466999999829568,"msg":"request completed"}
+{"level":30,"time":1796132937278,"pid":67936,"hostname":"StarkDu","reqId":"req-7","res":{"statusCode":403},"responseTime":0.17310000001452863,"msg":"request completed"}
+{"level":30,"time":1796132937280,"pid":67936,"hostname":"StarkDu","reqId":"req-8","res":{"statusCode":200},"responseTime":0.3329999999841675,"msg":"request completed"}
+{"level":30,"time":1796132937282,"pid":67936,"hostname":"StarkDu","reqId":"req-9","res":{"statusCode":200},"responseTime":1.1894999999785796,"msg":"request completed"}
+{"level":30,"time":1796132937283,"pid":67936,"hostname":"StarkDu","reqId":"req-a","res":{"statusCode":403},"responseTime":0.20929999998770654,"msg":"request completed"}
+{"level":30,"time":1796132937285,"pid":67936,"hostname":"StarkDu","reqId":"req-b","res":{"statusCode":403},"responseTime":0.14250000001629815,"msg":"request completed"}
+{"level":30,"time":1796132937287,"pid":67936,"hostname":"StarkDu","reqId":"req-c","res":{"statusCode":403},"responseTime":0.17229999997653067,"msg":"request completed"}
+{"level":30,"time":1796132937289,"pid":67936,"hostname":"StarkDu","reqId":"req-d","res":{"statusCode":200},"responseTime":0.8555000000051223,"msg":"request completed"}
+{"level":30,"time":1796132937291,"pid":67936,"hostname":"StarkDu","reqId":"req-e","res":{"statusCode":403},"responseTime":0.21449999994365498,"msg":"request completed"}
+{"level":30,"time":1796132937293,"pid":67936,"hostname":"StarkDu","reqId":"req-f","res":{"statusCode":403},"responseTime":0.10289999999804422,"msg":"request completed"}
+{"level":30,"time":1796132937295,"pid":67936,"hostname":"StarkDu","reqId":"req-g","res":{"statusCode":200},"responseTime":0.17060000001220033,"msg":"request completed"}
+{"level":30,"time":1796132937297,"pid":67936,"hostname":"StarkDu","reqId":"req-h","res":{"statusCode":200},"responseTime":0.8193000000319444,"msg":"request completed"}
+{"level":30,"time":1796132937298,"pid":67936,"hostname":"StarkDu","reqId":"req-j","res":{"statusCode":400},"responseTime":0.8464000000385568,"msg":"request completed"}
+{"level":30,"time":1796132937300,"pid":67936,"hostname":"StarkDu","reqId":"req-k","res":{"statusCode":200},"responseTime":1.2620999999926426,"msg":"request completed"}
+{"level":30,"time":1796132937345,"pid":67936,"hostname":"StarkDu","reqId":"req-l","res":{"statusCode":200},"responseTime":0.19570000004023314,"msg":"request completed"}
+{"level":30,"time":1796132937346,"pid":67936,"hostname":"StarkDu","reqId":"req-m","res":{"statusCode":200},"responseTime":0.5338999999803491,"msg":"request completed"}
+{"level":30,"time":1796132937349,"pid":67936,"hostname":"StarkDu","reqId":"req-n","res":{"statusCode":200},"responseTime":0.1690999999991618,"msg":"request completed"}
+{"level":30,"time":1796132937551,"pid":67936,"hostname":"StarkDu","reqId":"req-o","res":{"statusCode":200},"responseTime":0.5364999999874271,"msg":"request completed"}
+{"level":30,"time":1796132937559,"pid":67936,"hostname":"StarkDu","reqId":"req-x","req":{"method":"PUT","url":"/api/settings/app","host":"127.0.0.1:14248","remoteAddress":"127.0.0.1","remotePort":14254},"msg":"incoming request"}
+{"level":30,"time":1796132937569,"pid":67936,"hostname":"StarkDu","reqId":"req-y","req":{"method":"GET","url":"/api/settings/app","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1796132937571,"pid":67936,"hostname":"StarkDu","reqId":"req-p","res":{"statusCode":200},"responseTime":0.46759999997448176,"msg":"request completed"}
+{"level":30,"time":1796132937575,"pid":67936,"hostname":"StarkDu","reqId":"req-q","res":{"statusCode":401},"responseTime":0.9025999999721535,"msg":"request completed"}
+{"level":30,"time":1796132937583,"pid":67936,"hostname":"StarkDu","reqId":"req-r","res":{"statusCode":200},"responseTime":1.2159999999566935,"msg":"request completed"}
+{"level":30,"time":1796132937584,"pid":67936,"hostname":"StarkDu","reqId":"req-s","res":{"statusCode":200},"responseTime":0.478899999987334,"msg":"request completed"}
+{"level":30,"time":1796132937586,"pid":67936,"hostname":"StarkDu","reqId":"req-t","res":{"statusCode":403},"responseTime":0.16670000000158325,"msg":"request completed"}
+{"level":30,"time":1796132937588,"pid":67936,"hostname":"StarkDu","reqId":"req-u","res":{"statusCode":403},"responseTime":0.15850000001955777,"msg":"request completed"}
+{"level":30,"time":1796132937590,"pid":67936,"hostname":"StarkDu","reqId":"req-v","res":{"statusCode":200},"responseTime":0.18449999997392297,"msg":"request completed"}
+{"level":30,"time":1796132937591,"pid":67936,"hostname":"StarkDu","reqId":"req-w","res":{"statusCode":200},"responseTime":0.4753999999957159,"msg":"request completed"}
+{"level":30,"time":1796132937593,"pid":67936,"hostname":"StarkDu","reqId":"req-x","res":{"statusCode":200},"responseTime":3.233700000040699,"msg":"request completed"}
+{"level":30,"time":1796132937599,"pid":67936,"hostname":"StarkDu","reqId":"req-y","res":{"statusCode":200},"responseTime":0.35899999999674037,"msg":"request completed"}
+{"level":30,"time":1796132940120,"pid":67936,"hostname":"StarkDu","msg":"Server listening at http://127.0.0.1:14284"}
+{"level":30,"time":1796132940134,"pid":67936,"hostname":"StarkDu","reqId":"req-1","req":{"method":"GET","url":"/api/health","host":"127.0.0.1:14284","remoteAddress":"127.0.0.1","remotePort":14285},"msg":"incoming request"}
+{"level":30,"time":1796132940138,"pid":67936,"hostname":"StarkDu","reqId":"req-1","res":{"statusCode":200},"responseTime":3.1383999999961816,"msg":"request completed"}
+{"level":30,"time":1796132940147,"pid":67936,"hostname":"StarkDu","reqId":"req-2","req":{"method":"GET","url":"/","host":"127.0.0.1:14284","remoteAddress":"127.0.0.1","remotePort":14286},"msg":"incoming request"}
+{"level":30,"time":1796132940152,"pid":67936,"hostname":"StarkDu","reqId":"req-2","res":{"statusCode":200},"responseTime":4.07829999999376,"msg":"request completed"}
+{"level":30,"time":1796132940573,"pid":67936,"hostname":"StarkDu","msg":"Server listening at http://127.0.0.1:14290"}
+
+ Test Files  215 passed (215)
+      Tests  2846 passed (2846)
+   Start at  21:42:22
+   Duration  443.31s (transform 4.26s, setup 0ms, import 25.05s, tests 816.80s, environment 22ms)
+
+
+> a-share-kline-trainer@1.3.9 test:desktop
+> vitest run --config desktop/vitest.config.ts
+
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+21:49:47 [vite] (ssr) warning: Duplicate key "maxTries" in object literal
+150 |          maxTries: 1,
+151 |          pid: blocker.pid ?? -1,
+152 |          maxTries: 1,
+    |          ^
+153 |        }), 'utf8')
+154 |  
+
+  Plugin: vite:esbuild
+  File: D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD/desktop/test/portable-updater-smoke.test.ts
+
+ Test Files  35 passed (35)
+      Tests  371 passed (371)
+   Start at  21:49:47
+   Duration  25.15s (transform 790ms, setup 0ms, import 2.20s, tests 40.76s, environment 4ms)
+

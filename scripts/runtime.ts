@@ -1,8 +1,8 @@
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { buildRun, createRun, runNode, startServer, type RunManifest } from './runtime/run.js'
-import { prepareJourneySnapshot } from './runtime/snapshot.js'
-import { defaultTdxCandidates, discoverTdxRoot } from '../server/src/tdx/discover.js'
+import { localTdxCandidates, prepareJourneySnapshot } from './runtime/snapshot.js'
+import { discoverTdxRoot } from '../server/src/tdx/discover.js'
 
 /** Return the retained evidence manifest, including after a preview is stopped. */
 export async function runRuntime(root: string, args: string[]): Promise<string> {
@@ -20,7 +20,7 @@ export async function runRuntime(root: string, args: string[]): Promise<string> 
   try {
     const source = process.env.TDX_ROOT?.trim()
     const tdxRoot = command === 'preview'
-      ? (await discoverTdxRoot(source ? [source] : defaultTdxCandidates()))?.root
+      ? (await discoverTdxRoot(localTdxCandidates(source)))?.root
       : source
     run = await createRun(root, command === 'preview' ? 'dev' : 'journey', {
       tdxRoot,

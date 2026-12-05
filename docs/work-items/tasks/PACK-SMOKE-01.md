@@ -5,7 +5,7 @@
   "id": "PACK-SMOKE-01",
   "title": "NSIS 冒烟安装/卸载与 Electron 环境修正",
   "owner": "integrator",
-  "state": "review",
+  "state": "closed",
   "milestone": "M5",
   "base_commit": "54f9dfa",
   "summary": "1.3.8 安装包本身可安装、启动、关窗退出、卸载干净；冒烟失败来自测试自身的四处问题：自定义 /D= 静默安装未带 /currentuser；卸载侧中途只补 /currentuser 又丢了原有的 _?=<installDir>，卸载器 initMultiUser 找不到临时目录登记就按默认目录卸载（仍退出 0），19 项全留；卸载器父进程先退出、清理子进程异步完成，固定等 2s 会把 19 项→9 项→0 项的中间态误判为残留；宿主若继承 ELECTRON_RUN_AS_NODE=1，安装版 Electron 会当作 node 运行，永不创建 server/窗口。修正冒烟：安装 /S /currentuser /D=、卸载 /S /currentuser _?=、残留轮询最多 60s、启动前移除 ELECTRON_RUN_AS_NODE；最终 SMOKE_PASS 388.1s、exit 0。",

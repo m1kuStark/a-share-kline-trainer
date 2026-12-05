@@ -1,0 +1,17 @@
+AssertionError [ERR_ASSERTION]: classify a shadowed quote field as a fixed local counterfactual
++ actual - expected
+
+  [
++   15
+-   5
+  ]
+
+    at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-LANGUAGE-01\mutations.cjs:33:56
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: [Array],
+  expected: [Array],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}

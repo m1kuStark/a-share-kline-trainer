@@ -1,0 +1,2 @@
+已记录 → ../../../ai-harness-lab/harness-state.jsonl
+{"ts":"2026-12-01T18:26:03.772Z","task":"M9-IDE-01","event":"gates","gates":{"binding":"0","unit":"0","build":"0","original-red":"1","input-review-red":"1","parameter-retained-build-red":"1","old-helper-race-regression":"1","helper-race-final":"0","studio-A":"0","formula-B":"1","private-originals":"0","docs-impact":"1","docs-check":"1","docs-status":"1"},"note":"本卡 six covered, open 0, RED 0；现行单测94/94、工作台常规9/9、三原式1/1、普通公式Edge 54/55，旧录像进口超时，未放宽。构建成功；带旧改动的工作树与旧卡两项文档门禁未清；不替用户验收，未合并、打包、推送、发布。"}

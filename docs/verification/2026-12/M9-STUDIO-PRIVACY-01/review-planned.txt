@@ -1,0 +1,6 @@
+矩阵: 4 行 | covered=3 open(未闭合)=1 RED=0
+测试索引: 3083 用例 + 661 describe 组（工作树）
+
+未闭合行（需补测试或用户拍板）:
+  ○ STUDIO-REVIEW-CONTROLS [planned]: IF 公开探针遇到页面关闭或读数行不可见 THE SYSTEM SHALL 报真实故障，不冒充预期超时或成功；无具体业务…
+--strict: 存在 1 个未闭合行，判定失败（不允许"缺绑定仍成功"）

@@ -1,0 +1,543 @@
+{
+  "basis": "Synthetic weekdays, no exchange holidays or true terminal output; differences have no presumed winner. Draw events are not pixel comparisons.",
+  "rows": 175,
+  "hqSHA": "14b1ce9166d91578d8bdda42ec103d81e23c767c",
+  "files": {
+    "umychart.js": "375e5442ff463cb24c182e7a24ddb145ab2ea4e55e7a9bf3faa937a8e49169ac",
+    "umychart.complier.js": "9d6eb6d6a9053c6d05e1cbf65062c6f2a92c8cdaebde5a25ce2be47393ba647f",
+    "umychart.index.data.js": "5a603ea225bec5125e3ef2cf87f588b30a9b7e34f7d619b05d60cd58ab474c5f"
+  },
+  "m9Source": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "report": {
+    "parameter": {
+      "source": "均线:MA(CLOSE,N);",
+      "m9": {
+        "lines": [
+          {
+            "name": "均线",
+            "hidden": false,
+            "method": null,
+            "length": 175,
+            "firstNumeric": 2,
+            "first5": [
+              null,
+              null,
+              10,
+              11,
+              10
+            ],
+            "last": 14
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "hq": {
+        "lines": [
+          {
+            "name": "均线",
+            "hidden": false,
+            "method": null,
+            "hqType": 0,
+            "length": 175,
+            "firstNumeric": 2,
+            "first5": [
+              null,
+              null,
+              10,
+              11,
+              10
+            ],
+            "last": 14
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "pairs": [
+        {
+          "name": "均线",
+          "comparable": 173,
+          "maxAbs": 0,
+          "firstDifferent": null
+        }
+      ]
+    },
+    "drawing": {
+      "source": "量:VOL,VOLSTICK; 比:VOL/REF(VOL,1),NODRAW; STICKLINE(C>O,H,L,2,0),COLORRED; DRAWTEXT(C>O,L,'标'),COLORYELLOW;",
+      "m9": {
+        "lines": [
+          {
+            "name": "量",
+            "hidden": false,
+            "method": "volstick",
+            "length": 175,
+            "firstNumeric": 0,
+            "first5": [
+              100,
+              101.25,
+              102.5,
+              103.75,
+              105
+            ],
+            "last": 317.5
+          },
+          {
+            "name": "比",
+            "hidden": true,
+            "method": null,
+            "length": 175,
+            "firstNumeric": 1,
+            "first5": [
+              null,
+              1.0125,
+              1.0123456790123457,
+              1.0121951219512195,
+              1.0120481927710843
+            ],
+            "last": 1.0039525691699605
+          }
+        ],
+        "drawings": {
+          "STICKLINE": {
+            "count": 133,
+            "first": [
+              1,
+              3,
+              5,
+              7
+            ]
+          },
+          "DRAWTEXT": {
+            "count": 133,
+            "first": [
+              1,
+              3,
+              5,
+              7
+            ]
+          }
+        },
+        "requests": []
+      },
+      "hq": {
+        "lines": [
+          {
+            "name": "量",
+            "hidden": false,
+            "method": "volstick",
+            "hqType": 6,
+            "length": 175,
+            "firstNumeric": 0,
+            "first5": [
+              100,
+              101.25,
+              102.5,
+              103.75,
+              105
+            ],
+            "last": 317.5
+          },
+          {
+            "name": "比",
+            "hidden": true,
+            "method": null,
+            "hqType": 0,
+            "length": 175,
+            "firstNumeric": 0,
+            "first5": [
+              1,
+              1.0125,
+              1.0123456790123457,
+              1.0121951219512195,
+              1.0120481927710843
+            ],
+            "last": 1.0039525691699605
+          }
+        ],
+        "drawings": {
+          "STICKLINE": {
+            "count": 133,
+            "first": [
+              1,
+              3,
+              5,
+              7
+            ]
+          },
+          "DRAWTEXT": {
+            "count": 133,
+            "first": [
+              1,
+              3,
+              5,
+              7
+            ]
+          }
+        },
+        "requests": []
+      },
+      "pairs": [
+        {
+          "name": "量",
+          "comparable": 175,
+          "maxAbs": 0,
+          "firstDifferent": null
+        },
+        {
+          "name": "比",
+          "comparable": 174,
+          "maxAbs": 0,
+          "firstDifferent": {
+            "bar": 0,
+            "m9": null,
+            "hq": 1
+          }
+        }
+      ]
+    },
+    "ema": {
+      "source": "快:EMA(C,3);",
+      "m9": {
+        "lines": [
+          {
+            "name": "快",
+            "hidden": false,
+            "method": null,
+            "length": 175,
+            "firstNumeric": 2,
+            "first5": [
+              null,
+              null,
+              10,
+              11.5,
+              9.75
+            ],
+            "last": 13.714549746083971
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "hq": {
+        "lines": [
+          {
+            "name": "快",
+            "hidden": false,
+            "method": null,
+            "hqType": 0,
+            "length": 175,
+            "firstNumeric": 0,
+            "first5": [
+              10,
+              10.5,
+              9.75,
+              11.375,
+              9.6875
+            ],
+            "last": 13.714549746083971
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "pairs": [
+        {
+          "name": "快",
+          "comparable": 173,
+          "maxAbs": 0.25,
+          "firstDifferent": {
+            "bar": 0,
+            "m9": null,
+            "hq": 10
+          }
+        }
+      ]
+    },
+    "kdj": {
+      "source": "K值:\"KDJ.K\"(5,2,3);",
+      "m9": {
+        "lines": [
+          {
+            "name": "K值",
+            "hidden": false,
+            "method": null,
+            "length": 175,
+            "firstNumeric": 0,
+            "first5": [
+              50,
+              58.333333333333336,
+              41.66666666666667,
+              62.5,
+              38.392857142857146
+            ],
+            "last": 52.302122800220616
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "hq": {
+        "lines": [
+          {
+            "name": "K值",
+            "hidden": false,
+            "method": null,
+            "hqType": 0,
+            "length": 175,
+            "firstNumeric": 2,
+            "first5": [
+              null,
+              null,
+              25,
+              54.16666666666667,
+              34.22619047619048
+            ],
+            "last": 52.30212280022061
+          }
+        ],
+        "drawings": {},
+        "requests": [
+          {
+            "name": "JSSymbolData::GetSymbolData",
+            "period": 0,
+            "served": true,
+            "rows": 175
+          }
+        ]
+      },
+      "pairs": [
+        {
+          "name": "K值",
+          "comparable": 173,
+          "maxAbs": 16.66666666666667,
+          "firstDifferent": {
+            "bar": 0,
+            "m9": 50,
+            "hq": null
+          }
+        }
+      ]
+    },
+    "quotedWeek": {
+      "source": "周值:\"MACD.DIF#WEEK\";",
+      "m9": {
+        "lines": [
+          {
+            "name": "周值",
+            "hidden": false,
+            "method": null,
+            "length": 175,
+            "firstNumeric": 125,
+            "first5": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "last": 0.8209582548281826
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "hq": {
+        "lines": [
+          {
+            "name": "周值",
+            "hidden": false,
+            "method": null,
+            "hqType": 1001,
+            "length": 175,
+            "firstNumeric": -1,
+            "first5": [
+              "MACD.DIF#WEEK",
+              "MACD.DIF#WEEK",
+              "MACD.DIF#WEEK",
+              "MACD.DIF#WEEK",
+              "MACD.DIF#WEEK"
+            ],
+            "last": "MACD.DIF#WEEK"
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "pairs": [
+        {
+          "name": "周值",
+          "comparable": 0,
+          "maxAbs": null,
+          "firstDifferent": {
+            "bar": 0,
+            "m9": null,
+            "hq": "MACD.DIF#WEEK"
+          }
+        }
+      ]
+    },
+    "bareWeek": {
+      "source": "周值:MACD.DIF#WEEK;",
+      "m9": {
+        "lines": [
+          {
+            "name": "周值",
+            "hidden": false,
+            "method": null,
+            "length": 175,
+            "firstNumeric": 125,
+            "first5": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "last": 0.8209582548281826
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "hq": {
+        "lines": [
+          {
+            "name": "周值",
+            "hidden": false,
+            "method": null,
+            "hqType": 0,
+            "length": 175,
+            "firstNumeric": 4,
+            "first5": [
+              null,
+              null,
+              null,
+              null,
+              0
+            ],
+            "last": 0.796255533949779
+          }
+        ],
+        "drawings": {},
+        "requests": [
+          {
+            "name": "JSSymbolData::GetSymbolData",
+            "period": 1,
+            "served": true,
+            "rows": 175
+          }
+        ]
+      },
+      "pairs": [
+        {
+          "name": "周值",
+          "comparable": 50,
+          "maxAbs": 0.4235631197388017,
+          "firstDifferent": {
+            "bar": 4,
+            "m9": null,
+            "hq": 0
+          }
+        }
+      ]
+    },
+    "clock": {
+      "source": "时钟:FROMOPEN;",
+      "m9": {
+        "error": "FROMOPEN 需要盘中开盘时钟；日、周、月线不提供该数据",
+        "requests": []
+      },
+      "hq": {
+        "error": "Offline provider declined: JSSymbolData::GetVariantData",
+        "requests": [
+          {
+            "name": "JSSymbolData::GetVariantData",
+            "period": null,
+            "served": false,
+            "rows": 0
+          }
+        ]
+      },
+      "pairs": []
+    },
+    "repaint": {
+      "source": "回:BACKSET(C>12,2);",
+      "m9": {
+        "lines": [
+          {
+            "name": "回",
+            "hidden": false,
+            "method": null,
+            "length": 175,
+            "firstNumeric": 0,
+            "first5": [
+              0,
+              0,
+              1,
+              1,
+              0
+            ],
+            "last": 0
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "hq": {
+        "lines": [
+          {
+            "name": "回",
+            "hidden": false,
+            "method": null,
+            "hqType": 0,
+            "length": 175,
+            "firstNumeric": 0,
+            "first5": [
+              0,
+              0,
+              1,
+              1,
+              0
+            ],
+            "last": 0
+          }
+        ],
+        "drawings": {},
+        "requests": []
+      },
+      "pairs": [
+        {
+          "name": "回",
+          "comparable": 175,
+          "maxAbs": 0,
+          "firstDifferent": null
+        }
+      ]
+    }
+  },
+  "kdjWithoutHistoryProvider": {
+    "error": "Line 1: CallScriptIndex() KDJ 指标执行错误 : Error: Offline provider declined: JSSymbolData::GetSymbolData ",
+    "requests": [
+      {
+        "name": "JSSymbolData::GetSymbolData",
+        "period": 0,
+        "served": false,
+        "rows": 0
+      }
+    ]
+  },
+  "repaint": {
+    "m9": {
+      "bar": 2,
+      "atPrefix3": 0,
+      "atPrefix4": 1
+    },
+    "hq": {
+      "bar": 2,
+      "atPrefix3": 0,
+      "atPrefix4": 1
+    }
+  },
+  "transportAttempts": 0
+}

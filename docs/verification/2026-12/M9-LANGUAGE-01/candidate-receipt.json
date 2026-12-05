@@ -1,0 +1,95 @@
+{
+  "task": "M9-LANGUAGE-01",
+  "baseCommit": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "branch": "task/M9-ACCEPT-HOLD",
+  "changedAndUntrackedWithoutThisReceipt": 71,
+  "sourceIdentity": "81227c0017dc29baa9b97ec141cb99e9b4762e20ad23827218d89ecfabdd6dce",
+  "sourceFileSHA256": {
+    "e2e/formula-language.spec.ts": "31aeccd8d6cd8db783f11bea91876ffbcdc2b247d323bec9dad2fa38c82f5343",
+    "server/test/formula-language.test.ts": "12ac831832411900dc44b1e131d8c2f7b6fa623b5460fc62ffecd4e9d72d85b2",
+    "web/src/formula-engine/FormulaEngine.ts": "2515449220ad2067e07b6008481df8463796acf171d0d6c88425f8c314824a33",
+    "web/src/formula-engine/builtinIndicators.ts": "0dff9b4b0355c82e3b429ade5207ad47b0183db21d93036558d5a7d68ddeff63",
+    "web/src/formula-engine/colors.ts": "cdf4df615fe408e70c448bcf44a08afde0aa9f568dcf309c1be64284f9afc830",
+    "web/src/formula-engine/crossPeriod.ts": "d74bcda1949b116977be5c8f30bfb7bfddb50e5a80dbfe6a6d5741c4d7937280",
+    "web/src/formula-engine/futureFunctions.ts": "e137b278b336554beed8a8dbd30cd99b8be7552efa6035202b8fd6c0a506fb45",
+    "web/src/formula-engine/interpreter/Interpreter.ts": "79e0268ada9617cc316b96a261b7f19ca489f22b6fdb59af90d17636d11b752d",
+    "web/src/formula-engine/interpreter/functions/reference.ts": "b51f2cf18ed49bfe78002749c2cbae327194b70005b95556066ca4253d6a8213",
+    "web/src/formula-engine/lexer/Lexer.ts": "c2fdd4408770259b90b997a76e01cd21ed3e79b9763b6e37ffdd2e9127e3c4dc",
+    "web/src/formula-engine/lexer/Token.ts": "13220185a639527e0100cc5dc6e79223081bf5a5b1861daf7ab1a6296b6fe697",
+    "web/src/formula-engine/parameters.ts": "788b6bf86c9130dae0e0a513888b141b04c628237f3f202d2caa826ee7593e02",
+    "web/src/formula-engine/parser/Parser.ts": "b208c0ca55216efeacad7181441ecd78b432deb26c6e06e885cc0d80f386e907",
+    "web/src/formula-engine/parser/ast/nodes.ts": "634f0797bf50ec1d64b183f63ccd928c8e660d00b55c54366118aebc02e03d80",
+    "web/src/formulaPlot.ts": "e04fd8012f1a75966cda8f37db93edffa59feb319ddd0203d040b3ecf905a3ce"
+  },
+  "receiptSHA256": {
+    "spelling-binding.log": "959368910d7022d720586f2d3e014431c4b670495ee59ef4a16ac52afd640e97",
+    "workspace-binding.log": "959368910d7022d720586f2d3e014431c4b670495ee59ef4a16ac52afd640e97",
+    "related-bindings.json": "1ae2fcbf6cc87f5703ff4b8b878963f0253d51cd44e08fbe061324c5cf1572ec",
+    "spelling-formula.log": "38f2b210bdf21dfebe2d630f6973f27fe6ca91b71cba205141711ae7b4b19cec",
+    "spelling-build.log": "634fc306f3191c3acc87e58975086389d177730d2653d615ee58c17eea97bc1a",
+    "spelling-unit.log": "1c912a86e1712ab637d193a5f900809d7ae8c776bcf687a1648eeaf94a459ae2",
+    "spelling-m2.log": "4d1a060d35b211409489d53bdb5717e72b955c8d37adb04ea11d0644b7451a2e",
+    "spelling-edge.log": "5a7df32a4f80b99cefff959cbb1bd5e00feae47ef8f73a48eb829a67d8c2d46e",
+    "docs-gates.json": "258f9fbf2690380d2bffee84d2d4b193067262832cbe3cea1ef3932535f164c1",
+    "final-samples.json": "d2d4f4399a59da7205a34533fc4f926644ffdc1dff9a4251574f97becee40090",
+    "final-mutations.json": "65857aaa24d0cc93960f0fb7de4478a89bb5fab6c9d0947a4a161ef4d53d2d94",
+    "capability-mentions.json": "f1591c5d28d592f1061a4a06a599572b725c8f66ec1b15d317e6e6c1109b7bab",
+    "macd-warmup.json": "f2dafe028c14febb9ff956e7d178772803779c1e792faebd7d3a0e55ac3639d6",
+    "macd-warmup.png": "a51b212e636e0ef6dc289384bb774d6ebf034170ab7633fbe35c46c0fdd8e811",
+    "composed-training.png": "b75d439d8e757477a3afe803867db10e1f47e1b7d0ab25d0848ffb4acbb59cd0",
+    "composed-replay.png": "109775f5622c4f8168ca9967f5de30ba63ba2a33fdfb4bffb5c6f4f27d6aba41",
+    "composed-preview-light.png": "78ccd0ad5f2831b27a5155821a4fc5e8dad66f9deda5750607db7427a955af51",
+    "composed-editor-final.png": "9f523ef2b72530ce279b16243c6703867201d21135efcc2b2f92d01c4ba60eac",
+    "full-journey-attempt.json": "2aa0d2e366feefe950bfa33de264c42c9c6276965745da7c2fcfafd944eedb4b",
+    "final-full-journey.json": "57dacbaa3b8fffabcc8c93cc0ad0b9920af9b6d88add649d1cf6ef12201bd7f0",
+    "review.md": "e87bdb8fd8b9557ecd7c29c24929bedae18bfdba7ca7efa735862121037d3142",
+    "matrix.yaml": "f9ad343c62513ec77c25de50f248de33f4a7994d78c87e3a8d3b9c2cdb3e8c38"
+  },
+  "targetedEdge": {
+    "runId": "run-49c00885-0097-486e-9e6c-d3eaac014af0",
+    "reportSHA256": "3d1ffee61c26d9da3c59ad6a713fa628a3de7639b083686aa5adb6237e19fce5",
+    "snapshotSHA256": "4c947278faff52a1cf56dbc14950cc234e7e3c6e3b9d91551592a7b06f24a60d",
+    "stats": {
+      "startTime": "2026-12-01T10:11:07.256Z",
+      "duration": 14928.068,
+      "expected": 1,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    }
+  },
+  "lastFullBrowserBeforeSpelling": {
+    "expected": 316,
+    "unexpected": 14,
+    "skipped": 1,
+    "flaky": 0
+  },
+  "documents": [
+    {
+      "command": "npm run docs:status",
+      "exit": 1,
+      "log": "closing-docs-status.log"
+    },
+    {
+      "command": "npm run docs:check",
+      "exit": 1,
+      "log": "closing-docs-check.log"
+    },
+    {
+      "command": "npm run docs:status -- --check",
+      "exit": 1,
+      "log": "closing-docs-status_check.log"
+    },
+    {
+      "command": "npm run docs:impact -- --base d7cf295990f27df273f2514382bb40a838c9db1c --task M9-LANGUAGE-01",
+      "exit": 0,
+      "log": "closing-docs-impact.log"
+    }
+  ],
+  "limitations": [
+    "No exact terminal result columns for these three originals",
+    "No installation, acceptance, commit, merge or publication",
+    "Third full browser run after final spelling-only fix not performed; no release action"
+  ]
+}

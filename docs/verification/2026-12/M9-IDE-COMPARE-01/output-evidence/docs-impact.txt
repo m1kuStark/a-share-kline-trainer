@@ -1,0 +1,5 @@
+
+> a-share-kline-trainer@1.3.9 docs:impact
+> tsx scripts/docs.ts impact --task M9-IDE-COMPARE-01
+
+用法：tsx scripts/docs.ts check | impact --base SHA --task DOC-01 | status [--check]

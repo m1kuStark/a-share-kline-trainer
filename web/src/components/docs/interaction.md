@@ -22,6 +22,8 @@ MA-01：主图顶部“MA 设置”按钮打开原生模态dialog，绘图取点
 
 主图、VOL、MACD 的绘图区同权，时间轴排除。多选框选不缩放；关闭多选会清空集合和自绘锚点。选中层为 10px 黄芯白圈，随选中、可见范围和拖动重算，线体保留原色；普通画线端点常态 8px、选中 11px。hover 只改变指针。
 
+公式副图预算复用原生分隔手势，记录宿主宽高、pane 顺序、初始高度和压缩比例，拖动时暂停预算。完成后副/副反算首选，主/副提交全部副图可见布局；resize 不改首选。几何/窗格变化作废提交，cancel 丢弃增量并恢复首选。
+
 源码复核待验证：当前 `onHostMouseDown` 的 Ctrl/多选分支位于价格轴判断之前，`paneIdAt` 只按 y 判 pane，分支内没有排除价格轴；不能据旧说明声称“多选下轴拖拽已保证可用”。应以真实事件核对该组合，再决定是否调整守卫顺序。
 
 ## 视窗、日期和标记
@@ -30,7 +32,7 @@ MA-01：主图顶部“MA 设置”按钮打开原生模态dialog，绘图取点
 
 `Training.loadVersion` 防过期周期请求，图表 `dataVersion` 防旧动态历史响应写回；`chart.setPeriod` 跟随日/周/月，形成中周期按当前周期归属锚点。`updateMarkerLayout` 等布局后上报 `viewportDates`：实际可见末根、已载入末根和是否在最新端。页面据此区分日期与周/月周期，不能把横轴外推刻度或周一起点当截止日。
 
-历史成交使用服务端 `chartPrice`。影线外 B/S 按周期柱和方向聚合；按聚合后的徽标宽度同时检查左右界，放不下整徽标不渲染；命中区与徽标共用 DOM 几何，绘图或取点时不拦截手势。徽标常显，点击即打开该笔详情与笔记，不再有顶栏「成交与笔记」入口或标记开关。随机时间的遮蔽与揭示复用图表日期格式；明细组件只接收带展示标签的视图，原始 date/seq 仍作为笔记键、选择和定位依据。精确价只在选定成交并请求定位后显示，不能作为用户图形编辑；成本线使用账户同源成本。刷新行情走原训练读取边界，回到最新只调用 `resetView`，不推进日期。
+历史成交使用服务端 `chartPrice`。影线外 B/S 按周期柱和方向聚合；按聚合后的徽标宽度同时检查左右界，放不下整徽标不渲染；命中区与徽标共用 DOM 几何，绘图或取点时不拦截手势。徽标常显，点击即打开该笔详情与笔记，不再有顶栏「成交与笔记」入口或标记开关。已固定的徽标组被裁剪后仍可逐笔切换；列表按当前周期和方向从本帧已披露成交重新分组，不保留上一帧的交易。徽标被裁掉时解除固定会同时清除选择；平移回屏内不会自行重开。徽标在屏内时，解除固定仍按普通浮层收起。回放退到所选成交之前即关闭面板。随机时间的遮蔽与揭示复用图表日期格式；明细组件只接收带展示标签的视图，原始 date/seq 仍作为笔记键、选择和定位依据。精确价只在选定成交并请求定位后显示，不能作为用户图形编辑；成本线使用账户同源成本。刷新行情走原训练读取边界，回到最新只调用 `resetView`，不推进日期。
 
 ## 多空反转（CHART-INVERT-01，2026-10-26 用户拍板）
 
@@ -46,6 +48,7 @@ MA-01：主图顶部“MA 设置”按钮打开原生模态dialog，绘图取点
 | 图表 window | pointermove；pointerup 手势处理；pointerup 历史记录；pointercancel 分隔取消；keydown capture；pointerdown capture 全局关闭 | 两处 `onUnmounted` 成对移除 |
 | 图表区间统计 | window blur 清除统计/价格尺与未完成选区/菜单；pointercancel 沿已有入口取消统计拖选或释放尺端点 | 对应onUnmounted移除blur；无额外持久化或计时器 |
 | 图表实例与尺寸 | visible-range / pane-drag 订阅；宿主与主图 Canvas 的 ResizeObserver；价格轴重投影的 requestAnimationFrame 及微任务 | 库公开 `dispose(host)`；observer disconnect；取消重投影帧；微任务检查 `disposed` |
+| 公式副图预算 | 复用尺寸/指针监听；合并 requestAnimationFrame；首选与手势快照 | 卸载取消帧并清状态；帧检查 `disposed`，监听沿原链释放 |
 | 图表录制与回放 | 150ms尾沿捕获/用户视窗操作计时器；回放恢复requestAnimationFrame | `cancelChartCapture()`、`cancelViewportOperation()`、`cancelReplayRestore()`；只读/卸载/程序恢复时不发捕获反馈 |
 | Training | keydown；pagehide；document visibilitychange；保存/短提示计时器 | 卸载移除、清计时器并尝试 flush |
 | App / dataStatus | window focus；document visibilitychange；状态轮询；提醒动画计时器 | 卸载移除并 `cancelDataWatchers()`、清动画计时器 |
@@ -53,3 +56,6 @@ MA-01：主图顶部“MA 设置”按钮打开原生模态dialog，绘图取点
 新增监听同步登记本表。App 按训练 id 重建 Training，已结算训练可通过 URL 查询参数重开，返回首页清理参数；组件卸载不能仅移除 DOM 而留下图库实例。
 
 相关回归：[journey](../../../../e2e/journey.spec.ts)、[pane-resize](../../../../e2e/pane-resize.spec.ts)、[m3-round3](../../../../e2e/m3-round3.spec.ts)、[compact-chart](../../../../e2e/compact-chart.spec.ts)、[chart-invert](../../../../e2e/chart-invert.spec.ts)。
+
+
+**本机公式导出对照。** 对照窗口打开时订阅同页事件、同源 BroadcastChannel（只发“已开训”）、focus/visibilitychange 并每秒复核一次本地活动状态；单次状态读取最多等 2.5 秒，到期即按失去许可处理，不让挂起的请求续期。失去许可立即撤销当前窗口的数据；关闭、切换页面或卸载时移除监听、关闭频道、清定时器。读文件返回时再核实许可。普通设置不启动轮询。

@@ -1,0 +1,24 @@
+{
+  "startedAt": "2026-12-02T00:02:47+08:00",
+  "transport": "public HTTPS POST",
+  "url": "https://api.tushare.pro",
+  "request": {
+    "api_name": "tdx_member",
+    "token": "",
+    "params": {
+      "ts_code": "880422.TDX",
+      "con_code": "301313.SZ",
+      "trade_date": "20261116"
+    },
+    "fields": "ts_code,trade_date,con_code"
+  },
+  "httpStatus": 200,
+  "bodyUtf8": "{\"request_id\":\"\",\"code\":40101,\"data\":null,\"msg\":\"您上传Token！\",\"detail\":\"\"}",
+  "bodySHA256": "fb791f8d8be3375e347ad867d39c46af62ea2906bea7dfbb25a48c806735cc8e",
+  "disposition": "authentication_required",
+  "memberResult": null,
+  "attempts": 1,
+  "secondBoardRequested": false,
+  "credentialsUsed": false,
+  "meaning": "未获成员数据；不是 0 条成员，也不是不属于。"
+}

@@ -1,0 +1,9 @@
+{
+  "task": "M9-NATIVE-EMA-01",
+  "cliExit": 0,
+  "stateRevision": 337,
+  "status": "review",
+  "summary": "限定 TDX 显式 EMA 的原生对照：420/420，条件触发 21 日一致；单点负控有效，独立复核通过。",
+  "acceptance": null,
+  "integration": null
+}

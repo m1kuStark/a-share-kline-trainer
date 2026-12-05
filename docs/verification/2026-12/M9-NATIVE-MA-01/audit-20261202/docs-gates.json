@@ -1,0 +1,46 @@
+{
+  "check": {
+    "exit": 1,
+    "args": [
+      "check"
+    ],
+    "errors": 1,
+    "firstError": "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。",
+    "stateDrift": 1,
+    "outsideAllowedPaths": 0,
+    "thisAuditErrors": [],
+    "fullOutputSha256": "7d1c6bc3841213146833d30b5be27b06a8ed062c9796c8ef4232145de02ed899",
+    "fullOutputCacheFilename": "m9-audit-7d1c6bc3841213146833d30b5be27b06a8ed062c9796c8ef4232145de02ed899.log"
+  },
+  "status-check": {
+    "exit": 1,
+    "args": [
+      "status",
+      "--check"
+    ],
+    "errors": 1,
+    "firstError": "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。",
+    "stateDrift": 1,
+    "outsideAllowedPaths": 0,
+    "thisAuditErrors": [],
+    "fullOutputSha256": "d1e170214a15b7e668dfc97f41cb8fcefc3ba65266381da65d37b2f086ab4c58",
+    "fullOutputCacheFilename": "m9-audit-d1e170214a15b7e668dfc97f41cb8fcefc3ba65266381da65d37b2f086ab4c58.log"
+  },
+  "impact": {
+    "exit": 1,
+    "args": [
+      "impact",
+      "--base",
+      "d7cf295990f27df273f2514382bb40a838c9db1c",
+      "--task",
+      "M9-NATIVE-MA-01"
+    ],
+    "errors": 401,
+    "firstError": "ERROR task:M9-NATIVE-MA-01: 超出 allowed_paths 范围：docs/engineering/formula-agent-api.md",
+    "stateDrift": 0,
+    "outsideAllowedPaths": 401,
+    "thisAuditErrors": [],
+    "fullOutputSha256": "cfae58222cf39ad0792fa55fee07a63a35aed56e8e0ab558292b58d91134b8a4",
+    "fullOutputCacheFilename": "m9-audit-cfae58222cf39ad0792fa55fee07a63a35aed56e8e0ab558292b58d91134b8a4.log"
+  }
+}

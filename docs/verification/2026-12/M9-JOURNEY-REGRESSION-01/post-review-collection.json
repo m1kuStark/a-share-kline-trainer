@@ -1,0 +1,38 @@
+{
+  "scope": "Collection only; no browser assertions ran. Exact test/project identities from all original three shards.",
+  "coordinator": "m9-inventory-dce52e0b-c173-4a67-86a9-bc65ae1b8af8",
+  "runId": "run-7543f942-4dc5-4422-978d-1deb3e20d130",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "command": "npm run journey -- --list --retries=0",
+  "nativeExit": 0,
+  "startedUTC": "2026-12-02T22:02:37.3359342+00:00",
+  "endedUTC": "2026-12-02T22:02:53.5302743+00:00",
+  "outerLogSHA256": "4650f7a7684354132505dbb49e789106aa4d9b059ff10b06fbdc80c88291174a",
+  "manifestSHA256": "beaf5aa9ee6c0b01b8c5d6a4a8e8be0ecc8b2c3c7fb91a840a1a055b01b78dfd",
+  "reportSHA256": "a96b0453efec42f0699ddd556944b78c87d342e209b42b4298ce91a3ed188d35",
+  "snapshotSHA256": "ef84ea1698bd8d74c1e0c2527e267efd30349c111b48f0948e69719b57c2d777",
+  "baselineReportsSHA256": [
+    "1ee3a88ec498b5be879960f2fedd4867972d61ab8575ec2c41f1c1e523c54be8",
+    "90214ca08268340b39f1a9fea93794a906be3a3afb9941ca512475274697cbf1",
+    "56d59dbd6dc7218e3d993e718fff2221ca5e1bde2a360033aaf88282521b4aa5"
+  ],
+  "specFiles": 88,
+  "uniqueTestProjectIds": 361,
+  "missing": 0,
+  "extra": 0,
+  "duplicates": 0,
+  "sortedKeysSHA256": "dc1ad8e79abe1757beaf363dd738ea85d6d5e86f4bc4c52afeaa8f8df6af60c7",
+  "attemptsExecuted": 0,
+  "recovered": [
+    {
+      "id": "b696f4817fe08672b315-7728ab8f8d3b0d0df88a",
+      "project": "",
+      "file": "formula-export-compare.spec.ts",
+      "title": "原生导出在 Edge 中三线与条件日期对齐并能定位单点负控"
+    }
+  ],
+  "migration": {
+    "id": "de60e3c79e02fdf8fe2c-04a1afe3a16f90c4aa5a",
+    "project": ""
+  }
+}

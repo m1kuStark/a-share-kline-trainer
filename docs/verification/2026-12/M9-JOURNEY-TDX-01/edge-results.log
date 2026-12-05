@@ -1,0 +1,18 @@
+
+Running 11 tests using 1 worker
+
+(node:46820) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 e2e\data-update.spec.ts:89:1 › a) freshness stale 时顶栏出现摇晃的"更新日线"醒目按钮＋截止日小字＋通达信盘后指引，窄屏不横向溢出 (627ms)
+  ok  2 e2e\data-update.spec.ts:113:1 › a2) 行情目录被启动方式显式指定（env/验收包样本）时，attention 提示说明根因而非盘后指引 (369ms)
+  ok  3 e2e\data-update.spec.ts:139:1 › b) 点击更新 → POST refresh 被调用 → 更新中禁用态 → updated 后显示"数据已最新"，醒目按钮消失且常驻手动入口仍在 (2.6s)
+  ok  4 e2e\data-update.spec.ts:180:1 › c) 已最新（freshness current）初始态：绿点＋"数据已最新 · 截止"一行小字，无醒目按钮，手动重新读取入口常驻 (783ms)
+  ok  5 e2e\data-update.spec.ts:210:1 › d) freshness unknown 不显示绿色最新：中性"数据截至…最新交易日待确认"，手动重新读取入口仍可用 (371ms)
+  ok  6 e2e\data-update.spec.ts:227:1 › e) needsUpdate 时点开始训练弹确认框：仍要开始训练照常创建；先更新数据只触发 refresh 不创建 (1.4s)
+  ok  7 e2e\data-update.spec.ts:271:1 › f) 无可用来源：中性「连接通达信」入口，点击打开接入向导（不触发更新、不用 alert） (465ms)
+  ok  8 e2e\data-update.spec.ts:335:1 › g) freshness current 而 needsUpdate 兼容位为真（周末/节假日启发误报）：首页绿色、开始训练零打扰 (770ms)
+  ok  9 e2e\formula-capabilities.spec.ts:3:1 › DATA-EDGE editor shows helper dependencies and clears stale observations (9.1s)
+  ok 10 e2e\setup-paste.spec.ts:52:1 › 手动粘贴深层路径：检查通过才能保存；保存走 save-choice+apply 并提示重启完成；不调用原生选择器 (4.6s)
+  ok 11 e2e\setup-paste.spec.ts:98:1 › 非法目录：显示可行动原因、不保存；取消零写入；弹层 1280/1440 不溢出且无 pageerror (6.9s)
+
+  11 passed (29.6s)

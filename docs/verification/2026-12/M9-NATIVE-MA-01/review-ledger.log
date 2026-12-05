@@ -1,0 +1,2 @@
+已记录 → D:\Superlinear_Academy\Stock_WorkSpace\ai-harness-lab\harness-state.jsonl
+{"ts":"2026-12-02T03:45:58.457Z","task":"M9-NATIVE-MA-01","event":"code-review","note":"只读独立审查：初审1 Important（COUNT 暖机数组长于当前行情，MA误报非法周期），实跑复现、补轴长门禁后复核关闭；Critical=0 Important=0。动态长窗最坏二次，已记录合成成本，不是整版验收。"}

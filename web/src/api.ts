@@ -1,6 +1,11 @@
+import { notifyTrainingStarted } from './trainingActivity'
 export type Timeframe = '1D' | '1W' | '1M'
 import type { Drawing } from './drawingState'
 import type { DrawingPriceBasis } from './drawingPriceBasis'
+import type { FormulaDialect } from './formula-engine/types/MarketData'
+import type { FormulaParameterDefinition } from './formula-engine/parameters'
+import { shallowReactive } from 'vue'
+import { formulaLibrary, publishFormulaLibrary } from './formulaLibraryChanges'
 export type Tier = '1M' | '3M' | '6M' | '1Y' | '2Y'
 
 export interface Stock {
@@ -104,6 +109,7 @@ export interface TrainingMeta {
   plannedEnd: string
   /** 双盲进行中为 null，前端显示"今日" */
   currentDate: string | null
+  blindStep?: string
   currentPhase: 'open' | 'close'
   clockMode: 'close_only' | 'open_close'
   currentOpen: number | null
@@ -224,6 +230,7 @@ export function orderTriggerDirection(order: Pick<OrderView, 'side' | 'orderType
 }
 
 export interface Bar {
+  periodEndDate?: string
   date: string
   open: number
   high: number
@@ -464,11 +471,11 @@ export async function previewTrainingRange(input: { code: string; market: string
 }
 
 export function createTraining(input: { tier?: Tier; code: string; start_date?: string; initial_cash?: number; blind?: boolean; adjust_mode?: string; clock_mode?: 'close_only' | 'open_close'; orders_enabled?: boolean; range?: TrainingRangeRequest; previewId?: string }): Promise<{ training: TrainingMeta }> {
-  return request('/api/trainings', {
+  return request<{ training: TrainingMeta }>('/api/trainings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
-  })
+  }).then(notifyTrainingStarted)
 }
 
 /** 随机训练创建（M7-01 契约 §2.1；RF-04/RF2-01 增 window_months）：random_stock 时间窗二选一——
@@ -495,15 +502,15 @@ export interface RandomTrainingRequest {
 }
 
 export function createRandomTraining(input: RandomTrainingRequest): Promise<{ training: TrainingMeta }> {
-  return request('/api/trainings/random', {
+  return request<{ training: TrainingMeta }>('/api/trainings/random', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
-  })
+  }).then(notifyTrainingStarted)
 }
 
-export function fetchActiveTraining(): Promise<TrainingSnapshot | { training: null }> {
-  return request('/api/trainings/active')
+export function fetchActiveTraining(signal?:AbortSignal): Promise<TrainingSnapshot | { training: null }> {
+  return request('/api/trainings/active',signal?{signal}:undefined)
 }
 
 /** RF-05：按 id 读取训练快照（录像库标注真实标的与「随机模式」tag 用；404/失败由调用方降级） */
@@ -819,4 +826,225 @@ export function fetchDataStatus(): Promise<DataStatus> {
 
 export function postDataRefresh(): Promise<{ taskId: string; state: DataState; joined: boolean }> {
   return request('/api/data/refresh', { method: 'POST' })
+}
+
+// ===== M9-04B 公式指标（服务端 M9-04A 只读/CRUD 契约的前端镜像） =====
+
+export interface FormulaView {
+  /** Old libraries/recorded views without a version keep legacy evaluation. */
+  dialect?: FormulaDialect
+  id: number
+  name: string
+  description: string
+  placement: 'main' | 'sub'
+  source: string
+  parameters?: FormulaParameterDefinition[]
+  enabled: boolean
+  builtin: boolean
+  futureFunctions: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FormulaValidationError {
+  kind: 'lexer' | 'parser' | 'runtime'
+  message: string
+  line?: number
+  column?: number
+}
+
+export type FormulaValidationResult =
+  | { ok: true; futureFunctions: string[]; warnings: string[] }
+  | { ok: false; error: FormulaValidationError; warnings: string[] }
+
+export interface FormulaChartObservation {
+  status:TrainingMeta['status']; blind:boolean; randomMode:RandomDimension|null; blindStep?: string
+  currentDate:string|null; currentPhase:'open'|'close'; firstDate?:string; lastDate?:string; count?:number
+}
+export function formulaDisclosureOf(info: TrainingMeta): FormulaChartObservation {
+  if (info.currentDate === null && !(info.blind && info.status === 'running' && info.blindStep)) {
+    throw new Error('训练观察时点不可用，请刷新图表后再预览')
+  }
+  return { status: info.status, blind: info.blind, randomMode: info.random?.dimension ?? null,
+    currentDate: info.currentDate, currentPhase: info.currentPhase, ...(info.blindStep ? { blindStep: info.blindStep } : {}) }
+}
+export interface FormulaPreviewContext {
+  /** Browser-only disclosed OHLCV; never serialize it into a preview request. */
+  bars:readonly Bar[]; hasFrozenHistory:boolean
+  trainingId:number; timeframe:Timeframe; observation:FormulaChartObservation; hideDates:boolean
+}
+export interface FormulaOutputLine { name: string; style?: import('./formulaPlot').PlotStyle; data: Array<number | null> }
+
+export interface FormulaDataSource { kind: 'training' | 'tdx'; note: string; timeframe: Timeframe; calculationBars: number }
+
+export type FormulaEvaluationResult = {dependencies?:import('./formula-engine/capabilities').DependencyReport} & (
+  | {
+      ok: true
+      outputs: FormulaOutputLine[]
+      drawings: import('./formulaPlot').PlotDrawing[]
+      bars: Array<{ date: string; timestamp: number; plotTimestamp:number; up:boolean }>
+      futureFunctions: string[]
+      warnings: string[]
+      dataSource: FormulaDataSource
+    }
+  | { ok: false; error: FormulaValidationError; warnings: string[]; dataSource: FormulaDataSource })
+
+export interface FormulaInput {
+  dialect?: FormulaDialect
+  name: string
+  description?: string
+  placement: 'main' | 'sub'
+  source: string
+  parameters?: FormulaParameterDefinition[]
+  enabled?: boolean
+}
+
+let formulaLibraryVersion = 0
+let lastSuccessfulFormulaRead = 0
+let pendingFormulaCreates = 0
+const confirmedFormulaWrites = new Map<number, { version: number; formula: FormulaView | null }>()
+const formulaWriteTails = shallowReactive(new Map<number, Promise<unknown>>())
+
+/** A reopened editor must not take a new draft from a row with an unsettled write. */
+export function hasPendingFormulaWrite(id: number): boolean {
+  return formulaWriteTails.has(id)
+}
+
+function retireFormulaWrites(): void {
+  // A held POST response has not revealed its ID yet. A reopen may have read,
+  // then edited or deleted that ID, so keep its confirmation through the POST.
+  if (pendingFormulaCreates > 0) return
+  for (const [id, write] of confirmedFormulaWrites) {
+    if (write.version <= lastSuccessfulFormulaRead) confirmedFormulaWrites.delete(id)
+  }
+}
+
+function queueFormulaWrite<T>(id: number, write: () => Promise<T>): Promise<T> {
+  // Keep order for one formula even if its editor closes and reopens.
+  const previous = formulaWriteTails.get(id)
+  const result = previous ? previous.then(write, write) : write()
+  formulaWriteTails.set(id, result)
+  const clear = () => {
+    if (formulaWriteTails.get(id) === result) formulaWriteTails.delete(id)
+  }
+  void result.then(clear, clear)
+  return result
+}
+
+function applyFormulaWrite(items: Map<number, FormulaView>, id: number, formula: FormulaView | null): void {
+  if (formula) items.set(id, formula)
+  else items.delete(id)
+}
+
+function confirmFormulaWrite(id: number, formula: FormulaView | null): void {
+  confirmedFormulaWrites.set(id, { version: ++formulaLibraryVersion, formula })
+  const items = new Map(formulaLibrary.value.map(item => [item.id, item]))
+  applyFormulaWrite(items, id, formula)
+  publishFormulaLibrary([...items.values()])
+}
+
+export async function fetchFormulas(): Promise<{ formulas: readonly FormulaView[] }> {
+  const version = ++formulaLibraryVersion
+  const payload = await request<{ formulas: FormulaView[] }>('/api/formulas')
+  // Only a newer successful read can supersede an older read. Merge in confirmed
+  // writes that this response may not contain, retaining unrelated formulas.
+  if (version > lastSuccessfulFormulaRead) {
+    const items = new Map(payload.formulas.map(item => [item.id, item]))
+    for (const [id, write] of confirmedFormulaWrites) {
+      if (write.version > version) applyFormulaWrite(items, id, write.formula)
+    }
+    lastSuccessfulFormulaRead = version
+    retireFormulaWrites()
+    publishFormulaLibrary([...items.values()])
+  }
+  return { formulas: formulaLibrary.value }
+}
+
+/** Page-local snapshot for offline replay; does not fetch or touch browser storage. */
+export function getLoadedFormulaLibrary(): readonly FormulaView[] {
+  return formulaLibrary.value
+}
+
+type FormulaWriteResponse = FormulaView & { warnings?: string[] }
+
+export async function createFormula(input: FormulaInput): Promise<FormulaWriteResponse> {
+  pendingFormulaCreates += 1
+  try {
+    const saved = await request<FormulaWriteResponse>('/api/formulas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+    const { warnings, ...formula } = saved
+    if (!confirmedFormulaWrites.has(formula.id)) confirmFormulaWrite(formula.id, formula)
+    return saved
+  } finally {
+    pendingFormulaCreates -= 1
+    retireFormulaWrites()
+  }
+}
+
+export function updateFormula(id: number, patch: Partial<FormulaInput> & { enabled?: boolean }): Promise<FormulaWriteResponse> {
+  return queueFormulaWrite(id, async () => {
+    const saved = await request<FormulaWriteResponse>('/api/formulas/' + id, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+    const { warnings, ...formula } = saved
+    confirmFormulaWrite(id, formula)
+    return saved
+  })
+}
+
+export function deleteFormula(id: number): Promise<void> {
+  return queueFormulaWrite(id, async () => {
+    await request('/api/formulas/' + id, { method: 'DELETE' })
+    confirmFormulaWrite(id, null)
+  })
+}
+
+export function validateFormula(source: string, parameters?: FormulaParameterDefinition[], dialect?: FormulaDialect): Promise<FormulaValidationResult> {
+  return request('/api/formulas/validate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source, parameters, dialect }),
+  })
+}
+
+export function evaluateFormula(input: {
+  draftId?: number
+  draftName?: string
+  dialect?: FormulaDialect
+  source?: string
+  formulaId?: number
+  parameters?: FormulaParameterDefinition[]
+  parameterOverrides?: Record<string, number>
+  trainingId?: number
+  code?: string
+  timeframe?: Timeframe
+  observation?: FormulaChartObservation
+  limit?: number
+}): Promise<FormulaEvaluationResult> {
+  return request('/api/formulas/evaluate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ limit: 120, ...input }),
+  })
+}
+
+// ===== M9 公式证券上下文：只接受当前训练时点的响应 =====
+export interface FormulaIndexBar { timestamp: number; open: number; high: number; low: number; close: number; volume: number; amount: number }
+export interface FormulaObservation { trainingId: number; currentDate: string; currentPhase: 'open' | 'close' }
+export interface FormulaContextPayload {
+  code: string
+  market?: string
+  name: string
+  industry: { name: string; blockCode?: string | null; indexCode?: string | null } | null
+  industryIndexBars: FormulaIndexBar[] | null
+  observation: FormulaObservation
+  reason?: string
+}
+export function fetchFormulaContext(trainingId: number): Promise<FormulaContextPayload> {
+  return request('/api/formulas/context?trainingId=' + encodeURIComponent(trainingId))
 }

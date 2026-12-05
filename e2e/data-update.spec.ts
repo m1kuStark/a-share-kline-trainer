@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { join } from 'node:path'
+import { runtime } from './runtime'
 import type { EnvView } from '../web/src/api'
 
 // 日线数据更新 e2e：全部 /api/data/* 用 page.route mock（不依赖服务端真实实现），
@@ -297,10 +299,35 @@ test('f) 无可用来源：中性「连接通达信」入口，点击打开接�
   // SETUP-PASTE-01：点击先打开连接弹层（手动粘贴路径 / 原生浏览），浏览按钮仍走原生命令桥
   const dialog = page.getByRole('dialog', { name: '连接通达信', exact: true })
   await expect(dialog).toBeVisible()
-  const wizardEntry = page.waitForResponse(response => response.request().method() === 'POST'
-    && new URL(response.url()).pathname === '/api/setup/select-directory', { timeout: 10_000 })
-  await dialog.getByRole('button', { name: '浏览文件夹…（Windows 目录选择器）' }).click()
-  await wizardEntry
+  // Only substitute the human/OS step. Keep the click, POST, and real server inspection.
+  const run = runtime()
+  const frozen = join(run.runDir, 'tdx-snapshot')
+  expect(run.tdxRoot).toBe(frozen)
+  const pickerUrl = `${run.baseURL}/api/setup/select-directory`
+  const inspectUrl = `${run.baseURL}/api/setup/inspect`
+  let selections = 0
+  await page.route(pickerUrl, route => {
+    selections++
+    return route.fulfill({ json: { status: 'selected', path: frozen } })
+  })
+  // This is a browse test, not a persist/restart test. Never save to a host configuration.
+  const saves: string[] = []
+  await page.route(`${run.baseURL}/api/setup/save-choice`, route => {
+    saves.push(route.request().postDataJSON().root)
+    return route.fulfill({ status: 503, json: { error: 'SETUP_SAVE_UNAVAILABLE', message: '本次隔离验证不保存目录' } })
+  })
+  const [picked, inspected] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'POST' && response.url() === pickerUrl, { timeout: 10_000 }),
+    page.waitForResponse(response => response.request().method() === 'POST' && response.url() === inspectUrl),
+    dialog.getByRole('button', { name: '浏览文件夹…（Windows 目录选择器）' }).click(),
+  ])
+  expect(selections).toBe(1)
+  expect(await picked.json()).toEqual({ status: 'selected', path: frozen })
+  expect(inspected.ok()).toBe(true)
+  expect(inspected.request().postDataJSON()).toEqual({ root: frozen })
+  expect(await inspected.json()).toMatchObject({ check: { root: frozen, recognized: true, readable: true } })
+  await expect(page.locator('.setup-connection-error')).toContainText('本次隔离验证不保存目录')
+  expect(saves).toEqual([frozen])
   expect(refreshCalls).toBe(0)
   expect(alerts).toEqual([])
 })

@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { init, dispose, utils, type Chart, type DataLoadMore, type KLineData, type OverlayCreate, type OverlayCreateFiguresCallbackParams, type OverlayEvent, type Overlay, type Coordinate, type Point } from 'klinecharts'
+import { init, dispose, utils, registerIndicator, getSupportedIndicators, type Chart, type IndicatorCreate, type DataLoadMore, type KLineData, type OverlayCreate, type OverlayCreateFiguresCallbackParams, type OverlayEvent, type Overlay, type Coordinate, type Point } from 'klinecharts'
 import '../overlays'
 import '../indicators'
 import { builtinLineStyles, chartStyles, theme, DRAW_DEFAULT_COLOR } from '../theme'
 import { appKdjSubchart, appVolSubchart, appMacdSubchart } from '../appSettings'
+import { trainingSettingsOpen } from '../settingsPanel'
+import { formulaStudioOpen } from '../formulaStudioPanel'
+import { BUILTIN_SUB_INDICATORS, selectMainIndicator, selectSubIndicator, type ChartPaneSelection, type MainIndicatorSelection, type SubIndicatorSelection } from '../chartIndicators'
+import { formulaLibrary } from '../formulaLibraryChanges'
+import { allocateSubPaneHeights, paneResizeGeometryMatches, paneSelectorLegendOffset, type PaneResizeGeometry } from '../chartPaneLayout'
 import type { Bar, OrderView, Timeframe, TradeView } from '../api'
 import { orderTriggerDirection } from '../api'
 import { DrawingHistory, serializeDrawings, applyDrawingPrices, type Drawing } from '../drawingState'
@@ -21,7 +26,6 @@ import { MAX_VISIBLE_BARS, CHART_RIGHT_MARGIN_PX, initialSubchartHeight } from '
 import { nearestIndexByTimestamp, replayRestoreScrollDistance, replayRightOffsetBars, type ReplayViewport } from '../recording/replayViewport'
 import TradeMarkers from '../TradeMarkers.vue'
 import { exactBar, tradePeriodTimestamp } from '../tradeMarkerLayout'
-import MaSettingsDialog from './MaSettingsDialog.vue'
 import ChartQuote from './ChartQuote.vue'
 import PriceRuler from './PriceRuler.vue'
 import { resolveRulerSnap, type RulerPoint } from '../priceRuler'
@@ -33,6 +37,8 @@ import { drawingFigureGeometry } from '../drawingGeometry'
 import { builtInGeometry, pointInPolygon, segmentInRect } from '../builtInGeometry'
 import { decorateAxisLabel, withWeekday } from '../dateLabels'
 import { formatHoverCard, hasPhasePrice, includePhasePriceRange, phasePriceColor, HOVER_CARD_DWELL_MS, type HoverCardModel } from '../phasePrice'
+import { buildPlotRows, paintFormulaRows, plotColor, plotLayers, type PlotRow, type PaintPoint } from '../formulaPlot'
+import { formulaIndicatorName, formulaPaneIdsOf, isFormulaIndicatorName, paneHeightsForCapture, type FormulaChartRender } from '../formulaIndicators'
 
 registerDrawingOverlays()
 
@@ -52,7 +58,7 @@ const props = withDefaults(defineProps<{
   /** 是否还有更早历史可动态加载（初始窗口） */
   hasMoreBars?: boolean
   /** 视窗移到已加载窗口之前时取更早历史（每批独立请求） */
-  fetchEarlier?: (before: string, count: number) => Promise<{ bars: Bar[]; hasMore: boolean }>
+  fetchEarlier?: (before: string, count: number, timeframe: Timeframe) => Promise<{ bars: Bar[]; hasMore: boolean }>
   /** 当前画线工具（null＝默认模式）：画线模式下框选手势与 Space/B/S 热键被隔离 */
   drawTool?: string | null
   /** 多选模式：主图空白处框选拖拽变为划线批量选中（不缩放 K 线），平移与键盘缩放不受影响 */
@@ -81,9 +87,17 @@ const props = withDefaults(defineProps<{
    *  首次启用时已加载序列首根收盘价，冻结不重算）。纯视图：capture/emit/画线持久面/标记数据
    *  全部走真实价，镜像只发生在 chart feed 前最后一跳与渲染锚定（displayValue）。 */
   priceMirror?: boolean
-}>(), { chartCostPrice: null, currentPrice: null, orders: () => [], timeframe: '1D' as Timeframe, defaultCount: 150, hasMoreBars: false, drawTool: null, multiSelect: false, readOnly: false, hideDates: false, dateShiftDays: 0, priceMirror: false })
+  /** M9-04C 公式图表线（父级对当前 bars 求值，按 timestamp 对齐）：主图挂 candle_pane，副图每公式一个 pane */
+  formulaLines?: FormulaChartRender[]
+  /** 公式库/配置版本：变化时重建公式指标（数据推进走 override 路径，不重建 pane） */
+  formulaConfigVersion?: number
+  /** M9-IDE-02 主图/副图指标选择：null＝回放/旧口径（应用偏好＋全部已启用公式） */
+  paneSelection?: ChartPaneSelection | null
+  /** 价格尺外部触发计数（工具栏入口）：每次自增切换一次 */
+  rulerRequest?: number
+}>(), { chartCostPrice: null, currentPrice: null, orders: () => [], timeframe: '1D' as Timeframe, defaultCount: 150, hasMoreBars: false, drawTool: null, multiSelect: false, readOnly: false, hideDates: false, dateShiftDays: 0, priceMirror: false, formulaLines: () => [], formulaConfigVersion: 0, paneSelection: null, rulerRequest: 0 })
 
-const emit = defineEmits<{ visibleCount: [number]; toolChange: [string | null]; drawingsChange: [Drawing[]]; historyChange: [{ undo: boolean; redo: boolean }]; panelChange: [boolean]; viewportDates: [{ visibleDate: string | null; latestDate: string | null; atLatest: boolean }]; chartCapture: [ChartCapture]; captureError: [string]; operation: [{ action: Action; params?: JsonValue }] }>()
+const emit = defineEmits<{ visibleCount: [number]; toolChange: [string | null]; drawingsChange: [Drawing[]]; historyChange: [{ undo: boolean; redo: boolean }]; panelChange: [boolean]; rulerChange: [boolean]; viewportDates: [{ visibleDate: string | null; latestDate: string | null; atLatest: boolean }]; chartCapture: [ChartCapture]; captureError: [string]; operation: [{ action: Action; params?: JsonValue }]; barsExtended: [Bar[]] }>()
 const host = ref<HTMLElement | null>(null)
 type RuntimeOverlay = Overlay & { isDrawing(): boolean; forceComplete(): void }
 type ConvertFilter = Parameters<Chart['convertToPixel']>[1]
@@ -95,17 +109,10 @@ type RuntimeChart = Omit<Chart, 'getOverlays' | 'convertToPixel' | 'convertFromP
   convertFromPixel(points: Partial<Coordinate>[], filter?: ConvertFilter): Partial<Point>[]
 }
 let chart: RuntimeChart | null = null
-const maSettingsOpen = ref(false)
 const maHistoryError = ref('')
-function openMaSettings(): void {
-  closePanels()
-  maSettingsOpen.value = true
-  emit('panelChange', true)
-}
-function closeMaSettings(): void { maSettingsOpen.value = false; emit('panelChange', false) }
 function applyMaSettings(): void {
   const active = appMaSettings.value.lines.filter(line => line.period > 0)
-  chart?.overrideIndicator({ name: 'MA', paneId: 'candle_pane', visible: active.length > 0,
+  chart?.overrideIndicator({ name: 'MA', paneId: 'candle_pane', visible: active.length > 0 && (!props.paneSelection || props.paneSelection.main.kind === 'ma'),
     calcParams: active.map(line => line.period), styles: { lines: active.map(line => ({ color: line.color })) } })
   maHistoryError.value = ''
   queueMicrotask(ensureMaHistory)
@@ -130,6 +137,7 @@ let plotBounds: { right: number; top: number; bottom: number } | null = null
 let loadedData: KLineData[] = []
 let hasMoreForward = false
 let loadingForward = false
+let journeyEarlierPending = 0
 let dataVersion = 0
 // CHART-INVERT-01 多空反转：真实序列 loadedData 是唯一事实源（capture/emit/画线持久面/标记数据
 // 全走真实价）；镜像基准 P₀ 首次启用时惰性解析，之后冻结至组件卸载（补历史不重算，防整体跳变）。
@@ -196,10 +204,8 @@ const periodLabel = computed(() => props.timeframe === '1W' ? '周K' : props.tim
 // 训练页状态行提供 #chart-quote-slot：行情条 teleport 进去，避免额外占一行压缩主图高度
 // （compact-chart 既有验收口径：主图起始 y 不因新功能变高）。回放页无槽位时内联渲染。
 const quoteSlot = ref(false)
-const actionSlot = ref<HTMLElement | null>(null)
 onMounted(() => {
   quoteSlot.value = document.getElementById('chart-quote-slot') !== null
-  actionSlot.value = document.querySelector<HTMLElement>('.topbar .product-heading')
 })
 function chartDateLabel(date: string): string {
   return props.hideDates ? MASKED_DATE_TEXT : presentableDateString(date, props.dateShiftDays)
@@ -302,6 +308,9 @@ function updateStatisticsRect(end: number): void {
 }
 // Temporary segment: use the same pane, bar series and mirror transform as drawing overlays.
 const rulerOn = ref(false), rulerSnap = ref(false), rulerPoints = ref<RulerPoint[]>([])
+// 工具栏入口：外部自增 rulerRequest 即切换价格尺；开关状态回抛给工具栏做按下态。
+watch(() => props.rulerRequest ?? 0, value => { if (value > 0) toggleRuler() })
+watch(rulerOn, value => { emit('rulerChange', value) })
 let rulerDrag: { index: number; pointerId: number } | null = null
 const rulerPane = { paneId: 'candle_pane', absolute: true } as const
 const rulerPlot = computed(() => rulerOn.value ? chart?.getSize('candle_pane', 'main') : null)
@@ -563,7 +572,123 @@ const SUBCHART_PREFS: Record<ToggleableIndicator, { enabled: () => boolean; moun
   MACD: { enabled: () => appMacdSubchart.value, mount: () => { chart!.createIndicator({ name: 'MACD', styles: builtinLineStyles('MACD', theme.value) }, false) } },
   KDJ: { enabled: () => appKdjSubchart.value, mount: () => { chart!.createIndicator({ name: 'KDJ', styles: builtinLineStyles('KDJ', theme.value) }, false) } },
 }
-function applySubchartPanes(): void {
+// M9-IDE-02：训练页每个窗格左上角的指标切换器。窗口内保留 klinecharts 自带的图例，
+// 选择器右移它；回放/旧口径不启用选择器时恢复默认，避免无谓留白。
+// 主图图例由 CandleTooltipView 绘制（读 candle.tooltip.offsetLeft），副图图例由 IndicatorTooltipView
+// 绘制（读 indicator.tooltip.offsetLeft）——两个键都要设；只设 indicator 那个主图图例不会动。
+// klinecharts 10.0.3 默认 candle.tooltip.offsetLeft；回放/旧口径复位用，保持与本轮改动前一致。
+const KLINECHARTS_DEFAULT_CANDLE_TOOLTIP_OFFSET = 4
+// 偏移按实际按钮宽度取：CSS 上限 136px 是最坏情况，实际标签通常短得多；固定按上限右移会把
+// 1024 宽窗口下的 VOL 图例最后一项挤到第二行（实测末端 638.6 > 换行阈值 638）。
+let appliedLegendOffset: number | null = null
+function applyLegendOffset(offset: number): void {
+  if (!chart) return
+  appliedLegendOffset = offset
+  chart.setStyles({ indicator: { tooltip: { offsetLeft: offset } }, candle: { tooltip: { offsetLeft: offset } } })
+}
+/** 渲染后量一次实际按钮宽度，把图例收到刚好让开的位置；无按钮（回放/旧口径）时不动。 */
+function syncLegendOffsetWithButtons(): void {
+  if (!chart || !props.paneSelection || !paneSelectorsRoot.value) return
+  const widths = Array.from(paneSelectorsRoot.value.querySelectorAll<HTMLElement>('.pane-selector-button:not(.pane-add-button)'))
+    .map(el => el.getBoundingClientRect().width)
+  if (!widths.length) return
+  const offset = paneSelectorLegendOffset(Math.max(...widths))
+  if (offset !== appliedLegendOffset) applyLegendOffset(offset)
+}
+const DEFAULT_SLOT_HEIGHT = 120
+// Separate preferred requests from effective budget heights; growing the host restores them.
+const paneHeightRequests = new Map<string, { height: number; minHeight: number }>()
+let paneBudgetFrame: number | null = null
+let originalMainMinHeight: number | null = null
+let lastPaneBudgetFraction = 1
+// Only a native separator gesture may rewrite preferred requests. Resize/replay/maximize may not.
+let paneBudgetDragPending = false
+let paneBudgetGesture: (PaneResizeGeometry & { heights: Map<string, number>; fraction: number }) | null = null
+function paneBudgetGeometry(): PaneResizeGeometry | null {
+  if (!chart || !host.value) return null
+  const options = chart.getPaneOptions()
+  const panes = (Array.isArray(options) ? options : options ? [options] : []).filter(pane => pane.id !== 'x_axis_pane')
+  if (panes.some(pane => pane.state !== 'normal')) return null
+  return { width: host.value.clientWidth, height: host.value.clientHeight, paneIds: panes.map(pane => pane.id) }
+}
+function clearPaneBudgetGesture(): void {
+  paneBudgetGesture = null
+  paneBudgetDragPending = false
+}
+function schedulePaneBudget(): void {
+  // Invalidate synchronously too: a resize/topology change and return during one gesture must not be mistaken for drag.
+  if (paneBudgetGesture && !paneResizeGeometryMatches(paneBudgetGesture, paneBudgetGeometry())) clearPaneBudgetGesture()
+  if (paneBudgetFrame !== null || disposed) return
+  paneBudgetFrame = requestAnimationFrame(() => {
+    paneBudgetFrame = null
+    if (!chart || !host.value || disposed || paneResizePointerId !== null) return
+    const options = chart.getPaneOptions()
+    const panes = (Array.isArray(options) ? options : options ? [options] : []).filter(pane => pane.id !== 'x_axis_pane')
+    if (panes.some(pane => pane.state !== 'normal')) { clearPaneBudgetGesture(); return }
+    const candle = panes.find(pane => pane.id === 'candle_pane')
+    if (!candle) return
+    const subs = panes.filter(pane => pane.id !== 'candle_pane')
+    const live = new Set(subs.map(pane => pane.id))
+    for (const id of paneHeightRequests.keys()) if (!live.has(id)) { paneHeightRequests.delete(id) }
+    const formulaPanes = formulaPaneIdsOf(chart.getIndicators())
+    if (!subs.some(pane => formulaPanes.has(pane.id))) {
+      // Ordinary four-pane charts keep native separator behavior, including deliberate small main panes.
+      for (const pane of subs) {
+        const request = paneHeightRequests.get(pane.id)
+        if (request) chart.setPaneOptions({ id: pane.id, ...request })
+      }
+      if (originalMainMinHeight !== null) {
+        chart.setPaneOptions({ id: candle.id, minHeight: originalMainMinHeight })
+        originalMainMinHeight = null
+      }
+      paneHeightRequests.clear()
+      clearPaneBudgetGesture()
+      lastPaneBudgetFraction = 1
+      // 普通四窗格图表也要重算按钮位置：宿主缩放后库重排了窗格，原先这里直接 return。
+      bumpPaneSelectors()
+      return
+    }
+    originalMainMinHeight ??= candle.minHeight
+    const gesture = paneBudgetGesture
+    const reconcileDrag = paneBudgetDragPending && gesture !== null && paneResizeGeometryMatches(gesture, paneBudgetGeometry())
+    clearPaneBudgetGesture()
+    const changes = subs.map(pane => {
+      const previous = reconcileDrag ? gesture!.heights.get(pane.id) : undefined
+      const wanted = paneHeightRequests.get(pane.id) ?? { height: pane.height, minHeight: pane.minHeight }
+      const delta = reconcileDrag && previous !== undefined ? pane.height - previous : 0
+      return { pane, wanted, delta }
+    })
+    // A sub/sub drag conserves total sub height. A main/sub drag changes that total.
+    const mainBoundaryDrag = reconcileDrag && Math.abs(changes.reduce((sum, item) => sum + item.delta, 0)) > 0.01
+    const requested = changes.map(({ pane, wanted, delta }) => {
+      // Main-boundary gesture explicitly commits the visible sub layout as the new preference.
+      // This keeps main flexible above the presentation floor and avoids a ratcheting main minimum.
+      const height = mainBoundaryDrag ? pane.height
+        : wanted.height + (gesture && gesture.fraction > 0 ? delta / gesture.fraction : 0)
+      const request = { height: Math.max(wanted.minHeight, height), minHeight: wanted.minHeight }
+      paneHeightRequests.set(pane.id, request)
+      return { id: pane.id, ...request }
+    })
+    const axisHeight = chart.getSize('x_axis_pane')?.height ?? 0
+    const available = host.value.clientHeight - axisHeight - subs.length * chart.getStyles().separator.size
+    // New presentation default for this proposal, subject to operator acceptance; not a historic threshold.
+    const mainFloor = 100
+    const minimum = requested.reduce((sum, pane) => sum + pane.minHeight, 0)
+    const minimumScale = Math.min(1, Math.max(0, available) / Math.max(1, mainFloor + minimum))
+    const budget = Math.max(0, available - mainFloor * minimumScale)
+    const total = requested.reduce((sum, pane) => sum + pane.height, 0)
+    lastPaneBudgetFraction = minimumScale < 1 ? 0 : total <= budget ? 1 : (budget - minimum) / (total - minimum)
+    const effectiveMainMinimum = mainFloor * minimumScale
+    if (Math.abs(candle.minHeight - effectiveMainMinimum) > 0.01) chart.setPaneOptions({ id: candle.id, minHeight: effectiveMainMinimum })
+    const allocation = allocateSubPaneHeights(available, mainFloor, requested)
+    for (const pane of allocation) {
+      const current = subs.find(item => item.id === pane.id)!
+      if (Math.abs(current.height - pane.height) > 0.01 || Math.abs(current.minHeight - pane.minHeight) > 0.01) chart.setPaneOptions(pane)
+    }
+    bumpPaneSelectors()
+  })
+}
+function applyLegacySubchartPanes(): void {
   if (!chart) return
   for (const name of ['VOL', 'MACD', 'KDJ'] as ToggleableIndicator[]) {
     const existing = chart.getIndicators({ name })
@@ -571,14 +696,373 @@ function applySubchartPanes(): void {
     else if (!SUBCHART_PREFS[name].enabled() && existing.length) chart.removeIndicator({ name })
   }
 }
+/** 训练页按显式选择装配副图；null＝回放/旧口径，继续按应用偏好与全部已启用公式渲染。 */
+function applySubchartPanes(): void {
+  if (!chart) return
+  const selection = props.paneSelection
+  if (!selection) {
+    applyLegacySubchartPanes()
+    applyMaSettings()
+    appliedLegendOffset = null
+    chart.setStyles({ indicator: { tooltip: { offsetLeft: 0 } }, candle: { tooltip: { offsetLeft: KLINECHARTS_DEFAULT_CANDLE_TOOLTIP_OFFSET } } })
+    schedulePaneBudget()
+    return
+  }
+  captureSlotHeights()
+  const desired = new Set(selection.sub.flatMap(item => item.kind === 'builtin' ? [item.name] : []))
+  for (const name of ['VOL', 'MACD', 'KDJ'] as ToggleableIndicator[]) {
+    const existing = chart.getIndicators({ name })
+    if (desired.has(name) && !existing.length) SUBCHART_PREFS[name].mount()
+    else if (!desired.has(name) && existing.length) chart.removeIndicator({ name })
+  }
+  chart.overrideIndicator({ name: 'MA', paneId: 'candle_pane', visible: selection.main.kind === 'ma' })
+  applyLegendOffset(appliedLegendOffset ?? paneSelectorLegendOffset())
+  schedulePaneBudget()
+  applySlotLayout()
+}
+
+// ===== M9-04C 公式指标：主图挂 candle_pane，副图每个公式一个 pane（与 VOL/MACD/KDJ 同 pane 机制） =====
+type NativeFormulaRow = PlotRow & { up: boolean }
+
+function ensureFormulaTemplate(name: string): void {
+  if (!getSupportedIndicators().includes(name)) {
+    registerIndicator({ name, calc: () => [], figures: [{ key: 'lo', type: 'line' }, { key: 'hi', type: 'line' }] })
+  }
+}
+
+function formulaConfig(name: string, formula: FormulaChartRender, layer: ReturnType<typeof plotLayers>[number], basis: number | null): IndicatorCreate {
+  const { line, index, drawings } = layer
+  const rows = buildPlotRows(line, drawings, formula.placement === 'main' ? basis : null)
+  const shortName = line.name ? `${formula.name}.${line.name}` : formula.name
+  return {
+    name, shortName,
+    // v10 recalculates when calc changes. Replacing only extendData would repaint stale values.
+    calc: data => data.map(bar => ({
+      ...(rows.get(bar.timestamp) ?? { line: null, lo: null, hi: null, events: [], base: 0 }),
+      up: basis === null ? bar.close >= bar.open : bar.close <= bar.open,
+    })),
+    draw: ({ ctx, chart: instance, indicator, xAxis, yAxis }) => {
+      const data = indicator.result as NativeFormulaRow[]
+      const range = instance.getVisibleRange()
+      const points: PaintPoint[] = []
+      for (let i = Math.max(0, range.from - 1); i < Math.min(range.to + 1, data.length); i++) {
+        if (data[i]) points.push({ row: data[i], x: xAxis.convertToPixel(i), up: data[i].up })
+      }
+      paintFormulaRows(ctx, points, v => yAxis.convertToPixel(v), instance.getBarSpace().bar, line.style, index)
+      return true
+    },
+    createTooltipDataSource: ({ chart: instance, indicator, crosshair }) => {
+      // One wrapping legend per formula, not ten clipped rows in a 120px pane. Output IDs remain stable.
+      if (index !== 0) return { name: '', calcParamsText: '', features: [], legends: [] }
+      const siblings = new Map(instance.getIndicators({ paneId: indicator.paneId }).map(i => [i.name, i]))
+      const legends = formula.lines.map((output, n) => {
+        const result = siblings.get(formulaIndicatorName(formula.id, n))?.result as NativeFormulaRow[] | undefined
+        const value = result?.[crosshair.dataIndex ?? result.length - 1]?.line
+        return { title: output.name + ': ', value: { color: plotColor(output.style, n), text: value == null ? '—' : value.toFixed(3) } }
+      })
+      return { name: formula.name, calcParamsText: '', features: [], legends }
+    },
+  }
+}
+function removeFormulaIndicators(): void {
+  if (!chart) return
+  for (const indicator of chart.getIndicators()) {
+    if (isFormulaIndicatorName(indicator.name)) chart.removeIndicator({ id: indicator.id })
+  }
+}
+/** 公式库变更（增删改/启停）时重建指标：旧 pane/线不可复用，重建后副图回到默认高度（卡内边界） */
+function rebuildFormulaIndicators(): void {
+  captureSlotHeights()
+  removeFormulaIndicators()
+  applyFormulaIndicators()
+}
+/** 同步公式指标：删除过期项→按主/副图创建或更新；结果按 timestamp 对齐（bars 补历史/周期切换后由父级重发） */
+function applyFormulaIndicators(): void {
+  if (!chart || disposed) return
+  captureSlotHeights()
+  const desired = (props.formulaLines ?? []).map(formula => ({formula, layers:plotLayers(formula.lines,formula.drawings)}))
+  const keep = new Set(desired.flatMap(({formula,layers})=>layers.map(l=>formulaIndicatorName(formula.id,l.index))))
+  for (const indicator of chart.getIndicators()) {
+    if (isFormulaIndicatorName(indicator.name) && !keep.has(indicator.name)) chart.removeIndicator({ id: indicator.id })
+  }
+  const basis = activeMirrorBasis()
+  for (const {formula,layers} of desired) {
+    let paneId: string | undefined = formula.placement === 'main' ? 'candle_pane' : undefined
+    for(const layer of layers) {
+      const name=formulaIndicatorName(formula.id,layer.index)
+      ensureFormulaTemplate(name)
+      const config=formulaConfig(name,formula,layer,basis)
+      const existing=chart.getIndicators({name})[0]
+      if(existing) { chart.overrideIndicator({...config,id:existing.id}); paneId=existing.paneId; continue }
+      chart.createIndicator({...config,paneId},paneId!==undefined)
+      paneId=chart.getIndicators({name})[0]?.paneId
+      if(layer.index===0 && formula.placement==='sub' && paneId) chart.setPaneOptions({id:paneId,height:120,minHeight:90})
+    }
+  }
+  schedulePaneBudget()
+  applySlotLayout()
+}
 // Size only newly mounted training panes, after the quote has moved out of the frame.
 // Later toggles, manual resizing and recorded replay heights retain their own geometry.
 function sizeInitialTrainingPanes() {
-  if (disposed || props.readOnly || !chart || !host.value) return
+  if (disposed || props.readOnly || !chart || !host.value || props.paneSelection) return
   const ids = (['VOL','MACD','KDJ'] as const).flatMap(name => chart!.getIndicators({name}).map(i => i.paneId))
   const height = initialSubchartHeight(host.value.clientHeight, ids.length)
   if (height !== 100) for (const id of ids) chart.setPaneOptions({id, height})
 }
+
+// ===== M9-IDE-02 主图/副图窗格选择：槽位顺序 = 窗格从上到下，主图与副图共用时间轴 =====
+const wrap = ref<HTMLElement | null>(null)
+const paneSelectorsRoot = ref<HTMLElement | null>(null)
+const paneMenu = ref<string | null>(null)
+const paneSelectorTick = ref(0)
+let paneSelectorFrame: number | null = null
+let paneSelectorObserver: ResizeObserver | null = null
+const slotPaneHeights = new Map<number, number>()
+const slotPaneIds = new Map<number, string>()
+let slotLayoutSignature = ''
+
+function bumpPaneSelectors(): void {
+  if (typeof requestAnimationFrame !== 'function' || paneSelectorFrame !== null) return
+  paneSelectorFrame = requestAnimationFrame(() => {
+    paneSelectorFrame = null
+    // 窗格增删/换指标会换 DOM：每次重算前把观察目标对齐到当前窗格。
+    observePaneSelectorPanes()
+    paneSelectorTick.value += 1
+  })
+}
+const observedPaneSelectorDoms = new Set<Element>()
+/**
+ * 观察各窗格主画布容器（getDom(paneId,'main')）与其画布。
+ * .chart-wrap 的 ResizeObserver 回调早于 klinecharts 的窗格重排，只看它会读到旧 rect；
+ * 窗格容器尺寸变化才是「库已重排完」的信号。
+ */
+function observePaneSelectorPanes(): void {
+  const instance = chart
+  if (!instance || !paneSelectorObserver || disposed) return
+  const options = instance.getPaneOptions()
+  const panes = (Array.isArray(options) ? options : options ? [options] : []).filter(pane => pane.id !== 'x_axis_pane')
+  const live = new Set<Element>()
+  for (const pane of panes) {
+    const dom = instance.getDom(pane.id, 'main')
+    if (!dom) continue
+    live.add(dom)
+    if (!observedPaneSelectorDoms.has(dom)) { paneSelectorObserver.observe(dom); observedPaneSelectorDoms.add(dom) }
+    const canvas = dom.querySelector('canvas')
+    if (!canvas) continue
+    live.add(canvas)
+    if (!observedPaneSelectorDoms.has(canvas)) { paneSelectorObserver.observe(canvas); observedPaneSelectorDoms.add(canvas) }
+  }
+  for (const dom of [...observedPaneSelectorDoms]) {
+    if (live.has(dom)) continue
+    paneSelectorObserver.unobserve(dom)
+    observedPaneSelectorDoms.delete(dom)
+  }
+}
+let paneSelectorSettleFrame: number | null = null
+/** 宿主尺寸变化后：下一帧量一次，再复核一帧以覆盖库的延迟重排；量完即停，不自激。 */
+function settlePaneSelectors(): void {
+  bumpPaneSelectors()
+  if (typeof requestAnimationFrame !== 'function' || paneSelectorSettleFrame !== null || disposed) return
+  paneSelectorSettleFrame = requestAnimationFrame(() => {
+    paneSelectorSettleFrame = null
+    bumpPaneSelectors()
+  })
+}
+function formulaTitle(id: number): string {
+  return formulaLibrary.value.find(item => item.id === id)?.name ?? ('公式 #' + id)
+}
+function builtinSubLabel(name: ToggleableIndicator): string {
+  return name === 'VOL' ? '成交量 VOL' : name
+}
+function paneIdForSlot(slot: number): string | null {
+  const selection = props.paneSelection
+  if (!chart || !selection) return null
+  const item = selection.sub[slot]
+  if (!item) return null
+  if (item.kind === 'builtin') return chart.getIndicators({ name: item.name })[0]?.paneId ?? null
+  if (item.kind === 'formula') return chart.getIndicators({ name: formulaIndicatorName(item.formulaId, 0) })[0]?.paneId ?? null
+  return null
+}
+/** 切换指标前记住原窗格高度；同一槽位换指标时保留用户拖出来的高度。 */
+function captureSlotHeights(): void {
+  if (!chart) return
+  for (const [slot, paneId] of slotPaneIds) {
+    const options = chart.getPaneOptions(paneId)
+    const value = Array.isArray(options) ? options[0] : options
+    if (value && value.height > 0) slotPaneHeights.set(slot, value.height)
+  }
+}
+function applySlotLayout(): void {
+  const selection = props.paneSelection
+  if (!chart || !selection) {
+    slotLayoutSignature = ''
+    slotPaneIds.clear()
+    return
+  }
+  const ids = selection.sub.map((_, slot) => paneIdForSlot(slot))
+  const signature = ids.map(id => id ?? '').join('|')
+  if (signature === slotLayoutSignature) {
+    bumpPaneSelectors()
+    return
+  }
+  slotLayoutSignature = signature
+  const used = new Set<string>()
+  ids.forEach((paneId, slot) => {
+    if (!paneId || used.has(paneId)) return
+    used.add(paneId)
+    const previous = slotPaneIds.get(slot)
+    if (previous !== paneId) {
+      const height = slotPaneHeights.get(slot) ?? DEFAULT_SLOT_HEIGHT
+      chart!.setPaneOptions({ id: paneId, order: slot + 1, height, minHeight: Math.min(90, height) })
+    } else {
+      chart!.setPaneOptions({ id: paneId, order: slot + 1 })
+    }
+    slotPaneIds.set(slot, paneId)
+  })
+  for (const slot of [...slotPaneIds.keys()]) if (!ids[slot]) slotPaneIds.delete(slot)
+  bumpPaneSelectors()
+}
+
+interface PaneSelectorView { key: string; slot: number | null; paneId: string; label: string; left: number; top: number }
+const paneSelectors = computed<PaneSelectorView[]>(() => {
+  void paneSelectorTick.value
+  const selection = props.paneSelection
+  const instance = chart
+  const wrapEl = wrap.value
+  if (!selection || !instance || !wrapEl) return []
+  const place = (paneId: string, slot: number | null, label: string): PaneSelectorView | null => {
+    const dom = instance.getDom(paneId, 'main')
+    if (!dom) return null
+    const rect = dom.getBoundingClientRect()
+    return { key: slot === null ? 'main' : 'sub:' + slot, slot, paneId, label,
+      left: Math.max(4, rect.left + 6), top: Math.max(2, rect.top + 4) }
+  }
+  const list: PaneSelectorView[] = []
+  const mainLabel = selection.main.kind === 'ma' ? 'MA 均线' : selection.main.kind === 'bare' ? '仅 K 线' : formulaTitle(selection.main.formulaId)
+  const main = place('candle_pane', null, mainLabel)
+  if (main) list.push(main)
+  selection.sub.forEach((item, slot) => {
+    const paneId = paneIdForSlot(slot)
+    if (!paneId) return
+    const label = item.kind === 'none' ? '空' : item.kind === 'builtin' ? builtinSubLabel(item.name) : formulaTitle(item.formulaId)
+    const view = place(paneId, slot, label)
+    if (view) list.push(view)
+  })
+  return list
+})
+
+const paneAddStyle = computed(() => {
+  void paneSelectorTick.value
+  const wrapEl = wrap.value
+  if (!wrapEl) return {}
+  const rect = wrapEl.getBoundingClientRect()
+  return { left: Math.max(4, rect.right - 180) + 'px', top: Math.max(2, rect.bottom - 56) + 'px' }
+})
+const emptySubSlot = computed(() => {
+  const selection = props.paneSelection
+  if (!selection) return -1
+  return selection.sub.findIndex(item => item.kind === 'none')
+})
+interface PaneMenuOption {
+  key: string
+  label: string
+  note: string
+  current: boolean
+  selection: MainIndicatorSelection | SubIndicatorSelection
+  usedIn?: number
+}
+function maNote(): string {
+  const periods = appMaSettings.value.lines.filter(line => line.period > 0).map(line => line.period)
+  return periods.length > 0 ? periods.join(' / ') : '未启用'
+}
+function paneMenuOptions(slot: number | null): PaneMenuOption[] {
+  const selection = props.paneSelection
+  if (!selection) return []
+  if (slot === null) {
+    const options: PaneMenuOption[] = [
+      { key: 'ma', label: 'MA 均线', note: maNote(), current: selection.main.kind === 'ma', selection: { kind: 'ma' } },
+      { key: 'bare', label: '仅 K 线', note: '不叠加指标', current: selection.main.kind === 'bare', selection: { kind: 'bare' } },
+    ]
+    for (const formula of formulaLibrary.value.filter(item => item.placement === 'main')) {
+      options.push({ key: 'formula:' + formula.id, label: formula.name,
+        note: formula.enabled ? '主图公式' : '主图公式 · 未启用',
+        current: selection.main.kind === 'formula' && selection.main.formulaId === formula.id,
+        selection: { kind: 'formula', formulaId: formula.id } })
+    }
+    return options
+  }
+  const current = selection.sub[slot]
+  const options: PaneMenuOption[] = [
+    { key: 'none', label: '留空', note: '移除本副图', current: current?.kind === 'none', selection: { kind: 'none' } },
+  ]
+  for (const name of BUILTIN_SUB_INDICATORS) {
+    const usedIn = selection.sub.findIndex((item, index) => index !== slot && item.kind === 'builtin' && item.name === name)
+    options.push({ key: 'builtin:' + name, label: builtinSubLabel(name),
+      note: usedIn >= 0 ? '已在副图 ' + (usedIn + 1) + ' · 选择后交换' : '内置副图',
+      current: current?.kind === 'builtin' && current.name === name,
+      selection: { kind: 'builtin', name }, ...(usedIn >= 0 ? { usedIn } : {}) })
+  }
+  for (const formula of formulaLibrary.value.filter(item => item.placement === 'sub')) {
+    const usedIn = selection.sub.findIndex((item, index) => index !== slot && item.kind === 'formula' && item.formulaId === formula.id)
+    options.push({ key: 'formula:' + formula.id, label: formula.name,
+      note: usedIn >= 0 ? '已在副图 ' + (usedIn + 1) + ' · 选择后交换' : formula.enabled ? '副图公式' : '副图公式 · 未启用',
+      current: current?.kind === 'formula' && current.formulaId === formula.id,
+      selection: { kind: 'formula', formulaId: formula.id }, ...(usedIn >= 0 ? { usedIn } : {}) })
+  }
+  return options
+}
+function togglePaneMenu(key: string): void {
+  paneMenu.value = paneMenu.value === key ? null : key
+}
+function choosePaneOption(slot: number | null, option: PaneMenuOption): void {
+  paneMenu.value = null
+  if (slot === null) selectMainIndicator(option.selection as MainIndicatorSelection)
+  else selectSubIndicator(slot, option.selection as SubIndicatorSelection)
+}
+function paneAddOptions(): PaneMenuOption[] {
+  const slot = emptySubSlot.value
+  if (slot < 0) return []
+  // 添加只列尚未显示的指标；已在其它副图的项属于交换，留给各窗格自己的菜单。
+  return paneMenuOptions(slot).filter(option => option.key !== 'none' && option.usedIn === undefined)
+}
+function addSubPane(option: PaneMenuOption): void {
+  paneMenu.value = null
+  if (emptySubSlot.value >= 0) selectSubIndicator(emptySubSlot.value, option.selection as SubIndicatorSelection)
+}
+function onPaneMenuPointerDown(event: PointerEvent): void {
+  if (!paneMenu.value) return
+  const target = event.target as Element | null
+  if (target?.closest?.('.pane-selector, .pane-add-sub')) return
+  paneMenu.value = null
+}
+function onPaneMenuKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !paneMenu.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  paneMenu.value = null
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', onPaneMenuPointerDown, true)
+  document.addEventListener('keydown', onPaneMenuKeydown, true)
+  if (wrap.value && typeof ResizeObserver !== 'undefined') {
+    paneSelectorObserver = new ResizeObserver(() => settlePaneSelectors())
+    paneSelectorObserver.observe(wrap.value)
+  }
+  observePaneSelectorPanes()
+  bumpPaneSelectors()
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onPaneMenuPointerDown, true)
+  document.removeEventListener('keydown', onPaneMenuKeydown, true)
+  paneSelectorObserver?.disconnect()
+  paneSelectorObserver = null
+  observedPaneSelectorDoms.clear()
+  if (paneSelectorFrame !== null) cancelAnimationFrame(paneSelectorFrame)
+  paneSelectorFrame = null
+  if (paneSelectorSettleFrame !== null) cancelAnimationFrame(paneSelectorSettleFrame)
+  paneSelectorSettleFrame = null
+})
 function drawings(): Drawing[] {
   return drawingsAt(activeMirrorBasis())
 }
@@ -681,7 +1165,7 @@ function dateTimestamp(date: string): number { return Date.parse(`${date.length 
 // date 必须随对象保留：动态加载的 before 参数取自 loadedData[0].date（KLineData 本身只有 timestamp）；
 // amount 同理：捕获还原 Bar 需要原始成交额，toK 丢弃会让捕获假造/缺额。
 // 字段顺序保持 volume→date 收尾（M2 frontend-contract 断言依赖该字面量结尾）
-function toK(bar: Bar): KLineData & { date: string; amount: number } { return { timestamp: dateTimestamp(bar.date), open: bar.open, high: bar.high, low: bar.low, close: bar.close, amount: bar.amount, volume: bar.volume, date: bar.date } }
+function toK(bar: Bar, timeframe: Timeframe): KLineData & Bar { return { chartTimeframe: timeframe, timestamp: dateTimestamp(bar.date), open: bar.open, high: bar.high, low: bar.low, close: bar.close, amount: bar.amount, ...(bar.periodEndDate ? { periodEndDate: bar.periodEndDate } : {}), volume: bar.volume, date: bar.date } }
 
 function maHistoryMissing(): number {
   const warmup = maWarmup(appMaSettings.value)
@@ -693,19 +1177,19 @@ function ensureMaHistory(): void {
   // callback preserves timestamps, viewport offset, overlays and indicator calculation.
   ;(chart as unknown as { getChartStore(): { _processDataLoad(type: 'forward'): void } }).getChartStore()._processDataLoad('forward')
 }
-async function loadEarlierBars(callback: (data: KLineData[], more?: DataLoadMore) => void): Promise<void> {
+async function loadEarlierBars(callback: (data: KLineData[], more?: DataLoadMore) => void, timeframe: Timeframe, version: number): Promise<void> {
   const first = loadedData[0] as (KLineData & { date?: string }) | undefined
   if (!first?.date || loadingForward || !props.fetchEarlier) { callback([], { forward: hasMoreForward }); return }
   loadingForward = true
-  const version = dataVersion
+  if (import.meta.env.MODE === 'journey') journeyEarlierPending++
   const forMa = maHistoryMissing() > 0
   let succeeded = false
   try {
     // 库的 forward 前插是自锚定的（可见范围按 diff+total 推算，diff 不变 → 同名日期不动），
     // 不要再做任何锚定/补偿滚动——额外滚动会把滚动差值打到负极限，引发视图塌缩与加载风暴
-    const result = await props.fetchEarlier(first.date, forMa ? Math.min(1000, maHistoryMissing()) : LOAD_CHUNK_BARS)
+    const result = await props.fetchEarlier(first.date, forMa ? Math.min(1000, maHistoryMissing()) : LOAD_CHUNK_BARS, timeframe)
     if (disposed || version !== dataVersion) return
-    const older = result.bars.map(toK)
+    const older = result.bars.map(bar => toK(bar, timeframe))
     if (older.length) {
       cancelStatisticsGesture() // Prepending changes the meaning of every existing column index.
       loadedData = [...older, ...loadedData]; rebuildBarTimestamps()
@@ -716,12 +1200,14 @@ async function loadEarlierBars(callback: (data: KLineData[], more?: DataLoadMore
     const basis = activeMirrorBasis()
     callback(basis === null ? older : mirrorBars(older, basis), { forward: result.hasMore })
     scheduleChartCapture()
+    if (older.length) emit('barsExtended', toCaptureBars(loadedData, true))
     succeeded = true
     maHistoryError.value = ''
   } catch {
     if (!disposed && version === dataVersion) callback([], { forward: hasMoreForward })
     if (!disposed && version === dataVersion && forMa) maHistoryError.value = '均线历史加载失败'
   } finally {
+    if (import.meta.env.MODE === 'journey') journeyEarlierPending--
     if (version === dataVersion) {
       loadingForward = false
       if (succeeded) queueMicrotask(ensureMaHistory)
@@ -737,8 +1223,9 @@ function feedData(): void {
   // belong to the new period; the parent supplies the filtered snapshot.
   // 推进不清撤销历史：overlay 按时间戳锚定，库重载数据不改画线集合；除权推进的旧撤销步
   // 由 rebasePriceBasis/adoptDrawings 统一再投影（历史快照各带自身基准）。
-  const surfaceRebuild = fedTimeframe !== props.timeframe
-  fedTimeframe = props.timeframe
+  const timeframe = props.timeframe
+  const surfaceRebuild = fedTimeframe !== timeframe
+  fedTimeframe = timeframe
   if (surfaceRebuild) {
     restoredDrawings = false
     drawingHistory.reset([])
@@ -752,13 +1239,16 @@ function feedData(): void {
   // 数据替换即作废挂起的视窗上报：旧数据上的用户手势不得在新 timeframe 数据上落账
   cancelViewportOperation()
   loadingForward = false
-  chart.setPeriod({ type: props.timeframe === '1W' ? 'week' : props.timeframe === '1M' ? 'month' : 'day', span: 1 })
-  loadedData = props.bars.map(toK)
+  const version = dataVersion
+  chart.setPeriod({ type: timeframe === '1W' ? 'week' : timeframe === '1M' ? 'month' : 'day', span: 1 })
+  loadedData = props.bars.map(bar => toK(bar, timeframe))
   rebuildBarTimestamps()
   hasMoreForward = props.hasMoreBars
   chart.setDataLoader({
     getBars: ({ type, callback }) => {
-      if (type === 'forward') { void loadEarlierBars(callback); return }
+      // setPeriod synchronously re-enters the previous loader before setDataLoader replaces it.
+      if (disposed || version !== dataVersion) return
+      if (type === 'forward') { void loadEarlierBars(callback, timeframe, version); return }
       if (type === 'update') return
       // 10.0.3 在 callback 内同步应用初始数据：回放恢复排到一帧之后（等本次 feed 的默认视窗与
       // 布局落定，挂载时不被 resetView 覆盖），恢复完成后再调度首次捕获
@@ -766,6 +1256,8 @@ function feedData(): void {
       scheduleReplayRestore()
       scheduleChartCapture()
       queueMicrotask(ensureMaHistory)
+      queueMicrotask(applyFormulaIndicators)
+      emit('barsExtended', toCaptureBars(loadedData, true))
     },
   })
   applyLastPriceStyle()
@@ -776,16 +1268,15 @@ function feedData(): void {
 // （含补载历史，绝不限 props.bars）；feed 完成/补历史/视窗变化后 150ms 尾沿外发不可变 chartCapture；
 // 只读回放与 replayView 程序恢复期间静默，避免捕获-恢复反馈循环。
 function semanticPaneHeights(): Record<string, number> {
-  const heights: Record<string, number> = {}
-  if (!chart) return heights
+  if (!chart) return {}
   const panes = chart.getPaneOptions()
   const list = (Array.isArray(panes) ? panes : [panes]) as Array<{ id: string }>
-  for (const pane of list) {
-    if (pane.id === 'x_axis_pane') continue
-    const height = chart.getSize(pane.id)?.height ?? 0
-    if (Number.isFinite(height) && height > 0) heights[paneName(pane.id)] = height
-  }
-  return heights
+  // M9-04C：公式 pane 不进入录像 paneHeights（不得把公式窗格高度写回 candle_pane）
+  const formulaPaneIds = formulaPaneIdsOf(chart.getIndicators())
+  const measured = list
+    .filter(pane => pane.id !== 'x_axis_pane')
+    .map(pane => ({ id: pane.id, height: chart!.getSize(pane.id)?.height ?? 0 }))
+  return paneHeightsForCapture(measured, formulaPaneIds, paneName)
 }
 // 录像持久面＝全周期画线（M2-DRAWING-01 缺陷③）：周期隔离是显示层口径（用户 2026-10-19
 // 拍板），captureState 不得继承视图过滤——当前周期以图上序列化为权威（含最新编辑），
@@ -883,8 +1374,13 @@ function applyReplayView(view: ReplayViewport | undefined): void {
       // 语义副图当前不存在（如录像带 KDJ 高度但 KDJ 偏好已关）：跳过该项，
       // 不得把副图高度写回 fallback 的 candle_pane（回放按当前开关渲染，M6-01 边界）
       if (name !== 'candle_pane' && actualPaneId(name) === 'candle_pane') continue
+      clearPaneBudgetGesture()
+      const replayPaneId = actualPaneId(name)
+      const previous = paneHeightRequests.get(replayPaneId)
+      if (previous) paneHeightRequests.set(replayPaneId, { ...previous, height })
       chart.setPaneOptions({ id: actualPaneId(name), height })
     }
+    schedulePaneBudget()
     if (Number.isFinite(view.barSpace) && view.barSpace > 0) chart.setBarSpace(view.barSpace)
     const anchor = view.toTimestamp ?? view.fromTimestamp
     if (anchor !== null && Number.isFinite(anchor)) {
@@ -1139,6 +1635,14 @@ function isOverPaneSeparator(event: MouseEvent | PointerEvent): boolean {
   return false
 }
 function beginPaneResize(event: PointerEvent): void {
+  clearPaneBudgetGesture()
+  const geometry = paneBudgetGeometry()
+  if (geometry && chart) {
+    const options = chart.getPaneOptions()
+    const panes = Array.isArray(options) ? options : options ? [options] : []
+    paneBudgetGesture = { ...geometry, heights: new Map(panes.map(pane => [pane.id, pane.height])), fraction: lastPaneBudgetFraction }
+    paneBudgetDragPending = true
+  }
   paneResizePointerId = event.pointerId
   selecting = false
   multiDragStart = null
@@ -1152,7 +1656,12 @@ function beginPaneResize(event: PointerEvent): void {
 function onPaneResizeCancel(event: PointerEvent): void {
   if (statisticsGesture?.pointerId === event.pointerId) closeStatistics()
   if (rulerDrag?.pointerId === event.pointerId) rulerDrag = null
-  if (event.pointerId === paneResizePointerId) paneResizePointerId = null
+  if (event.pointerId === paneResizePointerId) {
+    paneResizePointerId = null
+    // Cancellation restores the last accepted preference; only a completed gesture may commit a delta.
+    clearPaneBudgetGesture()
+    schedulePaneBudget()
+  }
 }
 function onPointerDown(event: PointerEvent): void {
   const eventTarget = event.target as Element | null
@@ -1373,6 +1882,7 @@ function onPaneDblClick(event: MouseEvent): void {
   const maximized = list.find(pane => pane.id === paneId)?.state === 'maximize'
   for (const pane of list) if (pane.state === 'maximize' && pane.id !== paneId) chart.setPaneOptions({ id: pane.id, state: 'normal' })
   chart.setPaneOptions({ id: paneId, state: maximized ? 'normal' : 'maximize' })
+  schedulePaneBudget()
 }
 // 用户画线命中判定：指针落在画线锚点（±8px）或线体（点到线段距离≤7px）上时，放行给库内选择/拖拽，
 // 不启动框选——否则拖动已画线段会与框选缩放重叠（用户 D1 验收反馈）。阈值与计划 D25 hover 加粗一致。
@@ -1429,7 +1939,7 @@ function onWheel(event: WheelEvent): void {  event.preventDefault()
 
 // CHART-ZOOM-01：关闭 klinecharts 内置键盘热键（其 Shift+←/→ 会与应用平移快捷键重复执行）——应用快捷键系统唯一权威
 onMounted(() => { if (!host.value) return;
-  chart = init(host.value, { locale: 'zh-CN', timezone: 'Asia/Shanghai', styles: chartStyles(theme.value), hotkey: { enabled: false } }) as RuntimeChart | null; if (!chart) return; const layout = (chart as unknown as { _chartStore?: { getLayoutOptions?: () => { barSpaceLimit?: { min?: number; max?: number } } } })._chartStore?.getLayoutOptions?.(); if (layout?.barSpaceLimit) { layout.barSpaceLimit.min = 0.1; layout.barSpaceLimit.max = BAR_SPACE_MAX; } chart.setSymbol({ ticker: 'training', pricePrecision: 2, volumePrecision: 0 }); chart.setPeriod({ type: 'day', span: 1 }); chart.setOffsetRightDistance(RIGHT_MARGIN); chart.setZoomEnabled(false); chart.setLeftMinVisibleBarCount(MIN_COUNT); chart.setRightMinVisibleBarCount(1); chart.createIndicator({ name: 'MA', calcParams: [25, 60, 144], paneId: 'candle_pane', styles: { lines: [{ color: '#f5a623' }, { color: '#54b8cc' }, { color: '#c793e0' }] } }, true); applySubchartPanes(); void nextTick(sizeInitialTrainingPanes); chart.subscribeAction('onVisibleRangeChange', () => { cancelStatisticsGesture(); emit('visibleCount', visibleCount()); updateAnchorDots(); scheduleChartCapture() }); chart.subscribeAction('onCrosshairChange', onCrosshairAction); host.value.addEventListener('mouseleave', hideHoverCard); host.value.addEventListener('wheel', onWheel, { passive: false }); host.value.addEventListener('pointerdown', onPointerDown, true); host.value.addEventListener('mousedown', onHostMouseDown, true); host.value.addEventListener('mousedown', onHostMouseDownBubble, false); host.value.addEventListener('dblclick', onPaneDblClick); host.value.addEventListener('contextmenu', suppressNativeContextMenu); window.addEventListener('pointermove', onPointerMove); window.addEventListener('pointerup', onPointerUp); window.addEventListener('wheel', onGlobalWheelCancel, true); window.addEventListener('pointercancel', onTimeAxisPanCancel); window.addEventListener('blur', cancelTimeAxisPan); window.addEventListener('keydown', onPanelKeydown, true); window.addEventListener('pointerdown', onGlobalPointerDown, true); feedData(); resetView(false); if (import.meta.env.MODE === 'journey') { (window as unknown as { __trainerChart?: unknown }).__trainerChart = { measurement: () => measurementRange.value ? { from: measurementRange.value.from, to: measurementRange.value.to, count: measurementRange.value.to - measurementRange.value.from + 1 } : null, overlayCount: (name?: string) => chart!.getOverlays(name ? { name } : {}).filter(overlay => !overlay.isDrawing()).length, selectedCount: () => multiSelectedIds.value.length, mode: () => ({ draw: props.drawTool ?? null, multiSelect: props.multiSelect ?? false, axisScaleDrag }), yRange: () => (chart!.getYAxes({ paneId: 'candle_pane' })[0] as unknown as { getRange: () => unknown } | undefined)?.getRange?.() ?? null, hitTest: (clientX: number, clientY: number) => { hostRect = host.value?.getBoundingClientRect() ?? null; return hitTestUserOverlay(clientX, clientY)?.id ?? null }, overlayInfo: (index: number) => { const o = (chart!.getOverlays() as unknown as Array<{ id: string; paneId: string; styles?: { line?: { color?: string } } }>)[index]; return o ? { id: o.id, paneId: o.paneId, lineColor: o.styles?.line?.color ?? null } : null }, singleSelected: () => selectedOverlayId.value, clickSelectedId: () => ((chart as unknown as { getChartStore: () => { getClickOverlayInfo: () => { overlay: { id: string } | null } } }).getChartStore().getClickOverlayInfo()?.overlay?.id ?? null) } } })
+  chart = init(host.value, { locale: 'zh-CN', timezone: 'Asia/Shanghai', styles: chartStyles(theme.value), hotkey: { enabled: false } }) as RuntimeChart | null; if (!chart) return; const layout = (chart as unknown as { _chartStore?: { getLayoutOptions?: () => { barSpaceLimit?: { min?: number; max?: number } } } })._chartStore?.getLayoutOptions?.(); if (layout?.barSpaceLimit) { layout.barSpaceLimit.min = 0.1; layout.barSpaceLimit.max = BAR_SPACE_MAX; } chart.setSymbol({ ticker: 'training', pricePrecision: 2, volumePrecision: 0 }); chart.setPeriod({ type: 'day', span: 1 }); chart.setOffsetRightDistance(RIGHT_MARGIN); chart.setZoomEnabled(false); chart.setLeftMinVisibleBarCount(MIN_COUNT); chart.setRightMinVisibleBarCount(1); chart.createIndicator({ name: 'MA', calcParams: [25, 60, 144], paneId: 'candle_pane', styles: { lines: [{ color: '#f5a623' }, { color: '#54b8cc' }, { color: '#c793e0' }] } }, true); applySubchartPanes(); applyFormulaIndicators(); void nextTick(sizeInitialTrainingPanes); chart.subscribeAction('onVisibleRangeChange', () => { cancelStatisticsGesture(); emit('visibleCount', visibleCount()); updateAnchorDots(); scheduleChartCapture() }); chart.subscribeAction('onCrosshairChange', onCrosshairAction); host.value.addEventListener('mouseleave', hideHoverCard); host.value.addEventListener('wheel', onWheel, { passive: false }); host.value.addEventListener('pointerdown', onPointerDown, true); host.value.addEventListener('mousedown', onHostMouseDown, true); host.value.addEventListener('mousedown', onHostMouseDownBubble, false); host.value.addEventListener('dblclick', onPaneDblClick); host.value.addEventListener('contextmenu', suppressNativeContextMenu); window.addEventListener('pointermove', onPointerMove); window.addEventListener('pointerup', onPointerUp); window.addEventListener('wheel', onGlobalWheelCancel, true); window.addEventListener('pointercancel', onTimeAxisPanCancel); window.addEventListener('blur', cancelTimeAxisPan); window.addEventListener('keydown', onPanelKeydown, true); window.addEventListener('pointerdown', onGlobalPointerDown, true); feedData(); resetView(false); if (import.meta.env.MODE === 'journey') { (window as unknown as { __trainerChart?: unknown }).__trainerChart = { measurement: () => measurementRange.value ? { from: measurementRange.value.from, to: measurementRange.value.to, count: measurementRange.value.to - measurementRange.value.from + 1 } : null, overlayCount: (name?: string) => chart!.getOverlays(name ? { name } : {}).filter(overlay => !overlay.isDrawing()).length, selectedCount: () => multiSelectedIds.value.length, mode: () => ({ draw: props.drawTool ?? null, multiSelect: props.multiSelect ?? false, axisScaleDrag }), yRange: () => (chart!.getYAxes({ paneId: 'candle_pane' })[0] as unknown as { getRange: () => unknown } | undefined)?.getRange?.() ?? null, hitTest: (clientX: number, clientY: number) => { hostRect = host.value?.getBoundingClientRect() ?? null; return hitTestUserOverlay(clientX, clientY)?.id ?? null }, overlayInfo: (index: number) => { const o = (chart!.getOverlays() as unknown as Array<{ id: string; paneId: string; styles?: { line?: { color?: string } } }>)[index]; return o ? { id: o.id, paneId: o.paneId, lineColor: o.styles?.line?.color ?? null } : null }, singleSelected: () => selectedOverlayId.value, clickSelectedId: () => ((chart as unknown as { getChartStore: () => { getClickOverlayInfo: () => { overlay: { id: string } | null } } }).getChartStore().getClickOverlayInfo()?.overlay?.id ?? null) } } })
 onUnmounted(() => { cancelChartCapture(); cancelReplayRestore(); cancelViewportOperation(); cancelHoverTimer(); host.value?.removeEventListener('wheel', onWheel); host.value?.removeEventListener('mouseleave', hideHoverCard); host.value?.removeEventListener('pointerdown', onPointerDown, true); host.value?.removeEventListener('mousedown', onHostMouseDown, true); host.value?.removeEventListener('mousedown', onHostMouseDownBubble, false); host.value?.removeEventListener('dblclick', onPaneDblClick); host.value?.removeEventListener('contextmenu', suppressNativeContextMenu); window.removeEventListener('pointermove', onPointerMove); window.removeEventListener('pointerup', onPointerUp); window.removeEventListener('wheel', onGlobalWheelCancel, true); window.removeEventListener('pointercancel', onTimeAxisPanCancel); window.removeEventListener('blur', cancelTimeAxisPan); window.removeEventListener('keydown', onPanelKeydown, true); window.removeEventListener('pointerdown', onGlobalPointerDown, true); if (host.value) dispose(host.value); chart = null })
 // 画线模式机：工具激活＝创建无 points 的 overlay 进入库内交互取点（step 模式，逐点点击）；
 // 取点期间锁定拖拽平移，避免取点与视图平移互相干扰；退出/切换工具前取消未完成的取点。
@@ -1655,12 +2165,13 @@ function confirmTextPanel(): void {
 }
 // 菜单/面板打开期间：Esc 关闭；训练热键拦截防误操作（capture 先于 Training 的 window 冒泡监听）
 function onPanelKeydown(event: KeyboardEvent): void {
+  if (trainingSettingsOpen.value || formulaStudioOpen.value) return // Settings/formula workbench owns the keyboard even in window capture.
   if (measurementRange.value || rulerOn.value || statisticsGesture) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelStatisticsGesture(); host.value?.focus({ preventScroll: true }); return }
     if ((event.target as Element | null)?.closest?.('.ruler-panel,.range-measure-panel')) return
     event.stopPropagation(); if (event.key !== 'Tab') event.preventDefault(); return
   }
-  if (maSettingsOpen.value) return // Native modal owns focus, Esc and editable number inputs.
+
   if (!ctxMenu.value && !editPanel.value && !textPanel.value) return
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePanels(); return }
   event.stopPropagation()
@@ -1692,6 +2203,8 @@ function onPanelTitlePointerUp(): void { panelDragging.value = false }
 // 点击菜单/面板以外区域时关闭（capture 阶段，先于其他处理）
 function onGlobalPointerDown(event: PointerEvent): void {
   const overlayTarget = event.target as HTMLElement | null
+  // Opening the workbench and clicking inside its dialog are not clicks outside a chart draft.
+  if (trainingSettingsOpen.value || overlayTarget?.closest('.formula-workbench-button')) return
   if (overlayTarget?.closest('.range-measure-panel,.range-measure-handle,.ruler-panel,.ruler-handle,.ruler-trigger')) return
   if (!(rulerOn.value && event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && statisticsHit(event))) closeMeasurement()
   if (!ctxMenu.value && !editPanel.value && !textPanel.value) return
@@ -1950,7 +2463,7 @@ function dispatchSyntheticAxisMove(event: PointerEvent): void {
 function resetLibraryClick(): void {
   ;(chart as unknown as { _chartEvent?: { _event?: { _resetClickTimeout?: () => void } } } | null)?._chartEvent?._event?._resetClickTimeout?.()
 }
-function completePointerAction(): void { queueMicrotask(() => { updateAnchorDots(); recordDrawings() }) }
+function completePointerAction(): void { schedulePaneBudget(); queueMicrotask(() => { updateAnchorDots(); recordDrawings() }) }
 onMounted(() => {
   configurePhasePriceRange()
   // RF2-02：初始 props 即为遮蔽/换算态时（如直接恢复运行中的随机会话）也要在挂载期生效
@@ -1960,8 +2473,8 @@ onMounted(() => {
   window.addEventListener('pointerup', completePointerAction)
   window.addEventListener('pointercancel', onPaneResizeCancel)
   chart?.subscribeAction('onVisibleRangeChange', updateMarkerLayout)
-  chart?.subscribeAction('onPaneDrag', updateMarkerLayout)
-  markerResizeObserver = new ResizeObserver(() => { closeMeasurement(); enforceVisibleLimit(); updateMarkerLayout() })
+  chart?.subscribeAction('onPaneDrag', () => { updateMarkerLayout(); bumpPaneSelectors() })
+  markerResizeObserver = new ResizeObserver(() => { settlePaneSelectors(); schedulePaneBudget(); closeMeasurement(); enforceVisibleLimit(); updateMarkerLayout() })
   if (host.value) { markerResizeObserver.observe(host.value); const mainCanvas = host.value.querySelector('canvas'); if (mainCanvas) markerResizeObserver.observe(mainCanvas) }
   updateMarkerLayout()
   if (props.savedDrawings && props.bars.length) restoreDrawings(props.savedDrawings.filter(item => (item.timeframe ?? '1D') === props.timeframe), true)
@@ -1969,6 +2482,14 @@ onMounted(() => {
     ma: () => {
       const indicator = chart?.getIndicators({ name: 'MA' })[0]
       return indicator ? { periods: indicator.calcParams, visible: indicator.visible, colors: indicator.styles?.lines?.map(line => line.color), result: indicator.result } : null
+    },
+    formulaIndicators: () => (chart?.getIndicators() ?? []).filter(indicator => isFormulaIndicatorName(indicator.name)).map(indicator => ({ name: indicator.name, paneId: indicator.paneId, hasResult: Array.isArray((indicator as unknown as { result?: Array<{ line?: unknown }> }).result) && (indicator as unknown as { result: Array<{ line?: unknown }> }).result.some(point => typeof point.line === 'number' && Number.isFinite(point.line)) })),
+    earlierPending: () => journeyEarlierPending,
+    formulaEdges: (name: string) => {
+      const indicator = chart?.getIndicators({ name })[0]
+      const rows = (indicator as unknown as { result?: Array<{ line?: unknown }> } | undefined)?.result
+      const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null
+      return rows?.length ? { first: finite(rows[0]?.line), last: finite(rows.at(-1)?.line) } : null
     },
     drawings,
     geometry: () => (chart?.getOverlays() ?? []).filter(overlay => !engineMarkNames.has(overlay.name) && !overlay.isDrawing()).map(overlay => ({ id: overlay.id, name: overlay.name, ...overlayHitGeometry(overlay as unknown as OverlayLike) })),
@@ -2023,7 +2544,7 @@ onMounted(() => {
     yAxisRange: () => (chart?.getYAxes({ paneId: 'candle_pane' })[0] as unknown as { getRange?: () => { from: number; to: number } } | undefined)?.getRange?.() ?? null,
   })
 })
-onUnmounted(() => { disposed = true; cancelAnimationFrame(markerFrame); markerResizeObserver?.disconnect(); window.removeEventListener('pointerup', completePointerAction); window.removeEventListener('pointercancel', onPaneResizeCancel) })
+onUnmounted(() => { disposed = true; cancelAnimationFrame(markerFrame); paneResizePointerId = null; clearPaneBudgetGesture(); paneHeightRequests.clear(); if (paneBudgetFrame !== null) cancelAnimationFrame(paneBudgetFrame); paneBudgetFrame = null; markerResizeObserver?.disconnect(); window.removeEventListener('pointerup', completePointerAction); window.removeEventListener('pointercancel', onPaneResizeCancel) })
 // 前复权推进（DRAW-02）：喂新K线前按旧基准捕获画线快照，喂完再统一投影到新基准。
 // 基准推进与图形数量解耦（advanceRenderedBasis）：图上无画线（空图/清空/撤销到空）也必须
 // 推进目标基准，否则跨权息后新建画线被盖印旧基准，下次普通刷新遭二次投影错位；
@@ -2034,7 +2555,10 @@ onUnmounted(() => { disposed = true; cancelAnimationFrame(markerFrame); markerRe
 watch(() => props.bars, () => {
   const from = renderedBasis
   const to = currentDrawingPriceBasis()
-  const stale = from && to && !sameDrawingPriceBasis(from, to) && restoredDrawings ? drawings() : null
+  // On a period change, the post-flush watcher restores that period's own drawings in the new basis.
+  // The overlays still on the old surface must not be serialized with the new period.
+  const samePeriod = fedTimeframe === props.timeframe
+  const stale = samePeriod && from && to && !sameDrawingPriceBasis(from, to) && restoredDrawings ? drawings() : null
   feedData()
   const { basis, changed } = advanceRenderedBasis(from, to)
   if (!basis || basis === from) return
@@ -2048,6 +2572,7 @@ watch(() => props.bars, () => {
 watch(() => [props.trades, props.costPrice, props.chartCostPrice, props.currentPrice, props.previousClose, props.orders], refreshMarks, { deep: true }); watch(theme, value => { chart?.setStyles(chartStyles(value)); applyLastPriceStyle() })
 watch(theme, value => {
   if (!chart) return
+  if (props.paneSelection) applyLegendOffset(appliedLegendOffset ?? paneSelectorLegendOffset())
   for (const name of ['MACD', 'KDJ'] as const) {
     for (const { paneId } of chart.getIndicators({ name })) {
       chart.overrideIndicator({ name, paneId, styles: builtinLineStyles(name, value) })
@@ -2072,7 +2597,14 @@ watch(() => props.priceMirror, (_on, wasOn) => {
 })
 // 副图偏好切换（任一）：立即增/删对应窗格（paneHeights 变化属布局结果，刷新捕获供后续
 // 检查点；非用户导航，不发 chart.viewport 操作）
-watch([appKdjSubchart, appVolSubchart, appMacdSubchart], () => { applySubchartPanes(); scheduleChartCapture() })
+watch([appKdjSubchart, appVolSubchart, appMacdSubchart], () => { if (!props.paneSelection) applySubchartPanes(); scheduleChartCapture() })
+watch(() => props.paneSelection, () => { applySubchartPanes(); applyFormulaIndicators(); scheduleChartCapture() }, { deep: true })
+// 按钮标签/数量变化后（换指标、增删副图、拖拽窗格）重新量宽度，把图例让位量收到刚好让开的位置。
+watch(paneSelectors, () => { syncLegendOffsetWithButtons() }, { flush: 'post' })
+// M9-04C：公式线变化（bars/周期/推进/公式库变化后父级重算）→ 同步指标
+watch(() => props.formulaLines, () => { applyFormulaIndicators() })
+watch(() => props.formulaConfigVersion, () => { rebuildFormulaIndicators() })
+watch(() => props.priceMirror, () => { queueMicrotask(applyFormulaIndicators) })
 onMounted(applyMaSettings)
 watch(appMaSettings, applyMaSettings)
 watch(() => [props.drawTool, props.multiSelect], () => { closeMeasurement(); closeStatistics() })
@@ -2085,15 +2617,38 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
     <ChartQuote :period-label="periodLabel" :quote="quote" :source="quoteIndex === null ? '最近已知K线' : '光标K线'" />
   </Teleport>
   <ChartQuote v-else :period-label="periodLabel" :quote="quote" :source="quoteIndex === null ? '最近已知K线' : '光标K线'" />
-  <Teleport :to="actionSlot" :disabled="!actionSlot">
-    <div class="chart-view-controls" role="group" aria-label="图表工具">
-      <button class="ma-settings-trigger" aria-label="设置均线" title="设置主图均线周期和颜色" :disabled="!!props.drawTool" @click="openMaSettings">MA 设置</button>
-      <button type="button" class="ma-settings-trigger ruler-trigger" aria-label="价格尺" :aria-pressed="rulerOn" title="价格尺：左击主图任意两点；区间统计请按住右键拖动" :disabled="!!props.drawTool || props.multiSelect" @click="toggleRuler">价格尺</button>
+  <div ref="wrap" class="chart-wrap">
+    <Teleport to="body">
+    <div v-if="props.paneSelection" ref="paneSelectorsRoot" class="pane-selectors">
+      <div v-if="emptySubSlot >= 0" class="pane-add-sub" :style="paneAddStyle">
+        <button type="button" class="pane-selector-button pane-add-button" :class="{ open: paneMenu === 'add' }" aria-haspopup="menu" :aria-expanded="paneMenu === 'add' ? 'true' : 'false'" aria-label="添加副图" title="添加副图" @click.stop="togglePaneMenu('add')">＋ 副图</button>
+        <div v-if="paneMenu === 'add'" class="pane-selector-menu pane-add-menu" role="menu" aria-label="添加副图">
+          <div class="pane-menu-head">添加到空副图槽位</div>
+          <p v-if="paneAddOptions().length === 0" class="pane-menu-empty">可选指标都已显示。先在某个副图里换掉一个，或到公式工作台新建副图公式。</p>
+          <button v-for="option in paneAddOptions()" :key="option.key" type="button" role="menuitemradio" :aria-checked="false" :class="{ used: option.usedIn !== undefined }" @click.stop="addSubPane(option)">
+            <span class="pane-menu-check" aria-hidden="true"></span>
+            <span class="pane-menu-name">{{ option.label }}</span>
+            <small>{{ option.note }}</small>
+          </button>
+        </div>
+      </div>
+      <div v-for="item in paneSelectors" :key="item.key" class="pane-selector" :style="{ left: item.left + 'px', top: item.top + 'px' }">
+        <button type="button" class="pane-selector-button" :class="{ open: paneMenu === item.key }" aria-haspopup="menu" :aria-expanded="paneMenu === item.key ? 'true' : 'false'" :aria-label="`切换${item.slot === null ? '主图' : '副图 ' + (item.slot + 1)}指标，当前 ${item.label}`" :title="`切换${item.slot === null ? '主图' : '副图 ' + (item.slot + 1)}指标：${item.label}`" @click.stop="togglePaneMenu(item.key)">
+          <span class="pane-selector-label">{{ item.label }}</span><span class="pane-selector-caret" aria-hidden="true">▾</span>
+        </button>
+        <div v-if="paneMenu === item.key" class="pane-selector-menu" role="menu" :aria-label="(item.slot === null ? '主图' : '副图 ' + (item.slot + 1)) + '指标'">
+          <div class="pane-menu-head">{{ item.slot === null ? '主图指标' : '副图 ' + (item.slot + 1) }}</div>
+          <button v-for="option in paneMenuOptions(item.slot)" :key="option.key" type="button" role="menuitemradio" :aria-checked="option.current ? 'true' : 'false'" :class="{ selected: option.current, used: option.usedIn !== undefined }" @click.stop="choosePaneOption(item.slot, option)">
+            <span class="pane-menu-check" aria-hidden="true">{{ option.current ? '✓' : '' }}</span>
+            <span class="pane-menu-name">{{ option.label }}</span>
+            <small>{{ option.note }}</small>
+          </button>
+        </div>
+      </div>
     </div>
-  </Teleport>
-  <div class="chart-wrap">
+    </Teleport>
     <PriceRuler v-if="rulerOn && rulerPlot" :points="projectedRuler" :plot="rulerPlot" :snap="rulerSnap" @toggle-snap="toggleRulerSnap" @edit="editRuler" @close="closeMeasurement" @keydown.stop />
-    <MaSettingsDialog v-if="maSettingsOpen" @close="closeMaSettings" />
+
     <button v-if="maHistoryError" class="ma-history-error" role="alert" @click="ensureMaHistory">{{ maHistoryError }}，点击重试</button>
     <div ref="host" class="chart-host" tabindex="-1" :class="{ 'statistics-selecting': rulerOn || statisticsRect }"></div>
     <TradeMarkers ref="markerLayer" :trades="trades" :date-label="chartDateLabel" :visible="true" :passive="!!props.drawTool || !!props.multiSelect || rulerOn || !!measurementRange" :timeframe="timeframe" :project="projectTradeWick" :has-bar="hasTradeBar" :width="markerWidth" :revision="markerRevision" :training-id="props.trainingId" :read-only="props.readOnly" @locate="locateTrade" />
@@ -2170,13 +2725,33 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
 .statistics-selection { position: absolute; pointer-events: none; z-index: 5; border: 1px solid #54b8cc; background: #54b8cc25; box-sizing: border-box; }
 .statistics-selecting { cursor: crosshair; }
 .chart-wrap { position: relative; flex: 1 1 0; width: 100%; min-width: 0; min-height: 0; overflow: hidden; user-select: none; }
+/* M9-IDE-02 每个窗格左上角的当前指标按钮：只在本页显式选择时出现，点击弹出可切换列表。 */
+.pane-selectors { position: fixed; inset: 0; z-index: 65; pointer-events: none; }
+.pane-add-sub { position: absolute; pointer-events: auto; }
+.pane-add-button { color: var(--text-muted, #7b8794); }
+.pane-add-menu { top: auto; bottom: 25px; left: auto; right: 0; }
+.pane-selector { position: absolute; pointer-events: auto; }
+.pane-selector-button { display: inline-flex; align-items: center; gap: 5px; max-width: 136px; height: 22px; padding: 0 8px; border: 1px solid var(--hairline, #d8e0e8); border-radius: 6px; background: var(--material-float-bg, #fff); color: var(--text-secondary, #5c7187); font-size: var(--font-size-xs); line-height: 1; cursor: pointer; box-shadow: var(--shadow-float, 0 1px 3px rgba(15, 23, 42, .12)); -webkit-backdrop-filter: blur(var(--material-blur, 0px)) saturate(var(--material-saturate, 100%)); backdrop-filter: blur(var(--material-blur, 0px)) saturate(var(--material-saturate, 100%)); }
+.pane-selector-button:hover, .pane-selector-button.open { color: var(--color-accent, #2b8b99); border-color: var(--color-accent, #2b8b99); }
+.pane-selector-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-selector-caret { font-size: 11px; opacity: .6; }
+.pane-selector-menu { position: absolute; top: 26px; left: 0; width: 248px; max-height: 340px; overflow: auto; padding: 5px; border: 1px solid var(--hairline, #d8e0e8); border-radius: 10px; background: var(--material-float-bg, #fff); box-shadow: var(--shadow-float-strong, 0 10px 28px rgba(15, 23, 42, .24)); -webkit-backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); }
+.pane-menu-head { padding: 5px 8px 4px; color: var(--text-muted, #7b8794); font-size: var(--font-size-xs); }
+.pane-menu-empty { margin: 0; padding: 4px 8px 8px; color: var(--text-muted, #7b8794); font-size: var(--font-size-xs); line-height: 1.5; }
+.pane-selector-menu button { display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: center; column-gap: 4px; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--text-primary, #25364b); text-align: left; cursor: pointer; }
+.pane-selector-menu button:hover { background: var(--surface-hover, #eef4f7); }
+.pane-selector-menu button.selected { background: var(--surface-selected, #e3f0f2); }
+.pane-selector-menu button.used .pane-menu-name { color: var(--text-muted, #7b8794); }
+.pane-menu-check { color: var(--color-accent, #2b8b99); font-size: 11px; }
+.pane-menu-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-sm); }
+.pane-selector-menu small { grid-column: 2; color: var(--text-muted, #7b8794); font-size: var(--font-size-xs); line-height: 15px; }
 /* 挂单悬浮信息层：只引用全局已定义的设计令牌（--surface-*、--text-*），深浅主题随令牌自动切换。
    此前引用未定义的 --surface-raised 导致深色主题下回落到浅色（用户 1.2.3 反馈）；纯信息层不拦截指针。 */
-.order-tooltip { position: absolute; z-index: 20; max-width: 230px; white-space: pre-line; padding: 8px 10px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 5px; background: var(--surface-background, #fff); color: var(--text-primary, #25364b); box-shadow: 0 5px 18px rgba(0,0,0,.18); font-size: var(--font-size-xs); line-height: 1.5; pointer-events: none; }
+.order-tooltip { position: absolute; z-index: 20; max-width: 230px; white-space: pre-line; padding: 8px 10px; border: 1px solid var(--hairline, #dfe5eb); border-radius: 8px; background: var(--material-float-bg, #fff); color: var(--text-primary, #25364b); box-shadow: var(--shadow-float, 0 5px 18px rgba(0,0,0,.18)); font-size: var(--font-size-xs); line-height: 1.5; pointer-events: none; -webkit-backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); }
 .chart-host { width: 100%; height: 100%; isolation: isolate; }
 /* M6-03 悬浮信息卡：日期＋开高低收＋涨幅；涨幅红涨/绿跌/零灰（冻结配色，与 phasePriceColor
    同约定）；背景随主题令牌（--surface-*），深浅主题均可见；纯信息层不拦截指针 */
-.hover-card { position: absolute; z-index: 7; width: 128px; box-sizing: content-box; padding: 7px 9px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 5px; background: var(--surface-background, #fff); color: var(--text-primary, #25364b); box-shadow: 0 5px 18px rgba(0,0,0,.18); font-size: var(--font-size-xs); line-height: 16px; pointer-events: none; display: grid; gap: 1px; }
+.hover-card { position: absolute; z-index: 7; width: 128px; box-sizing: content-box; padding: 7px 9px; border: 1px solid var(--hairline, #dfe5eb); border-radius: 8px; background: var(--material-float-bg, #fff); color: var(--text-primary, #25364b); box-shadow: var(--shadow-float, 0 5px 18px rgba(0,0,0,.18)); font-size: var(--font-size-xs); line-height: 16px; pointer-events: none; display: grid; gap: 1px; -webkit-backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); }
 .hover-card-date { font-weight: 600; margin-bottom: 2px; }
 .hover-card-row { display: flex; justify-content: space-between; gap: 10px; }
 .hover-card-label { color: var(--text-secondary, #5c7187); }
@@ -2186,7 +2761,7 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
 .hover-card-value.pct-flat { color: #94a3b8; font-weight: 600; }
 .select-rect { display: none; position: absolute; top: 0; height: 100%; border: 1px solid #2563eb; background: rgba(37,99,235,.08); pointer-events: none; z-index: 5; }
 /* CHART-INVERT-01 水印已按用户 2026-10-28 验收整改移除：镜像态图面与正常模式完全一致 */
-.ctx-menu { position: absolute; z-index: 8; display: grid; min-width: 128px; padding: 4px; background: #fff; border: 1px solid #dfe5eb; border-radius: 6px; box-shadow: 0 4px 16px rgba(15,23,42,.14); }
+.ctx-menu { position: absolute; z-index: 8; display: grid; min-width: 128px; padding: 5px; background: var(--material-float-bg, #fff); border: 1px solid var(--hairline, #dfe5eb); border-radius: 10px; box-shadow: var(--shadow-float, 0 4px 16px rgba(15,23,42,.14)); -webkit-backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); }
 .ctx-menu button { border: 0; background: transparent; text-align: left; padding: 7px 10px; font-size: var(--font-size-sm); color: #334155; border-radius: 4px; }
 .ctx-menu button:hover { background: #eef2f7; }
 .overlay-edit-panel { position: absolute; z-index: 8; width: 208px; padding: 12px; background: #fff; border: 1px solid #dfe5eb; border-radius: 6px; box-shadow: 0 4px 16px rgba(15,23,42,.14); display: grid; gap: 8px; font-size: var(--font-size-sm); color: #334155; }
@@ -2208,7 +2783,7 @@ body.dark .text-edit-panel textarea, body.dark .text-edit-panel input { backgrou
 .overlay-edit-panel .panel-actions { display: flex; gap: 8px; margin-top: 2px; }
 .overlay-edit-panel .panel-actions button { flex: 1; height: 28px; border: 1px solid #d7dfe7; border-radius: 3px; background: #fafcfd; color: #5c7187; }
 .overlay-edit-panel .panel-actions button:first-child { border-color: #2e8191; background: #eaf5f6; color: #245a72; font-weight: 600; }
-body.dark .ctx-menu, body.dark .overlay-edit-panel { background: var(--surface-background); border-color: var(--surface-border); color: var(--text-primary); }
+body.dark .ctx-menu, body.dark .overlay-edit-panel { background: var(--material-float-bg); border-color: var(--hairline); color: var(--text-primary); }
 body.dark .ctx-menu button { color: var(--text-primary); }
 body.dark .ctx-menu button:hover { background: var(--surface-hover); }
 body.dark .overlay-edit-panel input[type='number'], body.dark .overlay-edit-panel select { background: var(--control-background); border-color: var(--surface-border); color: var(--text-primary); }

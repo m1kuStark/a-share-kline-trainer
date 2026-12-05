@@ -1,0 +1,6 @@
+矩阵: 5 行 | covered=5 open(未闭合)=0 RED=2
+测试索引: 3043 用例 + 660 describe 组（工作树）
+
+问题明细:
+  ✗ CMP-NATIVE: ref 悬空 → server/test/formula-export-compare.test.ts::reproduces 420 three-line rows and 21 native trigger dates from unchanged local originals
+  ✗ CMP-NATIVE: ref 悬空 → e2e/formula-export-compare.spec.ts::原生导出在 Edge 中三线与条件日期对齐并能定位单点负控

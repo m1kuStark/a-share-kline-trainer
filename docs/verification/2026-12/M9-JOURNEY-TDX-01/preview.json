@@ -1,0 +1,11 @@
+{
+  "run": "run-3eaa3dcd-9b52-4c34-a251-b24dbf98196f",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "mode": "dev",
+  "envInput": "unset",
+  "effectiveRoot": "D:\\MySoftWares\\TDX",
+  "effectiveSource": "saved-choice",
+  "choiceInRun": true,
+  "sqliteInRun": true,
+  "ownedPreviewStopped": true
+}

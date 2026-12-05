@@ -5,7 +5,7 @@
   "id": "PORT-FALLBACK-01",
   "title": "发布与桌面端口回退窗口放宽",
   "owner": "integrator",
-  "state": "review",
+  "state": "closed",
   "milestone": "M5",
   "base_commit": "2703c39",
   "summary": "本机 WinNAT 排除段 8762–8861、8874–8973 把默认端口 8787 上方连续 40 个候选全部覆盖，发布启动器与桌面端两套邻近端口回退都在 40 次内找不到可用端口，导致零配置启动失败。把两套回退预算同步放宽到 200 次，保持 preferred+1 起向上就近选端口语义；本机真实探测从 8787 落到 8862。",

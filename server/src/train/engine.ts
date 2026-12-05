@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AppConfig } from '../config.js'
 import { isDayDate, type DayBar } from '../tdx/dayfile.js'
@@ -112,6 +112,8 @@ export interface TrainingMeta {
   plannedEnd: string
   /** 双盲进行中为 null，前端显示"今日" */
   currentDate: string | null
+  /** 运行中盲训的只读观察版本；不含可还原的交易日，服务重启后失效。 */
+  blindStep?: string
   currentPhase: TrainingPhase
   clockMode: ClockMode
   currentOpen: number | null
@@ -203,6 +205,16 @@ function parseRangeNotes(raw: string | null): string[] {
   }
 }
 
+// A plain hash of a date would be guessable. A process-local key expires old previews on restart.
+const blindStepKey = randomBytes(32)
+export function blindObservationVersion(
+  row: Pick<TrainingRow, 'id' | 'created_at' | 'market' | 'code' | 'start_date' | 'current_date'> & { snapshot_id?: string | null },
+  phase: TrainingPhase, offsetDays: number | null,
+): string {
+  const facts = [row.id, row.created_at, row.market, row.code, row.current_date ?? row.start_date, phase, row.snapshot_id ?? null, offsetDays]
+  return createHmac('sha256', blindStepKey).update(JSON.stringify(facts)).digest('hex')
+}
+
 export function toMeta(row: TrainingRow, snapshot?: TrainingSnapshotMetaView): TrainingMeta {
   const masked = row.blind === 1 && row.status === 'running'
   const range = row.range_version === 1 && row.range_start && row.range_end
@@ -228,6 +240,7 @@ export function toMeta(row: TrainingRow, snapshot?: TrainingSnapshotMetaView): T
     startDate: row.start_date,
     plannedEnd: row.planned_end,
     currentDate: masked ? null : (row.current_date ?? row.start_date),
+    ...(masked ? { blindStep: blindObservationVersion(row, row.current_phase, row.random_time_offset_days) } : {}),
     currentPhase: row.current_phase,
     clockMode: row.clock_mode,
     currentOpen: masked ? null : row.current_open,
@@ -866,6 +879,11 @@ async function createRangeTraining(database: DatabaseSync, config: AppConfig, in
   }
 }
 
+/** A missing or zero time shift cannot mask the trading calendar. */
+export function hasTrainingDateOffset(days: number | null): days is number {
+  return days !== null && Number.isSafeInteger(days) && days !== 0
+}
+
 // 训练 K 线：先按推进日截断、再前复权（基准=推进日）、后聚合；任何情况下不含推进日之后的数据。
 async function buildTrainingSeries(database: DatabaseSync, config: AppConfig, id: number, timeframe: Timeframe): Promise<KlineBar[]> {
   const row = loadTrainingRow(database, id)
@@ -888,7 +906,12 @@ async function buildTrainingSeries(database: DatabaseSync, config: AppConfig, id
   }
   const upto = daily.filter(bar => row.current_phase === 'open' ? bar.date < current : bar.date <= current)
   const adjusted = row.adjust_mode === 'forward' ? applyForwardAdjustment(upto, events, current) : upto
-  return aggregateBars(adjusted, timeframe)
+  // Supply a period's observed final day only after the phase cutoff. Do not add a
+  // constituent-to-group information to a time-hidden chart.
+  const hiddenTime = row.status === 'running' && (row.random_mode === 'random_time' || row.random_mode === 'random_both')
+  if (hiddenTime && !hasTrainingDateOffset(row.random_time_offset_days)) throw new HttpError(409, '训练时间遮蔽不可用，无法读取行情')
+  const publishedLabelOnly = hiddenTime || (row.status === 'running' && row.blind === 1)
+  return aggregateBars(adjusted, timeframe, !publishedLabelOnly)
 }
 
 export function trainingLoadBars(warmup = MA_WARMUP_BARS): number {

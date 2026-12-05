@@ -1,0 +1,5 @@
+server/test/formula-library-api.test.ts > M9-04A 公式库 API（CRUD/validate/evaluate，只读） > 公式请求无论成功或拒绝只留路由元信息，不改业务输入或相邻日志
+server/test/formula-library-api.test.ts > M9-04A 公式库 API（CRUD/validate/evaluate，只读） > CRUD：创建/列表/更新/删除，重复名 409，非法语法 400
+server/test/formula-library-api.test.ts > M9-04A 公式库 API（CRUD/validate/evaluate，只读） > validate：合法/未来函数/语法错误/空源码 400
+server/test/formula-library-api.test.ts > M9-04A 公式库 API（CRUD/validate/evaluate，只读） > evaluate：独立证券只读输出、limit 生效、不写训练/画线/公式库
+server/test/formula-library-api.test.ts > M9-04A 公式库 API（CRUD/validate/evaluate，只读） > 完整 registerApi 暴露 /api/formulas（路由接入）

@@ -1,0 +1,25 @@
+{
+  "baselineHead": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "preexistingDirtyFiles": 554,
+  "unchangedOutsideTurn": 546,
+  "unexpectedDelta": [],
+  "scopedFileDigests": {
+    "docs/work-items/tasks/M9-IDE-COMPARE-01.md": "82968cb18bb775a83902e18a413ee47bee24a0588c2c6d9fd4414cce0d3e2bf1",
+    "web/src/nativeExportComparison.ts": "ff929f812733d510a2fe654007da8b3001309b809ed40489b67aa36885268677",
+    "web/src/components/FormulaExportCompare.vue": "7a4e4fef3bfb2b51e9dbf1a0f4328c1c22cc1c3c184846443f28207eba72112e",
+    "server/test/formula-export-compare.test.ts": "fbe1b6d98ddd9cb7bff980858ed83813f0140ab80bed6dd6ade3096bdb0f32dc",
+    "e2e/formula-export-compare.spec.ts": "e4b61b93962882808a9a1e4b0dd7848e5f946037f45b72f1a66a311aeee6eb95",
+    "web/README.md": "b978b17be51f2eb7059deb532f29b7ff90e1bd172c8d1059e43c997e6797ecc2",
+    "docs/specs/formulas.md": "cb97d9e6f3d20d7fc3ede8db329f39d18e9b79670c3d7a71b6a33c7b440a3051",
+    "docs/verification/2026-12/M9-IDE-COMPARE-01/README.md": "d243c22edc8c957a01964d126d04aca5bb812a7b11e0bbe5fe614ef18f285d48"
+  },
+  "productDigest": "4e5101aaaa877c64adc720817b183d905649a6037d3c52711339fb75de10bc8a",
+  "newProductLines": 68,
+  "sixDigitCodeOrDateLiteralsOnAddedProductLines": [],
+  "privateSampleCount": 4,
+  "privateInputsUnchanged": true,
+  "stateRevision": 341,
+  "activeTask": "M9-DATA-REPORT-01",
+  "probeScope": "digest of prior dirty paths, plus newly dirty paths, ignoring runtime/build files; literal check covers added product lines only"
+}

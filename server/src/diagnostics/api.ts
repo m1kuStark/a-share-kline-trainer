@@ -55,6 +55,10 @@ function boundedJson(value: unknown, maxLength = 1200): unknown {
   return sanitized
 }
 
+function isFormulaRoute(path?: string): boolean {
+  return path === '/api/formulas' || !!path?.startsWith('/api/formulas/')
+}
+
 function parseLimit(raw: unknown): number {
   const text = Array.isArray(raw) ? raw[0] : raw
   const value = Number(text)
@@ -113,16 +117,27 @@ export function registerDiagnosticsApi(
     const pathname = request.url.split('?')[0] ?? ''
     if (!pathname.startsWith('/api/')) return
     if (pathname.startsWith('/api/diagnostics') || pathname === '/api/health') return
-    const route = request.routeOptions?.url ?? pathname
-    const source = request.method === 'GET' ? undefined : boundedJson(request.body)
-    const query = request.query && Object.keys(request.query as object).length > 0 ? boundedJson(request.query) : undefined
+    // Formula drafts (including rejected requests) are private. Do not serialize arbitrary
+    // bodies or queries even temporarily for a truncated preview. Only trust a route template.
+    const template = request.routeOptions?.url
+    // A router miss or static wildcard has no business schema. Its spelling cannot opt it
+    // into parameter logging (or echo uncontrolled path segments as the action).
+    const declaredRoute = template?.startsWith('/api/') && !template.includes('*') ? template : undefined
+    const formula = isFormulaRoute(declaredRoute) || isFormulaRoute(pathname)
+    const route = declaredRoute ?? (formula ? '/api/formulas/*' : '/api/*')
+    let data: Record<string, unknown> | undefined
+    if (declaredRoute && !formula) {
+      const body = request.method === 'GET' ? undefined : boundedJson(request.body)
+      const query = request.query && Object.keys(request.query as object).length ? boundedJson(request.query) : undefined
+      data = { ...(query !== undefined ? { query } : {}), ...(body !== undefined ? { body } : {}) }
+    }
     await log.append({
       type: 'api',
       action: request.method + ' ' + route,
       source: 'server',
       status: reply.statusCode,
       durationMs: reply.elapsedTime,
-      data: { ...(query !== undefined ? { query } : {}), ...(source !== undefined ? { body: source } : {}) },
+      data,
     })
   })
 

@@ -13,12 +13,24 @@ async function prepare(page: Page) {
   }
   const { trades } = await (await page.request.get(`/api/trainings/${id}`)).json()
   const note = ({ seq, date }: { seq: number; date: string }) => ({
-    path: `/api/trainings/${id}/trades/${seq}/note`, key: `trainer.trade-note.${id}.${date}.${seq}`,
+    seq, path: `/api/trainings/${id}/trades/${seq}/note`, key: `trainer.trade-note.${id}.${date}.${seq}`,
   })
   await page.goto('/')
   const panel = page.locator('.trade-marker-details')
-  return { first: note(trades[0]), second: note(trades[1]), ledger: page.getByRole('button', { name: '成交与笔记' }),
-    panel, input: panel.getByLabel('本次交易笔记') }
+  expect(trades).toHaveLength(2)
+  expect(trades[0].date).toBe(trades[1].date)
+  const badge = page.locator('.trade-marker-badge[data-side="buy"][data-count="2"]')
+  await expect(badge).toHaveCount(1)
+  await expect(badge).toHaveText('B2')
+  const first = note(trades[0]), second = note(trades[1])
+  const row = (seq: number) => panel.locator('.details-list button').filter({ hasText: ` · #${seq} · ` })
+  async function openGroup() {
+    await badge.click()
+    await expect(panel).toBeVisible()
+    await expect(panel.locator('.details-list li')).toHaveCount(2)
+    await expect(row(first.seq)).toHaveAttribute('aria-pressed', 'true')
+  }
+  return { first, second, row, openGroup, panel, input: panel.getByLabel('本次交易笔记') }
 }
 
 // Hold only this note/method. Successful responses come from the real isolated server;
@@ -45,12 +57,12 @@ async function afterResponse(page: Page, response: Promise<Response>) {
 }
 
 async function verifyLateRead(page: Page, fail: boolean) {
-  const { first, ledger, panel, input } = await prepare(page)
+  const { first, openGroup, panel, input } = await prepare(page)
   expect((await page.request.put(first.path, { data: { note: '已保存的旧稿' } })).ok()).toBe(true)
   if (fail) await page.evaluate(key => localStorage.setItem(key, '断网时的旧缓存'), first.key)
   const held = await holdResponse(page, first.path, 'GET', fail)
   try {
-    await ledger.click()
+    await openGroup()
     await held.pending
     await panel.getByRole('tab', { name: '笔记' }).click()
     await input.fill('用户刚输入的新稿')
@@ -63,18 +75,18 @@ async function verifyLateRead(page: Page, fail: boolean) {
 }
 
 async function verifyLateSave(page: Page, fail: boolean) {
-  const { first, second, ledger, panel, input } = await prepare(page)
+  const { first, second, row, openGroup, panel, input } = await prepare(page)
   const held = await holdResponse(page, first.path, 'PUT', fail)
   try {
     const readFirst = page.waitForResponse(r => r.url().endsWith(first.path))
-    await ledger.click()
+    await openGroup()
     await afterResponse(page, readFirst)
     await panel.getByRole('tab', { name: '笔记' }).click()
     await input.fill('第一笔已提交')
     await panel.getByRole('button', { name: '保存笔记' }).click()
     await held.pending
     const readSecond = page.waitForResponse(r => r.url().endsWith(second.path))
-    const secondRow = panel.locator('.details-list button').nth(1)
+    const secondRow = row(second.seq)
     await secondRow.click()
     await afterResponse(page, readSecond)
     await input.fill('第二笔未提交草稿')
@@ -102,9 +114,9 @@ test('applies a late successful note PUT only to the submitted trade', async ({ 
 test('keeps a late failed note PUT out of the newly selected trade', async ({ page }) => verifyLateSave(page, true))
 
 test('reports a current note save error and releases only its pin after retry', async ({ page }) => {
-  const { first, ledger, panel, input } = await prepare(page)
+  const { first, openGroup, panel, input } = await prepare(page)
   const read = page.waitForResponse(r => r.url().endsWith(first.path))
-  await ledger.click()
+  await openGroup()
   await afterResponse(page, read)
   await panel.getByRole('tab', { name: '笔记' }).click()
   const save = panel.getByRole('button', { name: '保存笔记' })

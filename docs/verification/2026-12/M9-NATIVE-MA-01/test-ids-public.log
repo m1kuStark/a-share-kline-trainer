@@ -1,0 +1,4 @@
+server/test/formula-native-ma.test.ts > TMA-PRINT adds the newest sample first with binary32 inputs, sum and quotient only in the TDX dialect
+server/test/formula-native-ma.test.ts > TMA-WINDOW resolves N at the observed bar and does not replace missing periods or samples
+server/test/formula-native-ma.test.ts > TMA-PARAM uses the trial length without mutating the default, retaining all leading empty cells
+server/test/formula-native-ma.test.ts > TMA-WITNESS distinguishes printed digits, matched warmup masks and a displaced zero

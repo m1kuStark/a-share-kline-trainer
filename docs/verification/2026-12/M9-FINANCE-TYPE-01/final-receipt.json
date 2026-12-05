@@ -1,0 +1,78 @@
+{
+  "scope": "M9-FINANCE-TYPE-01, final local candidate only",
+  "productTestSpecDigest": "0968fafff6a754a9f8619ae51092946b416076666b2a289553ae7e02362b40be",
+  "boardOracle": {
+    "exit": 0,
+    "agreements": 4
+  },
+  "vitest": {
+    "exit": 0,
+    "passed": 960,
+    "files": 54
+  },
+  "edgeJourneys": {
+    "exit": 0,
+    "passed": 30,
+    "retries": 0
+  },
+  "strictBinding": {
+    "exit": 0,
+    "covered": 10,
+    "open": 0
+  },
+  "isolatedProductionBuild": {
+    "exit": 0,
+    "engineSha256": "c459d4af0cead0f88a92faafd4e420562294b83bfdae62b3bd34672c19030d9f"
+  },
+  "realDayData": {
+    "exit": 0,
+    "paths": 6,
+    "requests": 7,
+    "barsCheckedPerRequest": 10,
+    "lastObservedDate": "2026-11-30"
+  },
+  "docs": {
+    "status": {
+      "exit": 1,
+      "errors": 1,
+      "firstError": "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+    },
+    "impact": {
+      "exit": 1,
+      "errors": 450,
+      "firstError": "ERROR task:M9-FINANCE-TYPE-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-DATA-REPORT-01/M2-e2e-report.md"
+    },
+    "check": {
+      "exit": 1,
+      "errors": 1,
+      "firstError": "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+    },
+    "status-check": {
+      "exit": 1,
+      "errors": 1,
+      "firstError": "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+    }
+  },
+  "preexistingOutsideScope": 450,
+  "outsideScopeNewOrChanged": [],
+  "wholeM9Acceptance": false,
+  "targetTerminalCapture": false,
+  "sha256": {
+    "board-final.json": "e6f1fa7e442d7fcbf34dbc6884e4301efad314be3ef6c04ed2a3d35c33272467",
+    "related-unit-final.txt": "2f0b37f671e183b9320d571b235fa1eb7ad62d8dd9a111878471caab6d449fc0",
+    "browser-final-details.txt": "3aadbc65bfe25c198d256f66f0701ee2f39f6f75e27050053efba40179a2ea11",
+    "binding-task-final.txt": "3b53e96621697427169d06d25d5cab76dcb135f65ebed1641889c1b1f22ca191",
+    "local-days-final.json": "369c8b520cea2a9c0eec6d3f754a85d379438a65b4fae9ca0020de4736fd2b9f",
+    "public-sources.json": "31b6f9bcc69b38980812d2e9a49bb82f1678929ba7eca87553b75fb8ce099da0",
+    "typecheck-web-final.txt": "12607763d140868ba8d9e213e024700bf72ed88e175b17e5159f72be37bab0c8",
+    "production-build-final.txt": "8193929558c9c1a92206bf43735e836e40ebf125fcdeb5e1ea40cfb501cf625c",
+    "capture/smoke-final.json": "cd4260ba5ac92033fa013dac82e203e4c1c228b3bc399f59ede176fba79d296f",
+    "scope-check.json": "93e3a28e024f8c3db5417258183199f0d24b53b57a7dda9e878b846c49d509c3",
+    "scoped.diff": "c922766664e20b145962d8a9e7774adeb34ed1d4c3ebab6245872d9ab4750e76",
+    "review-final.md": "fc6536917feadf27490f3abf773367ffccb986342e784bdf1a1372c360fa75ad",
+    "source-literal-audit.json": "56709d89e1d12486b504708f6565a064fb6747132f769a80dcdb1ff63e1d7538",
+    "finance-type-studio-light-final.png": "93c66aaf295ccd1ae3f8ce13dd8efe29804d6333e6c9ee2da27745bdcef2b4b6",
+    "finance-type-chart-dark-final.png": "5007c3eb00192ff198f2377f4d3c18348efcf87c122dfe63fc064f9711613256",
+    "document-gates.json": "f2c424bcfb614aee90ed3f7f232297133913affc6c76817ffcd8fef98c460348"
+  }
+}

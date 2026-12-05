@@ -1,0 +1,49 @@
+{
+  "exit": 1,
+  "result": {
+    "basis": "public TDX function manual; not a V7.71 screen export",
+    "source": "https://help.tdx.com.cn/gspt/docs/markdown/redword/functionlist.html",
+    "rows": [
+      {
+        "code": "600036",
+        "board": "main",
+        "official": 1,
+        "type": 1,
+        "gemExpected": 0,
+        "gemCalculated": 0,
+        "reportedState": "available",
+        "wrong": false
+      },
+      {
+        "code": "300750",
+        "board": "ChiNext",
+        "official": 3,
+        "type": 2,
+        "gemExpected": 1,
+        "gemCalculated": 0,
+        "reportedState": "available",
+        "wrong": true
+      },
+      {
+        "code": "688981",
+        "board": "STAR",
+        "official": 4,
+        "type": 3,
+        "gemExpected": 0,
+        "gemCalculated": 1,
+        "reportedState": "available",
+        "wrong": true
+      },
+      {
+        "code": "920002",
+        "board": "BSE",
+        "official": 2,
+        "type": 4,
+        "gemExpected": 0,
+        "gemCalculated": 0,
+        "reportedState": "available",
+        "wrong": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-16aa5ca8-3b93-48e7-bda0-975790da5ede\manifest.json
+Replaying retained pre-fix compiled app in fresh owned runtime
+D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\scripts\runtime\run.ts:236
+    if (code !== 0) throw new Error(`Command exited with ${code}; see ${logPath}`)
+                          ^
+
+Error: Command exited with 1; see D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-16aa5ca8-3b93-48e7-bda0-975790da5ede\artifacts\journey.log
+    at runNode (D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\scripts\runtime\run.ts:236:27)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file:///D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD/[eval1]:2:436
+
+Node.js v24.15.0

@@ -1,0 +1,8 @@
+
+> a-share-kline-trainer@1.3.9 journey
+> tsx scripts/runtime.ts journey e2e/formula-export-compare.spec.ts --grep 一直挂起 --retries=0
+
+Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-66a438b2-654c-4d20-9685-fd99477d6304\manifest.json
+Isolated server: http://127.0.0.1:2779
+Evidence retained: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-66a438b2-654c-4d20-9685-fd99477d6304\artifacts
+Command exited with 1; see D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-66a438b2-654c-4d20-9685-fd99477d6304\artifacts\journey.log

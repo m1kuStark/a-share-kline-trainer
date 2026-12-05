@@ -54,7 +54,7 @@ export function parseDayBuffer(buffer: Uint8Array): DayBar[] {
       low: view.getInt32(offset + 12, true) / 100,
       close: view.getInt32(offset + 16, true) / 100,
       amount: view.getFloat32(offset + 20, true),
-      volume: view.getInt32(offset + 24, true),
+      volume: view.getUint32(offset + 24, true),
     })
   }
   return bars

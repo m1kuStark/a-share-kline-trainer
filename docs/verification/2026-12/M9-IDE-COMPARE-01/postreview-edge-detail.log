@@ -1,0 +1,14 @@
+
+Running 7 tests using 1 worker
+
+(node:70804) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 e2e\formula-export-compare.spec.ts:16:1 › 本地草稿跳到尾窗以外的首个打印差异，改稿或换坏文件不留旧结果 (8.2s)
+  ok 2 e2e\formula-export-compare.spec.ts:22:1 › 训练与活动状态不明时不提供外部行情文件入口 (16.7s)
+  ok 3 e2e\formula-export-compare.spec.ts:29:1 › 原生导出在 Edge 中三线与条件日期对齐并能定位单点负控 (9.1s)
+  ok 4 e2e\formula-export-compare.spec.ts:34:1 › 对照口径在等待活动查询时改变就丢弃请求，另一窗口开训后收起文件 (11.7s)
+  ok 5 e2e\formula-export-compare.spec.ts:40:1 › 回放设置不能给录像接入一份外部行情 (12.2s)
+  ok 6 e2e\formula-export-compare.spec.ts:43:1 › 另窗开训时无需鼠标或再次比较也撤销已显示的对照 (12.5s)
+  ok 7 e2e\formula-export-compare.spec.ts:46:1 › 读文件期间在另窗开训不可提交迟到字节 (11.7s)
+
+  7 passed (1.4m)

@@ -1,0 +1,26 @@
+
+Running 1 test using 1 worker
+
+(node:38184) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 e2e\formula-export-compare.spec.ts:32:1 › 独立原件流程不会把合成私件输入写进成功或失败报告 (7.5s)
+
+
+  1) e2e\formula-export-compare.spec.ts:32:1 › 独立原件流程不会把合成私件输入写进成功或失败报告 ────────────────────────────
+
+    Error: 独立对照专项失败，检查点：failure-probe
+
+      24 | })
+      25 | async function isolatedWitness(mode:'original'|'canary'){
+    > 26 |  try{const {stdout}=await promisify(execFile)(process.execPath,['--import','tsx',resolve('docs/verification/2026-12/M9-IDE-COMPARE-01/privateWitness.ts')],{env:{...process.env,M9_PRIVATE_WITNESS_MODE:mode},windowsHide:true,timeout:90_000,maxBuffer:64_000});const r=JSON.parse(stdout.trim());if(!Number.isInteger(r.rows)||r.first!=='2025-03-13')throw Error('neutral receipt');return {rows:r.rows,first:'2025-03-13'}}catch(e){const code=/checkpoint:(start|home|original-hashes|positive|negative|failure-probe|configuration)\b/.exec(String((e as {stderr?:string}).stderr??''))?.[1]??'worker';throw new Error(`独立对照专项失败，检查点：${code}`)}
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    ^
+      27 | }
+      28 | if(process.env.M9_COMPARE_WITNESS_DIR){
+      29 | test('原生导出在 Edge 中三线与条件日期对齐并能定位单点负控',async()=>{expect(await isolatedWitness('original')).toEqual({rows:420,first:'2025-03-13'})})
+        at isolatedWitness (D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-export-compare.spec.ts:26:596)
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-export-compare.spec.ts:32:50
+
+    Error Context: .runs\run-dad381dc-d856-45ea-b7bb-7daeac33ab54\artifacts\test-results\formula-export-compare-独立原件流程不会把合成私件输入写进成功或失败报告\error-context.md
+
+  1 failed
+    e2e\formula-export-compare.spec.ts:32:1 › 独立原件流程不会把合成私件输入写进成功或失败报告 ─────────────────────────────

@@ -58,10 +58,17 @@ export async function snapshotTdx(source: string, destination: string, cutoff = 
   } finally { await rm(pending, { recursive: true, force: true }) }
 }
 
+/** M9 candidate worktree only: a developer input, never a product setting or a saved choice. */
+export function localTdxCandidates(explicit?: string, platform = process.platform): string[] {
+  const root = explicit?.trim()
+  if (root) return [root]
+  return platform === 'win32' ? [String.raw`D:\MySoftWares\TDX`] : defaultTdxCandidates()
+}
+
 /** Freeze the existing real-data browser samples; no download and no source writes. */
 export async function prepareJourneySnapshot(run: RunManifest): Promise<void> {
-  const explicit = run.tdxRoot ?? process.env.TDX_ROOT
-  const discovered = await discoverTdxRoot(explicit ? [explicit] : defaultTdxCandidates())
+  const explicit = run.tdxRoot?.trim() || process.env.TDX_ROOT
+  const discovered = await discoverTdxRoot(localTdxCandidates(explicit))
   if (!discovered) throw new Error('Journey needs a readable TDX sample source; set TDX_ROOT. No download was attempted.')
   const target = resolve(run.runDir, 'tdx-snapshot')
   await snapshotTdx(discovered.root, target)

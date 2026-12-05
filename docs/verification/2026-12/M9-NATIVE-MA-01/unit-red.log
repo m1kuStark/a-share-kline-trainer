@@ -1,0 +1,112 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ × server/test/formula-native-ma.test.ts > TMA-PRINT adds the newest sample first with binary32 inputs, sum and quotient only in the TDX dialect 7ms
+   → expected [ NaN, NaN, 5592406 ] to deeply equal [ NaN, NaN, 5592405.5 ]
+ × server/test/formula-native-ma.test.ts > TMA-WINDOW resolves N at the observed bar and does not replace missing periods or samples 1ms
+   → expected [ Array(5) ] to deeply equal [ NaN, 4.5, 4, 6, 5.333333492279053 ]
+ × server/test/formula-native-ma.test.ts > TMA-PARAM uses the trial length without mutating the default, retaining all leading empty cells 1ms
+   → expected [ [ NaN, NaN, 11, 12 ], …(1) ] to deeply equal [ [ NaN, NaN, 11, 12 ], …(1) ]
+ ✓ server/test/formula-native-ma.test.ts > TMA-WITNESS distinguishes printed digits, matched warmup masks and a displaced zero 2ms
+ × server/test/formula-native-ma.test.ts > TMA-LOCAL matches three verified native columns on every date and rejects single-cell controls 21ms
+   → expected false to be true // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-native-ma.test.ts > TMA-PRINT adds the newest sample first with binary32 inputs, sum and quotient only in the TDX dialect
+AssertionError: expected [ NaN, NaN, 5592406 ] to deeply equal [ NaN, NaN, 5592405.5 ]
+
+- Expected
++ Received
+
+  [
+    NaN,
+    NaN,
+-   5592405.5,
++   5592406,
+  ]
+
+ ❯ server/test/formula-native-ma.test.ts:14:47
+     12| it('TMA-PRINT adds the newest sample first with binary32 inputs, sum a…
+     13|   // At 2^24 the next binary32 is 2^24+2. Two separate +1 operations t…
+     14|   expect(series('X:MA(C,3);',[1,1,16777216])).toEqual([NaN,NaN,5592405…
+       |                                               ^
+     15|   expect(series('X:MA(C,3);',[16777216,1,1])).toEqual([NaN,NaN,5592406…
+     16|   expect(series('X:MA(C,1);',[16777217])).toEqual([16777216])
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  server/test/formula-native-ma.test.ts > TMA-WINDOW resolves N at the observed bar and does not replace missing periods or samples
+AssertionError: expected [ Array(5) ] to deeply equal [ NaN, 4.5, 4, 6, 5.333333492279053 ]
+
+- Expected
++ Received
+
+  [
+    NaN,
+-   4.5,
++   NaN,
+    4,
+-   6,
+-   5.333333492279053,
++   6.333333333333333,
++   5.333333333333333,
+  ]
+
+ ❯ server/test/formula-native-ma.test.ts:25:31
+     23|   const prices=[2,7,3,9,4]; const expr='X:MA(C,IF(C>4,2,3));'
+     24|   const expected=[NaN,4.5,4,6,5.333333492279053]
+     25|   expect(series(expr,prices)).toEqual(expected)
+       |                               ^
+     26|   for(let n=1;n<prices.length;n++) expect(series(expr,prices.slice(0,n…
+     27|   expect(series('X:MA(C,REF(1,1));',[8,6,4])).toEqual([NaN,6,4])
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  server/test/formula-native-ma.test.ts > TMA-PARAM uses the trial length without mutating the default, retaining all leading empty cells
+AssertionError: expected [ [ NaN, NaN, 11, 12 ], …(1) ] to deeply equal [ [ NaN, NaN, 11, 12 ], …(1) ]
+
+- Expected
++ Received
+
+@@ -7,8 +7,8 @@
+    ],
+    [
+      NaN,
+      NaN,
+      NaN,
+-     100000.0234375,
++     100000.02666666667,
+    ],
+  ]
+
+ ❯ server/test/formula-native-ma.test.ts:37:28
+     35|   const options={...tdx,parameters:[{name:'N',min:1,max:60,defaultValu…
+     36|   const a=engine.evaluate(source,data,{...options,parameterOverrides:{…
+     37|   expect(a.map(l=>l.data)).toEqual([[NaN,NaN,11,12],[NaN,NaN,NaN,10000…
+       |                            ^
+     38|   expect(engine.evaluate(source,data,options).outputs.map(l=>l.data)).…
+     39| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  server/test/formula-native-ma.test.ts > TMA-LOCAL matches three verified native columns on every date and rejects single-cell controls
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ server/test/formula-native-ma.test.ts:53:45
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 1 passed (5)
+   Start at  11:29:14
+   Duration  473ms (transform 234ms, setup 0ms, import 284ms, tests 34ms, environment 0ms)
+

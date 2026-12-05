@@ -1,0 +1,207 @@
+{
+  "version": "通达信金融终端 V7.71",
+  "formula": "本机公式A",
+  "parameterPanel": "无参数需要设置",
+  "rawSha256": "5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c",
+  "formulaSha256": "ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09",
+  "basis": "600519 日线 前复权；本次界面显示 420 天。同次导出 OHLCV 与具名输出，非旧上市日起 520 根。",
+  "from": "2025-03-12",
+  "to": "2026-12-01",
+  "rows": 420,
+  "decimals": 2,
+  "absoluteTolerance": 0.005,
+  "allThreePrintedMatch": 270,
+  "measures": {
+    "DIFF": {
+      "nativeFirst": 1,
+      "candidateFirst": 26,
+      "nativeNull": 0,
+      "candidateNull": 25,
+      "mismatches": 130,
+      "firstDifference": {
+        "bar": 1,
+        "date": "2025-03-12",
+        "printed": "0.00",
+        "candidate": null
+      },
+      "maxAbsBothFinite": 10.324003235875189
+    },
+    "DEA": {
+      "nativeFirst": 1,
+      "candidateFirst": 34,
+      "nativeNull": 0,
+      "candidateNull": 33,
+      "mismatches": 138,
+      "firstDifference": {
+        "bar": 1,
+        "date": "2025-03-12",
+        "printed": "0.00",
+        "candidate": null
+      },
+      "maxAbsBothFinite": 7.623215432394463
+    },
+    "MACD": {
+      "nativeFirst": 1,
+      "candidateFirst": 34,
+      "nativeNull": 0,
+      "candidateNull": 33,
+      "mismatches": 135,
+      "firstDifference": {
+        "bar": 1,
+        "date": "2025-03-12",
+        "printed": "0.00",
+        "candidate": null
+      },
+      "maxAbsBothFinite": 3.62986393346946
+    }
+  },
+  "first4": [
+    {
+      "date": "2025-03-12",
+      "open": 1467.31,
+      "high": 1470.03,
+      "low": 1446.7,
+      "close": 1462.93,
+      "volume": 2960396,
+      "printed": [
+        "0.00",
+        "0.00",
+        "0.00"
+      ],
+      "native": [
+        0,
+        0,
+        0
+      ],
+      "candidate": [
+        null,
+        null,
+        null
+      ],
+      "same": false,
+      "nativeFlags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "rendered": []
+    },
+    {
+      "date": "2025-03-13",
+      "open": 1464.35,
+      "high": 1475.85,
+      "low": 1451.23,
+      "close": 1458.12,
+      "volume": 2572439,
+      "printed": [
+        "-0.38",
+        "-0.08",
+        "-0.61"
+      ],
+      "native": [
+        -0.38,
+        -0.08,
+        -0.61
+      ],
+      "candidate": [
+        null,
+        null,
+        null
+      ],
+      "same": false,
+      "nativeFlags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "rendered": []
+    },
+    {
+      "date": "2025-03-14",
+      "open": 1468.01,
+      "high": 1548.36,
+      "low": 1461.35,
+      "close": 1548.36,
+      "volume": 9291315,
+      "printed": [
+        "6.52",
+        "1.24",
+        "10.55"
+      ],
+      "native": [
+        6.52,
+        1.24,
+        10.55
+      ],
+      "candidate": [
+        null,
+        null,
+        null
+      ],
+      "same": false,
+      "nativeFlags": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "rendered": []
+    },
+    {
+      "date": "2025-03-17",
+      "open": 1577.35,
+      "high": 1578.34,
+      "low": 1547.23,
+      "close": 1558.21,
+      "volume": 5468913,
+      "printed": [
+        "12.64",
+        "3.52",
+        "18.23"
+      ],
+      "native": [
+        12.64,
+        3.52,
+        18.23
+      ],
+      "candidate": [
+        null,
+        null,
+        null
+      ],
+      "same": false,
+      "nativeFlags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "rendered": []
+    }
+  ],
+  "unnamedColumnTriggerCounts": [
+    11,
+    0,
+    0,
+    10
+  ],
+  "triggerBarsNative": 21,
+  "triggerBarsCandidate": 19,
+  "missingDates": [
+    "2025-03-14",
+    "2025-04-07",
+    "2025-05-09",
+    "2025-05-28"
+  ],
+  "extraDates": [
+    "2025-05-12",
+    "2025-05-27"
+  ],
+  "eventColors": [
+    "COLOR0000FF",
+    "COLORLIGREEN"
+  ],
+  "precisionLimit": "表内条件列无名，仅比触发日期及掩码；终端未导出像素颜色。"
+}

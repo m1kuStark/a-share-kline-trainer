@@ -1,0 +1,6 @@
+{只显示实际品种及四个等值条件，不读取价格、不筛选股票。}
+KIND:FINANCE(3);
+MAINOK:KIND=1;
+BJOK:KIND=2;
+GEMOK:KIND=3;
+STAROK:KIND=4;

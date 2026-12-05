@@ -1,0 +1,13 @@
+
+Running 6 tests using 1 worker
+
+(node:2404) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 e2e\formula-studio.spec.ts:33:1 › 编辑中文原式并定位本地语法错误 (11.2s)
+  ok 2 e2e\formula-studio.spec.ts:47:1 › 同轴试算与保存分开，缺时钟只清草稿 (11.6s)
+  ok 3 e2e\formula-studio.spec.ts:93:1 › 拒绝中间一根错轴的试算，行情不变 (13.4s)
+  ok 4 e2e\formula-studio.spec.ts:100:1 › 隐藏时间的工作台只显示观察柱序 (13.3s)
+  ok 5 e2e\formula-studio.spec.ts:110:1 › 深浅主题源码都有可读对比，滚动多行原式不丢行列 (12.9s)
+  ok 6 e2e\formula-studio.spec.ts:126:1 › 存量盲训公开时点为空时不把行情日期印回工作台 (12.6s)
+
+  6 passed (1.3m)

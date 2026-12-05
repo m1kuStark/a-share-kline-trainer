@@ -5,7 +5,7 @@
   "id": "CHART-UX-04",
   "title": "四项返修：结算层、目录热切换、吸附与端点",
   "owner": "integrator",
-  "state": "review",
+  "state": "closed",
   "milestone": "M6",
   "base_commit": "b8463f050f30071e69c0c314caef4eb38ed4a708",
   "summary": "结算遮罩压住画线工具栏；Web 端点目录热切换与更新日线；价格尺整柱吸附与涨跌色；画线端点收小",

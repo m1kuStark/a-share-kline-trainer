@@ -1,0 +1,156 @@
+{
+  "scope": "Isolated A/B diagnostic. Never a replacement for the full suite. Historical failure lacked pointer trace; this proves a reproducible cause, not which timing the earlier run had.",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "command": "npm run journey -- --config docs/verification/2026-12/M9-JOURNEY-REGRESSION-01/toolbar-probe.config.ts --retries=0",
+  "nativeExit": 0,
+  "runId": "run-b4faa446-a97e-4ed3-a1fc-15c766b0409f",
+  "startedUTC": "2026-12-02T22:18:11.7893235+00:00",
+  "endedUTC": "2026-12-02T22:19:05.7311133+00:00",
+  "tests": [
+    {
+      "id": "288053bed4d141959fb0-9433728401d0c3c20859",
+      "title": "unaltered reload: observe hit testing at the real drag without assuming an outcome",
+      "attempts": 1
+    },
+    {
+      "id": "288053bed4d141959fb0-e610a3c4a1073ce6ce3d",
+      "title": "same real reload: hold then release the recording response and inspect the exact handle target",
+      "attempts": 1
+    }
+  ],
+  "manifestSHA256": "345439639d806a48250caeef9f30303094fda1aabdf9fcadb7e8ecd5489b7c6b",
+  "outerLogSHA256": "7b1c1765fcb436aa19e4d3d6e005bd342b47ade6b66f883a1a2aef882783f2dd",
+  "reportSHA256": "56887d42b8c28b25f6f1fa202bc202b99f372bffb0a8e1e45947f27b21856125",
+  "journeyLogSHA256": "2bf110b321913c26c5c586be6f33fdc088a0beef181789ebfcd58075dd465185",
+  "snapshotSHA256": "ef84ea1698bd8d74c1e0c2527e267efd30349c111b48f0948e69719b57c2d777",
+  "probeSHA256": "f375dcd48f9d3e604671b8b1059f7e6b6bd309a3938beafd997bec5def2a1e13",
+  "configSHA256": "d0ea8de27e130663ed0b316191ef82733d2f22f74ef6cd43b944f458759c1c28",
+  "observations": {
+    "held": {
+      "inputMode": "held real recording-context, no invented response",
+      "locatorPath": "original role locator",
+      "saved": {
+        "width": 424,
+        "height": 433,
+        "handleX": 634,
+        "handleY": 558,
+        "inert": true,
+        "hitHandle": false,
+        "save": "已保存",
+        "stored": "{\"width\":424,\"height\":433}"
+      },
+      "first": {
+        "width": 424,
+        "height": 433,
+        "handleX": 634,
+        "handleY": 558,
+        "inert": true,
+        "hitHandle": false,
+        "save": "已保存",
+        "stored": "{\"width\":424,\"height\":433}"
+      },
+      "firstPointer": {
+        "name": "pointerdown",
+        "time": 5493.800000000745,
+        "trusted": true,
+        "x": 634,
+        "y": 558,
+        "inert": true,
+        "hitHandle": false,
+        "targetTag": "DIV",
+        "targetClass": "training-shell",
+        "handleX": 634,
+        "handleY": 558
+      },
+      "afterReady": {
+        "width": 240,
+        "height": 200,
+        "handleX": 450,
+        "handleY": 325,
+        "inert": false,
+        "hitHandle": true,
+        "save": "已保存",
+        "stored": "{\"width\":240,\"height\":200}"
+      },
+      "readyPointer": {
+        "name": "pointerdown",
+        "time": 5826.699999999255,
+        "trusted": true,
+        "x": 634,
+        "y": 558,
+        "inert": false,
+        "hitHandle": true,
+        "targetTag": "path",
+        "targetClass": null,
+        "handleX": 634,
+        "handleY": 558
+      },
+      "observationsSHA256": "3811f72f8ddac858bd3385546e3cf7301955778814aa1a2618e180a8ae78b828"
+    },
+    "natural": {
+      "inputMode": "unaltered",
+      "locatorPath": "original role locator",
+      "saved": {
+        "width": 424,
+        "height": 433,
+        "handleX": 634,
+        "handleY": 558,
+        "inert": false,
+        "hitHandle": true,
+        "save": "已保存",
+        "stored": "{\"width\":424,\"height\":433}"
+      },
+      "first": {
+        "width": 240,
+        "height": 200,
+        "handleX": 450,
+        "handleY": 325,
+        "inert": false,
+        "hitHandle": true,
+        "save": "已保存",
+        "stored": "{\"width\":240,\"height\":200}"
+      },
+      "firstPointer": {
+        "name": "pointerdown",
+        "time": 5598.39999999851,
+        "trusted": true,
+        "x": 634,
+        "y": 558,
+        "inert": false,
+        "hitHandle": true,
+        "targetTag": "path",
+        "targetClass": null,
+        "handleX": 634,
+        "handleY": 558
+      },
+      "afterReady": {
+        "width": 240,
+        "height": 200,
+        "handleX": 450,
+        "handleY": 325,
+        "inert": false,
+        "hitHandle": true,
+        "save": "已保存",
+        "stored": "{\"width\":240,\"height\":200}"
+      },
+      "readyPointer": {
+        "name": "pointerdown",
+        "time": 5795.199999999255,
+        "trusted": true,
+        "x": 450,
+        "y": 325,
+        "inert": false,
+        "hitHandle": true,
+        "targetTag": "path",
+        "targetClass": null,
+        "handleX": 450,
+        "handleY": 325
+      },
+      "observationsSHA256": "2c129ababa5db434983a67f24f0beab2f9d61a71c3e6192de4818fb0f5454107"
+    }
+  },
+  "screenshots": {
+    "held": "0b4f1dd56be5039e7065ed25ad9dba646ad38cd8875a4abe994d1814edd4b7d2",
+    "ready": "beb256b9c02ad1cd5a428cdfc477740bd9a99189be6fbac085bd311ed0833043"
+  }
+}

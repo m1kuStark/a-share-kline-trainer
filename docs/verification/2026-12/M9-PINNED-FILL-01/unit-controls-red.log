@@ -1,0 +1,51 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/trade-marker-details.test.ts (14 tests | 2 failed | 12 skipped) 7ms
+     × re-keys a clipped pinned group on period change so selection can move between the currently disclosed siblings 6ms
+     × excludes a withdrawn sibling and opposite-side or other-period fills from a clipped group 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/trade-marker-details.test.ts > trade marker details state machine > re-keys a clipped pinned group on period change so selection can move between the currently disclosed siblings
+AssertionError: expected { source: 'open', pinned: true, …(2) } to match object { pinned: true, …(2) }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "markerKey": "buy:17",
++   "markerKey": "buy:11",
+    "pinned": true,
+    "selectedSeq": 17,
+  }
+
+ ❯ server/test/trade-marker-details.test.ts:128:19
+    126|     let state = reduceDetails(reduceDetails(null, {type:'activate', ma…
+    127|     state = reduceDetails(state, {type:'sync', markers:[], trades, tim…
+    128|     expect(state).toMatchObject({pinned:true, markerKey:markerKeyOf(da…
+       |                   ^
+    129|     state = reduceDetails(state, {type:'select', marker:daily, seq:sib…
+    130|     expect(state?.selectedSeq).toBe(sibling.seq)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  server/test/trade-marker-details.test.ts > trade marker details state machine > excludes a withdrawn sibling and opposite-side or other-period fills from a clipped group
+TypeError: disclosedTradeGroup is not a function
+ ❯ server/test/trade-marker-details.test.ts:139:12
+    137|     const opposite = trade(21, active.date, { side:'sell' }), later = …
+    138|     const current = [active, opposite, sibling, later]
+    139|     expect(disclosedTradeGroup(current, '1D', active.seq)?.trades).toE…
+       |            ^
+    140|     expect(disclosedTradeGroup(current, '1W', sibling.seq)?.trades).to…
+    141|     expect(disclosedTradeGroup([active, opposite], '1D', active.seq)?.…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 12 skipped (14)
+   Start at  04:32:02
+   Duration  197ms (transform 34ms, setup 0ms, import 48ms, tests 7ms, environment 0ms)
+

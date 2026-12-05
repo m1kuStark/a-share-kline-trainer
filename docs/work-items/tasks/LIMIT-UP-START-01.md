@@ -5,7 +5,7 @@
   "id": "LIMIT-UP-START-01",
   "title": "随机模式涨停起点可选条件",
   "owner": "integrator",
-  "state": "review",
+  "state": "closed",
   "milestone": "M7",
   "base_commit": "8955525",
   "summary": "在随机模式创建页增加可选条件「涨停起点」：按板块涨停定义筛选最近 5 年事件，训练从涨停日 E 收盘开始，E 的下一交易日 S 只做可交易性校验；训练时长仍按用户选择的训练周期（月档或根数），不新增独立模式，不限制事件前可见 K 线。",

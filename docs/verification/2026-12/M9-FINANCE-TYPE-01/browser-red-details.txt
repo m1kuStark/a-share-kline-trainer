@@ -1,0 +1,31 @@
+
+Running 1 test using 1 worker
+
+(node:21320) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 e2e\formula-studio.spec.ts:223:1 › 创业板品种号在工作台与挂图一致，错市场不冒充 (22.1s)
+
+
+  1) e2e\formula-studio.spec.ts:223:1 › 创业板品种号在工作台与挂图一致，错市场不冒充 ─────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+    Call Log:
+    - Timeout 15000ms exceeded while waiting on the predicate
+
+      231 |   const seen=page.waitForResponse(ctx);await page.goto('/');const identity=await (await seen).json()
+      232 |   const edge=(i:number)=>page.evaluate(key=>(window as any).__trainerChart?.formulaEdges(key)?.last??null,`FORMULA_${id}_${i}`)
+    > 233 |   await expect.poll(()=>edge(0)).toBe(3);await expect.poll(()=>edge(1)).toBe(1);expect(identity).toMatchObject({code:'300857',market:'sz'})
+          |                                  ^
+      234 |   await setTheme(page,true);await page.screenshot({path:evidencePath('finance-type-chart-dark.png'),animations:'disabled'})
+      235 |   await setTheme(page,false);const d=await open(page);await d.getByRole('button',{name:new RegExp(name)}).click();await d.getByRole('button',{name:'预览',exact:true}).click()
+      236 |   const preview=d.getByLabel('公式预览',{exact:true});await expect(preview).toContainText('品种（3.000）');await expect(preview).toContainText('创业（1.000）')
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-studio.spec.ts:233:34
+
+    Error Context: .runs\run-55458759-d019-4cd7-afa5-bb749f0b482c\artifacts\test-results\formula-studio-创业板品种号在工作台与挂图一致，错市场不冒充\error-context.md
+
+  1 failed
+    e2e\formula-studio.spec.ts:223:1 › 创业板品种号在工作台与挂图一致，错市场不冒充 ──────────────────────────────────────

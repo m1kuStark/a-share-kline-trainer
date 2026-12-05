@@ -1,0 +1,81 @@
+test_conflicting_T_mapping_is_not_overwritten (test_local_sources.SourceScopeCases) ... ok
+test_equivalent_utc_observation_is_normalized_to_shanghai (test_local_sources.SourceScopeCases) ... FAIL
+test_if_both_price_files_lack_same_trading_day_it_is_not_adjacency_proof (test_local_sources.SourceScopeCases) ... ok
+test_new_observation_rejects_non_time_and_naive_or_reversed_stamps (test_local_sources.SourceScopeCases) ... test_old_csv_all_scales_must_agree_even_if_weekly_row_does (test_local_sources.SourceScopeCases) ... FAIL
+test_old_md_positive_in_second_board_blocks_exclusive_endpoint (test_local_sources.SourceScopeCases) ... FAIL
+test_old_observation_requires_its_own_rank_archive (test_local_sources.SourceScopeCases) ... ok
+test_old_stamp_offset_cannot_be_silently_discarded (test_local_sources.SourceScopeCases) ... FAIL
+test_real_shape_positive_control_with_two_verified_observations_only (test_local_sources.SourceScopeCases) ... ok
+test_unparsed_zip_member_is_not_reported_as_no_evidence (test_local_sources.SourceScopeCases) ... ok
+
+======================================================================
+FAIL: test_equivalent_utc_observation_is_normalized_to_shanghai (test_local_sources.SourceScopeCases)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_local_sources.py", line 71, in test_equivalent_utc_observation_is_normalized_to_shanghai
+    try: result=run_mock(old_clock='2026-10-18T06:44:43+00:00',new_clock='2026-12-01T15:26:57+00:00')
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_local_sources.py", line 40, in run_mock
+    return audit(Path('fixture-workspace'),Path('fixture-tdx'))
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\local_sources.py", line 80, in audit
+    raise ValueError('old ordinary membership, its clock or identity disagrees with its own source')
+ValueError: old ordinary membership, its clock or identity disagrees with its own source
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_local_sources.py", line 72, in test_equivalent_utc_observation_is_normalized_to_shanghai
+    except ValueError as e: self.fail('equivalent UTC instant wrongly rejected: '+str(e))
+AssertionError: equivalent UTC instant wrongly rejected: old ordinary membership, its clock or identity disagrees with its own source
+
+======================================================================
+FAIL: test_new_observation_rejects_non_time_and_naive_or_reversed_stamps (test_local_sources.SourceScopeCases) (clock='not-an-instant')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_local_sources.py", line 77, in test_new_observation_rejects_non_time_and_naive_or_reversed_stamps
+    with self.subTest(clock=s), self.assertRaises(ValueError): run_mock(new_clock=s)
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_new_observation_rejects_non_time_and_naive_or_reversed_stamps (test_local_sources.SourceScopeCases) (clock='2026-12-01T23:26:57')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_local_sources.py", line 77, in test_new_observation_rejects_non_time_and_naive_or_reversed_stamps
+    with self.subTest(clock=s), self.assertRaises(ValueError): run_mock(new_clock=s)
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_new_observation_rejects_non_time_and_naive_or_reversed_stamps (test_local_sources.SourceScopeCases) (clock='2026-10-17T23:00:00+08:00')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_local_sources.py", line 77, in test_new_observation_rejects_non_time_and_naive_or_reversed_stamps
+    with self.subTest(clock=s), self.assertRaises(ValueError): run_mock(new_clock=s)
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_old_csv_all_scales_must_agree_even_if_weekly_row_does (test_local_sources.SourceScopeCases)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_local_sources.py", line 65, in test_old_csv_all_scales_must_agree_even_if_weekly_row_does
+    with self.assertRaises(ValueError): run_mock(double_csv=True)
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_old_md_positive_in_second_board_blocks_exclusive_endpoint (test_local_sources.SourceScopeCases)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_local_sources.py", line 62, in test_old_md_positive_in_second_board_blocks_exclusive_endpoint
+    with self.assertRaises(ValueError): run_mock(double_md=True)
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_old_stamp_offset_cannot_be_silently_discarded (test_local_sources.SourceScopeCases)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\dated-sources\test_local_sources.py", line 68, in test_old_stamp_offset_cannot_be_silently_discarded
+    with self.assertRaises(ValueError): run_mock(old_clock='2026-10-18T14:44:43+00:00')
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.019s
+
+FAILED (failures=7)

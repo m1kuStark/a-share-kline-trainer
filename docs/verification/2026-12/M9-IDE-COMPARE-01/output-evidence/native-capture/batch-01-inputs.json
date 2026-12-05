@@ -1,0 +1,88 @@
+{
+  "captured": "2026-12-02",
+  "terminal": "通达信金融终端V7.71",
+  "buildNumber": null,
+  "digits": 2,
+  "dailyProbe": "本机公式E",
+  "parameter": {
+    "name": "N",
+    "min": 1,
+    "max": 60,
+    "defaultValue": 5,
+    "trial": 3
+  },
+  "monthlyParams": [
+    9,
+    3,
+    3
+  ],
+  "probes": [
+    {
+      "file": "M9FNCHECK_单行粘贴版.txt",
+      "bytes": 69,
+      "sha256": "0ca130f783c7a2cda5356fde5561e13406fdeaeb0f18d285b4231512d4dbe317"
+    },
+    {
+      "file": "M9MACHECK_单行粘贴版.txt",
+      "bytes": 35,
+      "sha256": "795e63b4738cf684fd7548a2b166651bb778d844e8dd82c187c56e4da340155e"
+    },
+    {
+      "file": "M9VOLCHECK_单行粘贴版.txt",
+      "bytes": 52,
+      "sha256": "ffdac8c877d9aeb6632dea7053db1556435bc93905b3e0d81af99dd04e81057e"
+    }
+  ],
+  "samples": [
+    {
+      "code": "301718",
+      "market": "sz",
+      "board": "ChiNext",
+      "adjustment": "forward",
+      "listed": "2026-10-22",
+      "listingSource": "https://static.cninfo.com.cn/finalpage/2026-10-21/1225613171.PDF#page=2",
+      "files": {
+        "daily": {
+          "file": "04-301718-daily-qfq-本机公式E-N3.txt",
+          "bytes": 46968,
+          "sha256": "e4d300e37e3c50cf3b410b2f011e6e75615ba41791eead6f77bbafc25c68ba01"
+        },
+        "monthly": {
+          "file": "06-301718-monthly-qfq-KDJ-9-3-3.txt",
+          "bytes": 6237,
+          "sha256": "fa3cd57ef7c3c5772b29df18339742996a2f1aef489f279725613cee5ee1b030"
+        },
+        "offline": {
+          "file": "sz301718-offline-before-second-sample.day",
+          "bytes": 928,
+          "sha256": "a5c539adf2aec97607f9b526a35d6b2cc0ff30e8b00015b14b1d0207ea7248ba"
+        }
+      }
+    },
+    {
+      "code": "688825",
+      "market": "sh",
+      "board": "STAR",
+      "adjustment": "raw",
+      "listed": "2026-07-27",
+      "listingSource": "https://www.sse.com.cn/disclosure/announcement/listing/ipo/c/c_20260724_10826610.shtml",
+      "files": {
+        "daily": {
+          "file": "10-688825-daily-raw-本机公式E-N3.txt",
+          "bytes": 132126,
+          "sha256": "131788e481623c3f5a1f62b1ea76a711c099eadcc1ada591a509e23a3978d546"
+        },
+        "monthly": {
+          "file": "12-688825-monthly-raw-KDJ-9-3-3.txt",
+          "bytes": 10467,
+          "sha256": "827a1104d7cefa490036d4bc9ab9506e7fecf85642f4499d8772624c5d2c0974"
+        },
+        "offline": {
+          "file": "sh688825-offline-before-second-sample.day",
+          "bytes": 2720,
+          "sha256": "49f520759909ada95f0f17729f25e0e45939fa594cbd59c7856085a652d12431"
+        }
+      }
+    }
+  ]
+}

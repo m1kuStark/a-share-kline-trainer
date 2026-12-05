@@ -301,25 +301,30 @@ await page.locator(".suggestions button").first().click()
 
   await page.getByRole('button', { name: '跳到最后一天' }).click()
   await expect(page.locator('.replay-day')).toHaveText(/第 \d+ \/ \d+ 日/)
-  // 相邻两日各有标记；从逐笔入口选择：打开后选第二天（末日）那笔再固定
+  // Two different candles, one buy on each. Select the second date, not DOM order.
+  const secondDay = page.getByRole('button', { name: /^买入 1 笔\s+2026-09-02\s/ })
   await expect(page.locator('.trade-marker-badge')).toHaveCount(2)
-  await page.getByRole('button',{name:'成交与笔记'}).click()
+  await expect(secondDay).toHaveCount(1)
+  await secondDay.click()
   await expect(panel(page)).toBeVisible()
-  await panel(page).locator('.details-list button', { hasText: '#2' }).click()
+  await expect(factValue(page, '序号')).toHaveText('#2')
   await panel(page).getByRole('button', { name: '固定', exact: true }).click()
   await expect(factValue(page, '日期')).toHaveText('2026-09-02')
 
   // 退至成交日前：选中成交消失，面板立即清空（含固定）；日1成交仍显示
   await page.getByRole('button', { name: '上一日', exact: true }).click()
   await expect(page.locator('.trade-marker-badge')).toHaveCount(1)
+  await expect(secondDay).toHaveCount(0)
   await expect(panel(page)).toHaveCount(0)
 
   // 回到成交日：无固定残留，可重新打开
   await page.getByRole('button', { name: '下一日', exact: true }).click()
   await expect(page.locator('.trade-marker-badge')).toHaveCount(2)
   await expect(panel(page)).toHaveCount(0)
-  await page.locator('.trade-marker-badge').last().click()
+  await secondDay.click()
   await expect(panel(page)).toBeVisible()
+  await expect(factValue(page, '序号')).toHaveText('#2')
+  await expect(panel(page).locator('.details-pin')).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('Escape')
   expect(writes).toEqual([])
   await shot(page, 'replay-details')

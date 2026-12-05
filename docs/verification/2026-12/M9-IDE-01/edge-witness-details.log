@@ -1,0 +1,8 @@
+
+Running 1 test using 1 worker
+
+(node:79072) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 e2e\formula-studio.spec.ts:138:16 › 本机三份未改原式在工作台给出本步结果或确切缺项 (16.6s)
+
+  1 passed (18.0s)

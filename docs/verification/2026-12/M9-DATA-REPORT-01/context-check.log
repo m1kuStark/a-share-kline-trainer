@@ -1,0 +1,32 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-context-api.test.ts (7 tests | 1 failed) 12859ms
+     × returns stock context with industry and index bars from fixture data 527ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-context-api.test.ts > formula context API > returns stock context with industry and index bars from fixture data
+AssertionError: expected '' to be '600519' // Object.is equality
+
+- Expected
++ Received
+
+- 600519
+
+ ❯ server/test/formula-context-api.test.ts:114:25
+    112|       expect(body.code).toBe('600519')
+    113|       // 无 tnf 名称文件 → 目录扫描回退名为代码（披露口径）
+    114|       expect(body.name).toBe('600519')
+       |                         ^
+    115|       expect(body.industry).toEqual({ name: 'IND21', blockCode: INDUST…
+    116|       expect(Array.isArray(body.industryIndexBars)).toBe(true)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 passed (7)
+   Start at  21:39:42
+   Duration  13.79s (transform 448ms, setup 0ms, import 741ms, tests 12.86s, environment 0ms)
+

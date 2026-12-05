@@ -1,0 +1,28 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-export-compare.test.ts (10 tests | 1 failed | 9 skipped) 5ms
+   × accepts exact tiny parameters without collapsing neighbouring decimal text 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-export-compare.test.ts > accepts exact tiny parameters without collapsing neighbouring decimal text
+Error: 原生参数与草稿试算值不一致：N
+ ❯ parameters web/src/nativeExportComparison.ts:68:52
+     66|     const name=raw.trim(), key=name.toUpperCase();if(!name||min===''||…
+     67|     definitions.push({name,min,max,defaultValue});const effective=tria…
+     68|     if(expected.get(key)!==String(effective))throw new Error(`原生参数与草稿试…
+       |                                                    ^
+     69|   }
+     70|   if(expected.size)throw new Error('原生参数与草稿的参数名不一致。')
+ ❯ compareScreenExport web/src/nativeExportComparison.ts:89:21
+ ❯ server/test/formula-export-compare.test.ts:69:251
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 skipped (10)
+   Start at  10:18:14
+   Duration  397ms (transform 211ms, setup 0ms, import 253ms, tests 5ms, environment 0ms)
+

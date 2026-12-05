@@ -23,7 +23,19 @@
 - [CHART-CONTRAST-01](tasks/CHART-CONTRAST-01.md)：#8 浅色模式只把 DIF/K 白线换成黑线；保留黄、紫和线宽。 #64 已合入，用户已确认。
 - [ENG-RECON-03](tasks/ENG-RECON-03.md)：回填本项验收及主线提交，不代表整版验收。
 
-> 2026-11-24：M9 候选移至 `task/M9-ACCEPT-HOLD` 待人工验收；PR #60 已撤出可执行公式模块，本文涉及公式的能力仅在留存分支。撤出与恢复见 [M9-DEFER-01](tasks/M9-DEFER-01.md)。
+> 2026-12-04：用户定位为公式系统后端开发已完成、前端待改；`task/M9-ACCEPT-HOLD` 上的改动已全部本地提交（未推送、未合入主线），首板范围冻结、整版回归与整批验收暂缓，下一步先对齐前端改法。阶段全貌见 [M9 阶段卡](milestones/M9.md)，以下为 2026-11-30 以来的逐卡记录。
+
+> 2026-11-30：在 `task/M9-ACCEPT-HOLD` 以 `v1.3.9@9215b88` 为基线恢复公式开发；公开的 v1.3.9 不含公式功能，原 C2 候选不是本轮验收包。 当前在 [M9-RESUME-01](tasks/M9-RESUME-01.md) 收口整批门禁，[M9-PARAMETERS-01](tasks/M9-PARAMETERS-01.md) 已接入独立参数与只读试算，[M9-WORKBENCH-01](tasks/M9-WORKBENCH-01.md) 接续训练页直达和公式保存联动。本轮 [M9-FIGURES-01](tasks/M9-FIGURES-01.md) 接入主副图绘图、同周期 KDJ 与先算后裁剪；[实图、失败反例与复跑](../verification/2026-12/M9-FIGURES-01/README.md)。[M9-DIALECT-01](tasks/M9-DIALECT-01.md) 新增逐公式 A 股方言，已有[股/手、周期、日期对照](../verification/2026-12/M9-DIALECT-01/README.md)。[M9-LANGUAGE-01](tasks/M9-LANGUAGE-01.md) 将同周期调用移到公共语言层；三份本机原式已取得并原样复跑。[M9-NATIVE-EMA-01 原生对照](../verification/2026-12/M9-NATIVE-EMA-01/README.md)：本机公式A 在 420 根同表日线上三线、条件柱日期一致；[M9-DATA-REPORT-01 依赖报告](../verification/2026-12/M9-DATA-REPORT-01/README.md)：另两份原式的首缺项分别是 `HYBLOCK`、`FROMOPEN`。已找到[凡拓数创两端归属不同的本地记录](../verification/2026-12/M9-DATA-REPORT-01/industry-observations/README.md)，缺生效/公开日期，暂不回填。Windows 验证不再依赖用户选择目录，见[M9-JOURNEY-TDX-01](tasks/M9-JOURNEY-TDX-01.md)。原撤回记录见 [M9-DEFER-01](tasks/M9-DEFER-01.md)。
+- [M9-FINANCE-TYPE-01](tasks/M9-FINANCE-TYPE-01.md)：修正通达信品种编号，保留旧方言；见[原探针与市场边界验证](../verification/2026-12/M9-FINANCE-TYPE-01/README.md)。
+- [M9-NATIVE-MA-01](tasks/M9-NATIVE-MA-01.md)：两份原式中的三个独立均线输出逐格核对，附[收据及外部参数取样件](../verification/2026-12/M9-NATIVE-MA-01/README.md)。
+- [M9-JOURNEY-REGRESSION-01](tasks/M9-JOURNEY-REGRESSION-01.md)：最新同清单整版 361/361，含真实旧包迁移；历次失败和定向单跑分别存证。
+- [M9-REPLAY-IMPORT-READY-01](tasks/M9-REPLAY-IMPORT-READY-01.md)：盲训录像改走实际文件选择器，独立复审与整版开盘、收盘、回退核验已记录。
+- [M9-PINNED-FILL-01](tasks/M9-PINNED-FILL-01.md)：只修徽标裁剪后的固定组内逐笔查看，不恢复旧入口。
+- [M9-NATIVE-PARITY-01](tasks/M9-NATIVE-PARITY-01.md)：按日线解码、公式成交量与月 KDJ 原生口径（平价首段空白、首个有价差月起算、单精度）消除已证实的原表差异；两批原表修后逐格相符，三份沪深主板与北交所短历史日表十列回放通过，月 KDJ 改动经只读审查并修复；已提交到候选分支（未推送），不替代整版验收。
+- [M9-IDE-COMPARE-01](tasks/M9-IDE-COMPARE-01.md)：首页公式设置对照同次通达信日线导出，可定位首个差异；[实测与入口](../verification/2026-12/M9-IDE-COMPARE-01/README.md)。独立于训练、回放及数据取证。
+- [M9-STUDIO-PRIVACY-01](tasks/M9-STUDIO-PRIVACY-01.md)：工作台原件测试报告与公式操作日志脱敏，[取证与复跑](../verification/2026-12/M9-STUDIO-PRIVACY-01/README.md)；不改变公式试算口径。
+- [M9-ACCEPT-HOLD](tasks/M9-ACCEPT-HOLD.md)：公式系统与 2026-12-05 界面重构集成为 1.4.0；推送前已把本机私有公式名换成占位符并改为按 sha256 定位本机原件，[集成与验收记录](../verification/2026-12/M9-ACCEPT-HOLD/README.md)；推送方式与本地安装验收待用户拍板。
+- [M9-IDE-01](tasks/M9-IDE-01.md)：训练页公式工作台，编辑与已披露行情同屏；[实现、自测和截图](../verification/2026-12/M9-IDE-01/README.md)。数据取证仍由 M9-DATA-REPORT-01 负责，未合并或发布。
 - [PACK-ZIP-COMPAT-01](tasks/PACK-ZIP-COMPAT-01.md)：PR #59 已合入，Windows 解压修复未混入依赖升级。
 - [ENG-RECON-02](tasks/ENG-RECON-02.md)：#59/#60 的集成与验证收据。
 
@@ -54,7 +66,7 @@
 - [TEST-BUDGET-04 desktop 套件 30s](tasks/TEST-BUDGET-04.md)：desktop config testTimeout 30s，修正 TEST-BUDGET-03 CLI flag 未生效。
 
 - [GH-202611 GitHub 反馈批次（2026-11）](milestones/GH-202611.md)：按 Issue #8 与本批 PR 处理顺序推进的批次阶段卡。
-- [M9 公式系统](milestones/M9.md)：通达信兼容公式引擎（vendor/跨周期/市场上下文），M9-04 产品化进行中。
+- [M9 公式系统](milestones/M9.md)：通达信兼容公式引擎，当前恢复、参数试算与挂图在 M9 本地候选上验证。
 
 - [M9-04A 公式库与校验/只读求值服务](tasks/M9-04A.md)：SQLite formula 库、validate/evaluate 只读 API、通达信文本导入（M9-04 首卡；PR #44 已合入 main）。
 
@@ -152,6 +164,6 @@ state 取 planned、active、blocked、review、closed 或 cancelled，表示工
 - [GLM-MONITOR-02](tasks/GLM-MONITOR-02.md)：原生用量、官方额度与会话信息，已安装并完成工程验收；ORCH保持关闭。
 
 
-## 当前接续（2026-11-18）
+## 历史候选 C2（2026-11-18）
 
-C2=35729e4的本机完整候选通过，unit直接运行Vitest server配置，189文件/2670项通过；M2 24/24、Journey262/262，零跳过/异常/flaky；同提交v1.3.8 ZIP、实际CMD入口、实包录制回放及主代理UI检查通过。远端CI的desktop369单列于工程交接，不并入本机同轮。PR55集成I=2e3704f；本次报告E仅补证据/任务元信息并继承C2工程结果，最终SHA/PR另记仓外交付回执，测试proof仍绑定C2。旧候选及C2首轮失败保留，当前收据与限制见[M9工程交接](../verification/2026-11/M9-ENABLE-01/engineering-handoff.md)。下一步为用户整批验收，acceptance_ref仍未记录，不发布。
+C2=35729e4的本机完整候选通过，unit直接运行Vitest server配置，189文件/2670项通过；M2 24/24、Journey262/262，零跳过/异常/flaky；同提交v1.3.8 ZIP、实际CMD入口、实包录制回放及主代理UI检查通过。远端CI的desktop369单列于工程交接，不并入本机同轮。PR55集成I=2e3704f；本次报告E仅补证据/任务元信息并继承C2工程结果，最终SHA/PR另记仓外交付回执，测试proof仍绑定C2。旧候选及C2首轮失败保留，当前收据与限制见[M9工程交接](../verification/2026-11/M9-ENABLE-01/engineering-handoff.md)。C2 的用户验收未记录；本轮的下一步与证据见 [M9-RESUME-01](tasks/M9-RESUME-01.md)，不继承这份收据。

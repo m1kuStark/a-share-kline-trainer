@@ -1,0 +1,190 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "e2e/migration-v127.spec.ts",
+      "--retries=0"
+    ],
+    "configFile": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\playwright.config.ts",
+    "rootDir": "D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\e2e\\global-setup.ts",
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD/.runs/run-6cd1d66a-dc90-4a53-a2a4-add80e9cfc3c/artifacts/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\run-6cd1d66a-dc90-4a53-a2a4-add80e9cfc3c\\artifacts\\test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "",
+        "testDir": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\e2e",
+        "snapshotDir": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\e2e",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 30000,
+        "use": {
+          "baseURL": "http://127.0.0.1:4681",
+          "channel": "msedge",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "trace": "off"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": ""
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\run-6cd1d66a-dc90-4a53-a2a4-add80e9cfc3c\\artifacts\\browser-results.json"
+        }
+      ],
+      [
+        "html",
+        {
+          "open": "never",
+          "outputFolder": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\run-6cd1d66a-dc90-4a53-a2a4-add80e9cfc3c\\artifacts\\html"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.65.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "migration-v127.spec.ts",
+      "file": "migration-v127.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "v1.2.7 真实包：隔离起服→播种→导出工具→合并包→新版导入回放全链路",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 11203,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "[old] 训练服务已启动 / server started: http://127.0.0.1:8917\n数据目录 / data directory: C:\\Users\\STARK_~1\\AppData\\Local\\Temp\\mig-v127-e2e-U2niB2\\data\n行情目录 / market data (tdxRoot): 未找到通达信目录，可在 trainer.config.json 配置 tdxRoot / not found; set tdxRoot in trainer.config.json\n"
+                    },
+                    {
+                      "text": "[old] 服务进程 PID: 45624   日志 / log: C:\\Users\\STARK_~1\\AppData\\Local\\Temp\\mig-v127-e2e-U2niB2\\data\\server.log\n再次运行 Start.cmd 会复用当前服务并打开浏览器；停止服务请运行 Stop.cmd（关闭浏览器不会停止服务）。/ Run Start.cmd again to reopen the browser; run Stop.cmd to stop the server (closing the browser does not stop it).\n"
+                    },
+                    {
+                      "text": "[old] 训练服务已停止（PID 45624，端口 8917）。数据库与日志保留在 C:\\Users\\STARK_~1\\AppData\\Local\\Temp\\mig-v127-e2e-U2niB2\\data / server stopped; database and logs kept\n本次为应急强制结束；正常保存退出请使用页面里的\"退出训练器\" / this was an emergency force stop; use the in-app exit for a normal saved shutdown\n"
+                    },
+                    {
+                      "text": "[old] ── 迁移导出准备 ──────────────────────────────\n包根目录　　　：D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\mig-input-ba3ba2d6-0700-470d-b47b-4f6bbfd3373d\\kline-trainer-v1.2.7-windows-x64\n"
+                    },
+                    {
+                      "text": "[old] 数据目录　　　：C:\\Users\\STARK_~1\\AppData\\Local\\Temp\\mig-v127-e2e-U2niB2\\data（来源：命令行 --data-dir（显式指定，直接采用））\n训练库文件　　：C:\\Users\\STARK_~1\\AppData\\Local\\Temp\\mig-v127-e2e-U2niB2\\data\\trainer.sqlite\n旧 origin 端口：8917（来源：命令行 --port）\n录像命名空间　：d52b8fe8-2577-4271-81d1-03e4042b45dc（来源：训练库 cache_meta）\n训练历史　　　：检测到 0 条训练 / 0 笔交易（库大小 4.0 KB）\n──────────────────────────────────────────────\n"
+                    },
+                    {
+                      "text": "[old] [就绪] 导出页已伺服于 http://127.0.0.1:8917（与旧训练器同源，才能读取旧录像）。\n"
+                    },
+                    {
+                      "text": "[old] [提示] --no-open：请手动访问上面的地址（必须用平时使用旧训练器的浏览器）。\n[提示] 导出完成后回到本窗口；页面点「完成并关闭工具」或按 Ctrl+C 退出。\n"
+                    }
+                  ],
+                  "stderr": [
+                    {
+                      "text": "[old] (node:42988) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+                    },
+                    {
+                      "text": "[old] (node:44856) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+                    },
+                    {
+                      "text": "[old] (node:50524) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-12-02T20:22:30.282Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "de60e3c79e02fdf8fe2c-04a1afe3a16f90c4aa5a",
+          "file": "migration-v127.spec.ts",
+          "line": 216,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-02T20:22:29.881Z",
+    "duration": 12216.438999999998,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

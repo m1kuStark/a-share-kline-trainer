@@ -25,7 +25,7 @@
   --font-weight-bold: 700;
 
   /* —— 基础层：字号（收敛现状 10/11/12/13/14px 高频五档＋标题两档） —— */
-  --font-size-2xs: 10px;  /* 角标、辅助标注 */
+  --font-size-2xs: 11px;  /* 角标、辅助标注（2026-12-05 用户拍板：11px 为字号硬下限） */
   --font-size-xs: 11px;   /* 次要说明、表头、状态条 */
   --font-size-sm: 12px;   /* 正文/控件基准 */
   --font-size-md: 13px;   /* 强调正文、输入框 */
@@ -117,4 +117,42 @@ body.dark {
   --focus-ring-color: #b8b8b8;
   --focus-input-border: #969696;
   --focus-input-ring: #414141;
+}
+
+/* =====================================================================
+   UIUX-2026-12-05：排版收敛 + 材质角色（训练页与公式 IDE 重构）
+   依据：uiux-refactor-lab/2026-12-05-训练页与公式IDE重构计划.md
+   纪律：只新增变量，不改既有 token 值；11px 是字号硬下限；字重只用 400/600/700。
+   ===================================================================== */
+:root {
+  --line-height-tight: 1.2;
+  --line-height-base: 1.45;
+  --font-size-display: 25px;
+
+  /* 材质角色：内容表面实色；导航/控制层半透明；浮层玻璃（真正有内容在其后的才看得到模糊） */
+  --material-nav-bg: rgba(21, 34, 51, .86);
+  --material-bar-bg: rgba(243, 246, 244, .82);
+  --material-float-bg: rgba(255, 255, 255, .74);
+  --material-blur: 18px;
+  --material-blur-strong: 28px;
+  --material-saturate: 160%;
+  --hairline: rgba(15, 23, 42, .08);
+  --shadow-float: 0 12px 32px rgba(15, 23, 42, .18);
+  --shadow-float-strong: 0 18px 48px rgba(15, 23, 42, .26);
+}
+body.dark {
+  --material-bar-bg: rgba(32, 32, 32, .82);
+  --material-float-bg: rgba(38, 38, 38, .76);
+  --hairline: rgba(255, 255, 255, .10);
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, .45);
+  --shadow-float-strong: 0 18px 48px rgba(0, 0, 0, .55);
+}
+/* 回退：不支持模糊、或用户要求减少透明度时，材质退回实色、模糊半径归零（token 级，所有消费点一起退） */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --material-nav-bg: #152233; --material-bar-bg: #f3f6f4; --material-float-bg: #ffffff; --material-blur: 0px; --material-blur-strong: 0px; }
+  body.dark { --material-bar-bg: #202020; --material-float-bg: #2d2d2d; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --material-nav-bg: #152233; --material-bar-bg: #f3f6f4; --material-float-bg: #ffffff; --material-blur: 0px; --material-blur-strong: 0px; }
+  body.dark { --material-bar-bg: #202020; --material-float-bg: #2d2d2d; }
 }

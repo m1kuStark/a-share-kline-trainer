@@ -1,0 +1,111 @@
+{
+  "dialect": "tdx-a-share-v1",
+  "timeframe": "1D",
+  "input": {
+    "symbol": "600519",
+    "priceBasis": "archived forward-adjusted daily OHLCV",
+    "sha256": "a6fc78d023e6ca250f911eed9a6e6ee7cb581564bfa9cd7b95d0b7ea804c8c74",
+    "bars": 520,
+    "first": "2001-08-27",
+    "last": "2003-11-05"
+  },
+  "samples": [
+    {
+      "name": "本机公式B",
+      "placement": "main",
+      "bytes": 7073,
+      "lines": 182,
+      "rawSha256": "750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139",
+      "parse": {
+        "ok": true
+      },
+      "preview": {
+        "ok": false,
+        "error": {
+          "kind": "runtime",
+          "message": "运行错误：私列S must be numeric"
+        }
+      },
+      "chart": {
+        "ok": false,
+        "error": "公式「本机公式B」求值失败：私列S must be numeric"
+      }
+    },
+    {
+      "name": "本机公式C",
+      "placement": "sub",
+      "bytes": 3595,
+      "lines": 108,
+      "rawSha256": "ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075",
+      "parse": {
+        "ok": true
+      },
+      "preview": {
+        "ok": false,
+        "error": {
+          "kind": "runtime",
+          "message": "运行错误：FROMOPEN 需要盘中开盘时钟；日、周、月线不提供该数据"
+        }
+      },
+      "chart": {
+        "ok": false,
+        "error": "公式「本机公式C」求值失败：FROMOPEN 需要盘中开盘时钟；日、周、月线不提供该数据"
+      }
+    },
+    {
+      "name": "本机公式A",
+      "placement": "sub",
+      "bytes": 333,
+      "lines": 8,
+      "rawSha256": "ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09",
+      "parse": {
+        "ok": true
+      },
+      "preview": {
+        "ok": true,
+        "outputs": [
+          {
+            "name": "DIFF",
+            "firstFiniteBar": 26,
+            "drawMethod": null
+          },
+          {
+            "name": "DEA",
+            "firstFiniteBar": 34,
+            "drawMethod": null
+          },
+          {
+            "name": "MACD",
+            "firstFiniteBar": 34,
+            "drawMethod": "colorstick"
+          }
+        ],
+        "drawings": 21,
+        "drawingTypes": [
+          "STICKLINE"
+        ],
+        "warnings": []
+      },
+      "chart": {
+        "ok": true,
+        "valuesStylesEventsEqualToPreview": true,
+        "warnings": []
+      }
+    }
+  ],
+  "syntax": {
+    "inlineOr": {
+      "ok": true
+    },
+    "newlineBeforeOr": {
+      "ok": true
+    },
+    "comments": {
+      "ok": true
+    },
+    "commentsThenEmptyStatement": {
+      "ok": true
+    }
+  },
+  "scope": "Source-tree preview and chart adapters only. No native output columns for these exact exports, pixel check, intraday timestamp, financial or sector snapshots, production build or installed trainer."
+}

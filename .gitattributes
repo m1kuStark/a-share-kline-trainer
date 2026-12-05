@@ -8,3 +8,13 @@ scripts/git/*.mjs text eol=lf
 # Preserve the user-supplied diagnostic archive's extracted originals byte-for-byte.
 tools/diagnostics/kline-diagnostic-v1/*.txt -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 tools/diagnostics/kline-diagnostic-v1/*.cmd whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+# Archived terminal exports are byte-preserved originals; trailing spaces belong to the export format.
+docs/verification/tdx-export/*.xls -text whitespace=-blank-at-eol
+# Captured evidence under docs/verification is stored as captured: command receipts (*.log, *.txt) and saved
+# diffs keep their trailing spaces and final blank lines. Source files and authored documents stay checked.
+docs/verification/**/*.log whitespace=-blank-at-eol,-blank-at-eof
+docs/verification/**/*.txt whitespace=-blank-at-eol,-blank-at-eof
+docs/verification/**/*.diff whitespace=-blank-at-eol,-blank-at-eof
+# Excerpt listings (numbered source lines after a bar) carry the captured trailing spaces of blank source lines.
+docs/verification/2026-12/M9-IDE-01/param-*.md whitespace=-blank-at-eol
+docs/verification/2026-12/M9-IDE-01/replay-*.md whitespace=-blank-at-eol

@@ -5,7 +5,7 @@
     "id":  "CHART-ANALYSIS-01",
     "title":  "常驻行情、区间统计与两点测量",
     "owner":  "integrator",
-    "state":  "review",
+    "state":  "closed",
     "milestone":  "M3",
     "summary":  "常驻OHLC、右键区间统计与Shift两点测量已实现；2026-11-07 维护者本地 --no-ff 合入 PR #7，解决 KlineChart 冲突并完成镜像态真实价适配（统计/行情条数据源改 loadedData），新增镜像 e2e；用户验收未记录。",
     "next_action":  "本批整批验收通过后合入 main 并推送；不扩展修复其他模块（录像旧 Journey 失败只登记）。",

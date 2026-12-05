@@ -13,27 +13,27 @@
   --text-muted: #7c8b8b;
   --chart-background: #fbfcfb;
 }
-body { margin: 0; min-width: 720px; background: var(--surface-canvas); color: var(--text-primary); }
+body { margin: 0; min-width: 720px; background: var(--surface-canvas); color: var(--text-primary); font-size: var(--font-size-sm); }
 button, input { font: inherit; }
 button { cursor: pointer; }
 .app-shell { display: flex; min-height: 100dvh; }
-.rail { width: 76px; flex: 0 0 76px; height: 100dvh; position: sticky; top: 0; background: #152233; color: #aebdcd; display: flex; flex-direction: column; align-items: center; padding: 20px 10px 18px; }
-.brand-mark { width: 38px; height: 38px; border: 1px solid #4c8ba7; border-radius: 10px; color: #a3d4df; display: grid; place-items: center; font-weight: 700; font-size: 21px; margin-bottom: 26px; }
-.rail nav { display: grid; gap: 10px; margin-bottom: 14px; }
-.rail-item { position: relative; width: 54px; height: 58px; border: 0; background: transparent; color: inherit; display: grid; place-items: center; align-content: center; gap: 6px; font-size: 19px; border-radius: 8px; }
+.rail { width: 56px; flex: 0 0 56px; height: 100dvh; position: sticky; top: 0; background: var(--material-nav-bg); color: #aebdcd; display: flex; flex-direction: column; align-items: center; padding: 14px 6px 12px; border-right: 1px solid var(--hairline); }
+.brand-mark { width: 30px; height: 30px; border: 1px solid #4c8ba7; border-radius: 8px; color: #a3d4df; display: grid; place-items: center; font-weight: 600; font-size: 15px; margin-bottom: 14px; }
+.rail nav { display: grid; gap: 4px; margin-bottom: 10px; }
+.rail-item { position: relative; width: 44px; height: 46px; border: 0; background: transparent; color: inherit; display: grid; place-items: center; align-content: center; gap: 3px; font-size: 16px; border-radius: 10px; }
 .rail-item span { font-size: var(--font-size-xs); }
 /* UIUX-B2：rail 图标由 Unicode 字符换 lucide 矢量（与顶栏/工具图标同一体系）；svg 尺寸锚定原字符视觉重量 */
-.rail-item svg { width: 20px; height: 20px; }
-.rail-item.active { background: #24415a; color: #d9f1f3; }
-.rail-item.active::before { content: ''; position: absolute; left: -10px; top: 18px; width: 3px; height: 22px; border-radius: 0 3px 3px 0; background: currentColor; }
-.rail-item:hover { color: #fff; background: #20374b; }
+.rail-item svg { width: 18px; height: 18px; }
+.rail-item.active { background: rgba(255, 255, 255, .13); color: #fff; }
+.rail-item.active::before { content: none; }
+.rail-item:hover { color: #fff; background: rgba(255, 255, 255, .07); }
 .rail-bottom { margin-top: auto; }
 .workspace { flex: 1; min-width: 0; }
-.topbar { height: var(--topbar-h); background: var(--surface-background); border-bottom: 1px solid var(--surface-border); display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 12px; }
+.topbar { height: var(--topbar-h); background: var(--material-bar-bg); border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 12px; }
 .product-heading { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.product-name { color: #5d7087; font-size: var(--font-size-xs); letter-spacing: 0; white-space: nowrap; }
+.product-name { color: #5d7087; font-size: var(--font-size-sm); letter-spacing: 0; white-space: nowrap; }
 .product-heading .workspace-title { margin: 0; font-size: var(--font-size-sm); }
-.workspace-title { font-size: 21px; font-weight: 650; margin-top: 5px; }
+.workspace-title { font-size: 21px; font-weight: 600; margin-top: 5px; }
 .top-actions { display: flex; align-items: center; gap: 7px; color: #6e7d8e; font-size: var(--font-size-xs); min-width: 0; }
 .connection-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .connection-dot { width: 7px; height: 7px; border-radius: 50%; background: #2eaf7d; }.connection-dot.offline { background: #d7895b; }
@@ -50,28 +50,28 @@ button { cursor: pointer; }
 .timeframe-tabs button { padding: 8px 11px; font-size: var(--font-size-md); }
 /* M6-04 副图指标开关（VOL/MACD/KDJ）：与周期按钮同区同行；小号胶囊与周期 tab 可区分，off＝虚线灰（双主题走令牌） */
 .indicator-toggles { display: flex; gap: 4px; flex: 0 0 auto; align-items: center; }
-.indicator-toggle { border: 1px solid #1f7a93; background: #eaf5f6; color: #245a72; font-size: var(--font-size-2xs); font-weight: 700; letter-spacing: .3px; line-height: 1; height: 20px; padding: 0 8px; border-radius: 10px; cursor: pointer; }
+.indicator-toggle { border: 1px solid #1f7a93; background: #eaf5f6; color: #245a72; font-size: var(--font-size-xs); font-weight: 600; letter-spacing: 0; line-height: 1; height: 22px; padding: 0 9px; border-radius: 11px; cursor: pointer; }
 .indicator-toggle:hover { filter: brightness(.97); }
 .indicator-toggle.off { border: 1px dashed var(--surface-border, #cbd5e1); background: transparent; color: var(--text-muted, #8a98aa); }
 body.dark .indicator-toggle { border-color: #2e8191; background: #1d3238; color: #9fd4de; }
 body.dark .indicator-toggle.off { border-color: var(--surface-border); background: transparent; color: var(--text-muted); }
-.toolbar-spacer { flex: 1; }.view-count { color: #8a98aa; font-size: var(--font-size-sm); }.icon-button { width: 30px; height: 30px; border: 1px solid #d8e0e8; background: #fff; color: #617286; border-radius: 4px; font-size: 18px; }.icon-button:hover { color: #1c6076; border-color: #94bec5; }
-.status-strip { height: 20px; flex: 0 0 20px; display: flex; align-items: center; gap: 10px; color: #8291a1; padding: 0 12px; font-size: var(--font-size-xs); background: var(--surface-background); border-bottom: 1px solid var(--surface-border); overflow: hidden; }.status-label { color: #2e7c8c; font-weight: 650; }.status-separator { color: #bbc4ce; }.loading-dot { color: #be7d3c; white-space: nowrap; }
+.toolbar-spacer { flex: 1; }.view-count { color: #8a98aa; font-size: var(--font-size-sm); }.icon-button { width: 30px; height: 30px; border: 1px solid #d8e0e8; background: #fff; color: #617286; border-radius: 6px; font-size: 16px; }.icon-button:hover { color: #1c6076; border-color: #94bec5; }
+.status-strip { height: 18px; flex: 0 0 18px; display: flex; align-items: center; gap: 10px; color: #8291a1; padding: 0 12px; font-size: var(--font-size-xs); background: var(--surface-background); border-bottom: 1px solid var(--surface-border); overflow: hidden; }.status-label { color: #2e7c8c; font-weight: 600; }.status-separator { color: #bbc4ce; }.loading-dot { color: #be7d3c; white-space: nowrap; }
 .status-message { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status-strip .view-count { flex: 0 0 104px; text-align: right; white-space: nowrap; font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
 .viewport-date { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .latest-date { color: #957335; }
 .status-strip .error-text { font-size: var(--font-size-xs); }
 .content-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; padding: 18px 30px 30px; height: calc(100vh - 175px); min-height: 0; overflow: hidden; }.chart-panel { position: relative; background: #fff; border: 1px solid #dfe5eb; display: flex; flex-direction: column; min-width: 0; min-height: 0; }.chart-host { flex: 1; min-height: 0; }.chart-empty { position: absolute; inset: 0 0 34px; display: grid; place-content: center; justify-items: center; gap: 8px; background: #ffffffec; color: #64748a; }.chart-empty strong { color: #3c4d62; font-size: var(--font-size-lg); }.chart-empty span { font-size: var(--font-size-sm); color: #98a5b4; }.empty-icon { color: #9ebdc4; font-size: 38px; }.chart-footer { height: 34px; flex: 0 0 34px; display: flex; align-items: center; gap: 18px; border-top: 1px solid #e5eaf0; padding: 0 13px; font-size: var(--font-size-xs); color: #66829b; }.chart-footer span:nth-child(1) { color: #e09b43; }.chart-footer span:nth-child(2) { color: #3b9eaa; }.chart-footer span:nth-child(3) { color: #bd6b8a; }.volume-legend { color: #8291a1 !important; }
-.trade-panel { background: var(--surface-card); border: 1px solid var(--surface-border); padding: 20px 18px; color: #25364b; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }.console-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }.panel-heading, .order-heading { display: flex; align-items: center; justify-content: space-between; font-size: var(--font-size-lg); font-weight: 650; }.live-mark { color: #2e9e78; font-size: var(--font-size-xs); font-weight: 500; }.equity-block { padding: 23px 0 20px; border-bottom: 1px solid #eef1f4; }.equity-block span, .account-stats span { display: block; color: #8a98a9; font-size: var(--font-size-xs); }.equity-block strong { display: block; font-size: 25px; letter-spacing: 0.01em; margin: 5px 0 4px; }.equity-block em { color: #2d9a75; font-size: var(--font-size-sm); font-style: normal; }
+.trade-panel { background: var(--surface-card); border: 1px solid var(--surface-border); padding: 12px; color: #25364b; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }.console-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }.panel-heading, .order-heading { display: flex; align-items: center; justify-content: space-between; font-size: var(--font-size-lg); font-weight: 600; }.live-mark { color: #2e9e78; font-size: var(--font-size-xs); font-weight: 500; }.equity-block { padding: 12px 0 10px; border-bottom: 1px solid #eef1f4; }.equity-block span, .account-stats span { display: block; color: #8a98a9; font-size: var(--font-size-xs); }.equity-block strong { display: block; font-size: 25px; letter-spacing: 0.01em; margin: 5px 0 4px; }.equity-block em { color: #2d9a75; font-size: var(--font-size-sm); font-style: normal; }
 /* UIUX-B4 P1 修复：权益盈亏百分比的 up/down 着色从未生效——.equity-block em (0,1,1) 恒压过
    .up/.down (0,1,0)，正收益恒显示青绿（违背红涨，视觉审图＋计算样式双确证）。升特异性后 token 生效。 */
 .equity-block em.up { color: var(--color-up-panel); }
-.equity-block em.down { color: var(--color-down-panel); }.account-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 17px 10px; padding: 18px 0; }.account-stats strong { display: block; margin-top: 4px; font-size: var(--font-size-md); font-weight: 600; }.panel-divider { height: 1px; background: #e9edf2; margin: 1px 0 18px; }.order-heading small { font-size: var(--font-size-2xs); color: #a1adba; font-weight: 400; }.weight-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 17px 0 12px; }.weight-grid button { border: 1px solid #d7dfe7; background: #fafcfd; padding: 7px 0; color: #5c7187; font-size: var(--font-size-xs); border-radius: 3px; }.weight-grid button:hover { border-color: #83b7bd; color: #2a7381; background: #eff8f8; }.trade-action { width: 100%; border: 0; height: 37px; border-radius: 3px; color: #fff; margin-top: 7px; font-size: var(--font-size-md); font-weight: 600; }.trade-action.buy { background: var(--color-up-fill); }.trade-action.sell { background: var(--color-down-fill); }.trade-action:hover { filter: brightness(1.06); }
+.equity-block em.down { color: var(--color-down-panel); }.account-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 10px; padding: 12px 0; }.account-stats strong { display: block; margin-top: 4px; font-size: var(--font-size-md); font-weight: 600; }.panel-divider { height: 1px; background: #e9edf2; margin: 1px 0 12px; }.order-heading small { font-size: var(--font-size-xs); color: #a1adba; font-weight: 400; }.weight-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 12px 0 10px; }.weight-grid button { border: 1px solid #d7dfe7; background: #fafcfd; padding: 7px 0; color: #5c7187; font-size: var(--font-size-xs); border-radius: 6px; }.weight-grid button:hover { border-color: #83b7bd; color: #2a7381; background: #eff8f8; }.trade-action { width: 100%; border: 0; height: 26px; border-radius: 6px; color: #fff; margin-top: 6px; font-size: var(--font-size-md); font-weight: 600; }.trade-action.buy { background: var(--color-up-fill); }.trade-action.sell { background: var(--color-down-fill); }.trade-action:hover { filter: brightness(1.06); }
 /* UIUX-B4 P2 修复：已结算/不可下单态的买卖按钮此前无任何禁用呈现（disabled 已绑定但样式缺失），
    与同页"推进下一日"的置灰口径对齐 */
 .trade-action:disabled { opacity: .45; cursor: not-allowed; }
-.trade-action:disabled:hover { filter: none; }.advance-action { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 39px; margin-top: 18px; border: 1px solid #326f7c; color: #2e6979; background: #f1f8f8; border-radius: 3px; padding: 0 12px; font-size: var(--font-size-md); font-weight: 600; }.advance-action span { font-size: var(--font-size-2xs); font-weight: 400; color: #71939c; }
+.trade-action:disabled:hover { filter: none; }.advance-action { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 26px; margin-top: 10px; border: 1px solid #326f7c; color: #2e6979; background: #f1f8f8; border-radius: 6px; padding: 0 12px; font-size: var(--font-size-md); font-weight: 600; }.advance-action span { font-size: var(--font-size-2xs); font-weight: 400; color: #71939c; }
 /* ===== 训练视图 / 启动页（M2） ===== */
 .env-error { margin: 14px 30px 0; padding: 10px 14px; background: #fdf2ee; border: 1px solid #ecc9b8; color: #a2502e; font-size: var(--font-size-sm); border-radius: 4px; }
 .boot-loading { display: grid; place-items: center; height: 60vh; color: #7d8b9c; font-size: var(--font-size-md); }
@@ -97,7 +97,7 @@ body.dark .indicator-toggle.off { border-color: var(--surface-border); backgroun
 .error-text { color: #b3413a; font-size: var(--font-size-sm); margin: 0; }
 /* Header rows have fixed heights so transient status cannot shift the chart. */
 .training-shell { display: flex; flex-direction: column; height: calc(100dvh - var(--topbar-h)); min-height: 0; }
-.training-topbar { background: var(--surface-background); border-bottom: 1px solid var(--surface-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 38px; flex: 0 0 38px; padding: 0 12px; }
+.training-topbar { background: var(--surface-background); border-bottom: 1px solid var(--surface-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 34px; flex: 0 0 34px; padding: 0 12px; }
 .training-context { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
 .training-topbar .workspace-title { margin: 0; font-size: var(--font-size-xl); line-height: 22px; min-width: 0; max-width: 232px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .training-current-date { color: #718092; font-size: var(--font-size-sm); flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -111,42 +111,42 @@ body.dark .indicator-toggle.off { border-color: var(--surface-border); backgroun
 .training-details summary:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: 1px; }
 .training-meta { position: absolute; top: 31px; right: 0; z-index: 12; display: grid; gap: 10px; width: 218px; padding: 14px; color: #718092; background: #fff; border: 1px solid #d8e0e8; border-radius: 4px; box-shadow: 0 4px 14px #17203324; font-size: var(--font-size-sm); white-space: nowrap; }
 .training-actions { display: flex; align-items: center; flex: 0 0 auto; gap: 6px; }
-.training-actions .ghost-button, .training-actions .advance-button { height: 26px; padding: 0 9px; font-size: var(--font-size-sm); white-space: nowrap; }
+.training-actions .ghost-button, .training-actions .advance-button { height: 26px; padding: 0 10px; font-size: var(--font-size-sm); white-space: nowrap; }
 .training-actions .advance-button { gap: 5px; }
-.training-actions .compact-icon-button { display: grid; place-items: center; width: 26px; padding: 0; }
+.training-actions .compact-icon-button { display: grid; place-items: center; width: 28px; padding: 0; }
 .training-actions button:disabled { opacity: .5; cursor: not-allowed; }
-.ghost-button { border: 1px solid #d8e0e8; background: #fff; color: #51637a; padding: 8px 14px; font-size: var(--font-size-sm); border-radius: 4px; }
+.ghost-button { border: 1px solid #d8e0e8; background: #fff; color: #51637a; height: 26px; padding: 0 14px; font-size: var(--font-size-sm); border-radius: 6px; }
 .ghost-button:hover { border-color: #94bec5; color: #1c6076; }
 .ghost-button.danger:hover { border-color: #d78f89; color: #b3413a; }
-.advance-button { border: 1px solid #326f7c; color: #2e6979; background: #f1f8f8; border-radius: 3px; padding: 8px 16px; font-size: var(--font-size-md); font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.advance-button { border: 1px solid #326f7c; color: #2e6979; background: #f1f8f8; border-radius: 6px; height: 26px; padding: 0 16px; font-size: var(--font-size-md); font-weight: 600; display: flex; align-items: center; gap: 10px; }
 .advance-button span { font-size: var(--font-size-2xs); font-weight: 400; color: #71939c; }
 .advance-button:disabled { opacity: 0.5; cursor: not-allowed; }
 .training-toolbar { display: flex; align-items: center; height: 50px; padding: 0 30px; gap: 16px; background: var(--control-background); border-bottom: 1px solid var(--surface-border); }
-.training-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 8px; padding: 6px 12px; flex: 1; min-height: 0; overflow: hidden; }
-.chart-panel { position: relative; background: #fff; border: 1px solid #dfe5eb; min-width: 0; min-height: 0; }
+.training-grid { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 6px; padding: 4px 10px; flex: 1; min-height: 0; overflow: hidden; }
+.chart-panel { position: relative; background: #fff; border: 1px solid var(--surface-border); border-radius: 8px; overflow: hidden; min-width: 0; min-height: 0; }
 .trade-log { display: grid; gap: 6px; max-height: 180px; overflow-y: auto; font-size: var(--font-size-xs); color: #55677c; }
 .trade-row { display: grid; grid-template-columns: 30px 78px 1fr; gap: 6px; }
 .trade-row .up { color: var(--color-up-panel); font-weight: 700; }
 .trade-row .down { color: var(--color-down-panel); font-weight: 700; }
 .trade-empty { color: #a1adba; }
 .weight-grid input { height: 30px; border: 1px solid #d7dfe7; border-radius: 3px; padding: 0 8px; font-size: var(--font-size-xs); min-width: 0; }
-.weight-grid button.selected { border-color: #2e8191; color: #245a72; background: #eaf5f6; font-weight: 650; }
+.weight-grid button.selected { border-color: #2e8191; color: #245a72; background: #eaf5f6; font-weight: 600; }
 .shares-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; }
 .shares-row input { flex: 1; height: 30px; border: 1px solid #d7dfe7; border-radius: 3px; padding: 0 8px; font-size: var(--font-size-xs); min-width: 0; }
-.shares-row small { color: #a1adba; font-size: var(--font-size-2xs); white-space: nowrap; }
+.shares-row small { color: #a1adba; font-size: var(--font-size-xs); white-space: nowrap; }
 .trade-actions { display: flex; gap: 8px; margin-top: 4px; }
 .trade-actions .trade-action { flex: 1; margin-top: 0; }
 /* Save feedback has its own fixed row so asynchronous updates cannot reflow tools. */
 .draw-toolbar { flex: 0 0 auto; display: grid; grid-template-rows: 28px minmax(0, 1fr) 28px 28px; gap: 4px; height: 236px; min-height: 174px; max-height: 60%; margin-top: 12px; padding-top: 8px; border-top: 1px solid #e9edf2; overflow: hidden; }
 .draw-toolbar.has-other-tools { height: 382px; }
 .draw-toolbar.is-collapsed { height: 69px; min-height: 69px; grid-template-rows: 28px 28px; }
-.draw-toolbar button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; border: 1px solid #d7dfe7; background: #fafcfd; padding: 3px 6px; height: 28px; min-width: 0; font-size: var(--font-size-sm); color: #5c7187; border-radius: 3px; white-space: nowrap; }
+.draw-toolbar button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; border: 1px solid #d7dfe7; background: #fafcfd; padding: 3px 6px; height: 26px; min-width: 0; font-size: var(--font-size-sm); color: #5c7187; border-radius: 6px; white-space: nowrap; }
 .draw-toolbar button:hover { border-color: #83b7bd; color: #2a7381; background: #eff8f8; }
 .draw-toolbar button.active { border-color: #c9a22d; background: #f5c343; color: #1f2937; font-weight: 600; }
 .draw-toolbar button:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: 1px; }
 .draw-toolbar .tool-collapse { width: 23px; border: 0; background: transparent; padding: 3px; color: #8a98aa; }
 .draw-toolbar button:disabled { opacity: .45; cursor: default; }
-.draw-toolbar select { height: 28px; min-width: 0; max-width: 92px; border: 1px solid #94a3b8; border-radius: 3px; font-size: var(--font-size-sm); }
+.draw-toolbar select { height: 26px; min-width: 0; max-width: 92px; border: 1px solid #94a3b8; border-radius: 3px; font-size: var(--font-size-sm); }
 .drawing-toolbar-heading { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--font-size-sm); }
 .draw-toolbar .tool-customize-toggle { margin-left: auto; font-size: var(--font-size-xs); padding: 3px 5px; }
 .toolbar-tool-lists { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding: 0 3px; }
@@ -339,7 +339,7 @@ body.dark .data-confirm-text strong { color: var(--text-primary); }
 
 
 
-@media (max-width: 1180px) { .content-grid { grid-template-columns: minmax(0, 1fr) 270px; padding-left: 20px; padding-right: 20px; }.training-grid { grid-template-columns: minmax(0, 1fr) 270px; }.training-context { gap: 9px; }.training-topbar { gap: 9px; }.training-topbar .workspace-title { font-size: 15px; } }
+@media (max-width: 1180px) { .content-grid { grid-template-columns: minmax(0, 1fr) 270px; padding-left: 20px; padding-right: 20px; }.training-grid { grid-template-columns: minmax(0, 1fr) 240px; }.training-context { gap: 9px; }.training-topbar { gap: 9px; }.training-topbar .workspace-title { font-size: 15px; } }
 @media (max-width: 960px) { .training-topbar { height: 64px; flex-basis: 64px; flex-wrap: wrap; gap: 0; padding-top: 2px; padding-bottom: 2px; }.training-context { flex-basis: 100%; height: 30px; }.training-actions { margin-left: auto; height: 28px; }.training-details { margin-left: auto; } }
 @media (max-height: 780px) {
   .toolbar { height: 50px; }
@@ -494,13 +494,13 @@ body.dark .random-mode-badge { border-color: #2b5c49; background: #14271f; color
 .chart-quote-field, .chart-quote-date { white-space: nowrap; }
 .chart-quote b { font-weight: 500; }
 .chart-quote .pct-up { color: #ef4444; } .chart-quote .pct-down { color: #16a34a; } .chart-quote .pct-flat { color: var(--text-secondary, #64748b); }
-.chart-quote-source { font-size: 10px; opacity: .8; }
+.chart-quote-source { font-size: 11px; opacity: .8; }
 .status-strip .chart-quote { display: flex; flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 0; border: 0; background: transparent; gap: 8px; font-size: var(--font-size-xs); line-height: 18px; color: inherit; }
 .status-strip .chart-quote b { font-weight: 600; }
-.status-strip .chart-quote-source { font-size: 10px; }
+.status-strip .chart-quote-source { font-size: 11px; }
 
 /* ===== UI-TOOLBAR-01：顶栏「划线」开关＋可拖拽图形化悬浮工具面板（Issue #8） ===== */
-.draw-toolbar.is-floating { position: fixed; z-index: 60; width: 284px; height: auto; max-height: min(84vh, 600px); min-height: 0; display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 7px 8px 8px; border: 1px solid var(--surface-border, #d8e0e8); border-radius: 10px; background: var(--surface-background, #fff); box-shadow: 0 18px 44px rgba(15, 23, 42, .28); overflow: hidden; }
+.draw-toolbar.is-floating { position: fixed; z-index: 60; width: 320px; height: auto; max-height: min(84vh, 600px); min-height: 0; display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 7px 8px 8px; border: 1px solid var(--surface-border, #d8e0e8); border-radius: 10px; background: var(--surface-background, #fff); box-shadow: 0 18px 44px rgba(15, 23, 42, .28); overflow: hidden; }
 .draw-toolbar.is-floating.is-collapsed { height: auto; min-height: 0; }
 .draw-toolbar.is-floating .drawing-toolbar-heading { cursor: grab; user-select: none; }
 .draw-toolbar.is-floating .drawing-toolbar-heading:active { cursor: grabbing; }
@@ -510,10 +510,10 @@ body.dark .random-mode-badge { border-color: #2b5c49; background: #14271f; color
 /* UI-TOOLBAR-03：用户尺寸高度上限由 JS 按 min(85vh, innerHeight−24) 钳制，CSS 默认 max-height 不再收紧 */
 .draw-toolbar.is-floating.has-custom-size { max-height: none; }
 .draw-toolbar.is-floating.has-custom-size .toolbar-tool-lists { max-height: none; }
-.draw-toolbar.is-floating .tool-list { grid-template-columns: repeat(var(--toolbar-tool-columns, 6), minmax(0, 1fr)); gap: 3px; }
-.draw-toolbar.is-floating .tool-item > button { flex-direction: column; gap: 1px; height: 36px; padding: 2px 1px; white-space: normal; }
+.draw-toolbar.is-floating .tool-list { grid-template-columns: repeat(var(--toolbar-tool-columns, 6), minmax(0, 1fr)); gap: 2px; }
+.draw-toolbar.is-floating .tool-item > button { flex-direction: column; gap: 1px; height: 36px; padding: 2px 0; white-space: normal; }
 .draw-toolbar.is-floating .tool-glyph { display: block; width: 16px; height: 16px; }
-.tool-label { font-size: 9px; line-height: 1.05; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-label { font-size: var(--font-size-2xs); line-height: 1.15; font-weight: 500; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .draw-toolbar.is-floating .other-tools-toggle { margin: 2px 0; }
 .draw-toolbar.is-floating .drawing-toolbar-actions { flex-wrap: wrap; gap: 3px; }
 .draw-toolbar.is-floating .drawing-save-footer { height: 22px; flex: 0 0 auto; padding-right: 18px; }
@@ -595,3 +595,59 @@ body.dark .equity-block span.odo-strip { color: inherit; }
 .settings-fee-box { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; padding: 10px 12px; border: 1px dashed var(--surface-border, #dfe5eb); border-radius: 8px; }
 .settings-fee-presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .settings-fee-presets .ghost-button { font-size: var(--font-size-xs); padding: 2px 8px; }
+
+/* M9-IDE-02：公式工作台的代码画布（深/浅主题；编辑器只消费变量，不硬编码颜色） */
+:root {
+  --code-bg: #fbfcfb;
+  --code-gutter: #f1f5f3;
+  --code-active-line: #eef4f1;
+  --code-selection: #cfe3dd;
+  --code-comment: #7c8b8b;
+  --code-string: #9a5b24;
+  --code-number: #2b6cb0;
+  --code-function: #245a72;
+  --code-variable: #26373b;
+  --code-output: #8a4f9e;
+  --code-keyword: #2e8191;
+  --code-operator: #5c6d70;
+}
+body.dark {
+  --code-bg: #1b1b1b;
+  --code-gutter: #171717;
+  --code-active-line: #252525;
+  --code-selection: #3a4f4c;
+  --code-comment: #727d78;
+  --code-string: #d7a26a;
+  --code-number: #8fb8d8;
+  --code-function: #8fd0d6;
+  --code-variable: #e6e6e6;
+  --code-output: #d6a2e0;
+  --code-keyword: #7fc4cc;
+  --code-operator: #b0b0b0;
+}
+
+/* ===== UIUX-2026-12-05：训练页与公式 IDE 重构（克制玻璃；计划见 uiux-refactor-lab） ===== */
+.rail { background: var(--material-nav-bg); border-right: 1px solid var(--hairline); }
+.topbar { background: var(--material-bar-bg); border-bottom-color: var(--hairline); }
+.draw-toolbar.is-floating { background: var(--material-float-bg); border-color: var(--hairline); box-shadow: var(--shadow-float-strong); }
+.tool-tool-hover { background: var(--material-float-bg); border-color: var(--hairline); }
+.rail, .topbar {
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(var(--material-saturate));
+  backdrop-filter: blur(var(--material-blur)) saturate(var(--material-saturate));
+}
+.draw-toolbar.is-floating, .tool-tool-hover {
+  -webkit-backdrop-filter: blur(var(--material-blur-strong)) saturate(var(--material-saturate));
+  backdrop-filter: blur(var(--material-blur-strong)) saturate(var(--material-saturate));
+}
+
+/* 范围内按钮的四态补齐：统一过渡、键盘焦点环与按下反馈 */
+.ghost-button, .advance-button, .icon-button, .draw-toolbar button, .weight-grid button, .trade-action {
+  transition: background-color var(--motion-ui-fast) var(--motion-ui-ease), border-color var(--motion-ui-fast) var(--motion-ui-ease), color var(--motion-ui-fast) var(--motion-ui-ease);
+}
+.ghost-button:focus-visible, .advance-button:focus-visible, .icon-button:focus-visible, .trade-action:focus-visible, .weight-grid button:focus-visible, .theme-toggle:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+.ghost-button:active:not(:disabled), .advance-button:active:not(:disabled), .icon-button:active:not(:disabled), .draw-toolbar button:active:not(:disabled), .weight-grid button:active:not(:disabled) {
+  transform: translateY(.5px);
+}

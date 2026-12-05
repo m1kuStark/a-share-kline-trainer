@@ -1,0 +1,2 @@
+已记录 → ../../../ai-harness-lab/harness-state.jsonl
+{"ts":"2026-12-02T09:49:07.767Z","task":"M9-STUDIO-PRIVACY-01","event":"code-review","note":"只读初审=修后可合，Important=3；三个反例先红后修，独立复审=可合入（本卡范围），Critical=0/Important=0/Minor=0。未放行整版、未合并或发布。"}
