@@ -23,7 +23,6 @@ const props = withDefaults(defineProps<{
   /** 通达信导出对照仅在非训练场景开放：训练中不得读取外部导出文件。 */
   exportAllowed?: boolean
 }>(), { chartContext: undefined, initialFormulaId: null, exportAllowed: false })
-const emit = defineEmits<{ close: [] }>()
 
 type Placement = 'main' | 'sub'
 type OkEvaluation = Extract<FormulaEvaluationResult, { ok: true }>
@@ -68,9 +67,11 @@ let autoValidateTimer: ReturnType<typeof setTimeout> | null = null
 const isBuiltin = computed(() => items.value.find(item => item.id === selectedId.value)?.builtin ?? false)
 const canEditSource = computed(() => !busy.value && !isBuiltin.value)
 const contextual = computed(() => props.chartContext !== undefined && props.chartContext !== null)
+const chartPending = computed(() => props.chartContext === null)
 const exportAllowed = computed(() => props.exportAllowed)
 const contextLabel = computed(() => {
   const ctx = props.chartContext
+  if (ctx === null) return '训练图表未就绪'
   if (!ctx) return '首页 · 独立预览'
   return `训练 ${ctx.trainingId} · ${periodName[ctx.timeframe]} · 已披露到${ctx.hideDates ? '隐藏日期' : (ctx.observation.currentDate ?? '本步')}`
 })
@@ -670,10 +671,11 @@ onMounted(load)
         <section class="inspector-block preview-block">
           <header class="inspector-head">
             <div><h2>预览</h2><p>{{ preview ? '末尾 ' + STUDIO_LIMIT + ' 根 · 与训练同步' : '只读试算，不挂图' }}</p></div>
-            <button type="button" class="studio-btn small" :disabled="busy" @click="runPreview">{{ preview ? '重新预览' : '运行预览' }}</button>
+            <button type="button" class="studio-btn small" :disabled="busy || chartPending" @click="runPreview">{{ preview ? '重新预览' : '运行预览' }}</button>
           </header>
-          <p v-if="!contextual" class="inspector-note">独立预览：使用指定证券的本地日线，不读取训练快照。</p>
-          <label v-if="!contextual" class="inspector-code">证券代码
+          <p v-if="chartPending" class="inspector-note">训练图表尚未就绪；刷新训练页后再预览。</p>
+          <p v-else-if="!contextual" class="inspector-note">独立预览：使用指定证券的本地日线，不读取训练快照。</p>
+          <label v-if="!contextual && !chartPending" class="inspector-code">证券代码
             <input v-model="previewCode" inputmode="numeric" maxlength="6" placeholder="600519" />
           </label>
           <p v-if="previewParameterNote" class="inspector-note accent">{{ previewParameterNote }}</p>
@@ -931,10 +933,10 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .dependency-list div { display: flex; gap: 7px; align-items: baseline; flex-wrap: wrap; }
 .dependency-list code { color: var(--color-accent-text); font-size: 11px; }
 .dependency-list span, .dependency-list small { color: var(--text-muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
-.studio-btn:focus-visible, .studio-back:focus-visible, .library-new button:focus-visible, .library-row:focus-visible, .console-tabs button:focus-visible, .library-filter button:focus-visible, .parameter-add:focus-visible, .parameter-remove:focus-visible {
+.studio-btn:focus-visible, .library-new button:focus-visible, .library-row:focus-visible, .console-tabs button:focus-visible, .library-filter button:focus-visible, .parameter-add:focus-visible, .parameter-remove:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: 1px;
 }
-.studio-btn:active:not(:disabled), .studio-back:active, .library-new button:active, .library-row:active { transform: translateY(.5px); }
+.studio-btn:active:not(:disabled), .library-new button:active, .library-row:active { transform: translateY(.5px); }
 .formula-studio small { font-size: inherit; }
 @keyframes pulse { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .status-validation.checking i { animation: none; } }

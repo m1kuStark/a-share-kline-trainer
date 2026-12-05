@@ -1279,9 +1279,14 @@ export class Interpreter {
         }
 
       case 'VAR2STR':
+        if (args.length !== 2) {
+          throw new Error(`${functionName} expects 2 arguments, got ${args.length}`);
+        }
+        throw new MissingFormulaDependency('VAR2STR', 'VAR2STR 的逐柱字符串序列语义尚未实现；请改用 CON2STR 取末值文本');
+
       case 'CON2STR':
         {
-        // TDX 数值转文本：取序列末值并按固定小数位格式化，供 DRAWTEXT/STRCAT 使用。
+        // TDX CON2STR：取序列末值并按固定小数位格式化，供 DRAWTEXT/STRCAT 使用。
         if (args.length !== 2) {
           throw new Error(`${functionName} expects 2 arguments, got ${args.length}`);
         }
@@ -1634,7 +1639,6 @@ export class Interpreter {
     return this.markDrawingEvents(drawings);
   }
 
-  /** Completed daily bars have a full 240-minute session; weekly/monthly never invent an intraday clock. */
   /** TDX TR: max(H-L, |prevC-H|, |prevC-L|); the first bar has no previous close. */
   private trueRange(): number[] {
     const high = this.context.getMarketDataField('HIGH');

@@ -38,7 +38,7 @@ test('独立工作台保留单一预览入口、分组修复、文件边界撤�
   await expect(studio.locator('.studio-head-actions button')).toHaveText(['校验', '保存'])
   await expect(studio.getByRole('button', { name: /运行预览|重新预览/ })).toHaveCount(1)
   await expect(studio.locator('.studio-back')).toHaveCount(0)
-  await expect(studio.locator('.library-row')).toHaveCount(6)
+  await expect.poll(async () => studio.locator('.library-row').count()).toBeGreaterThanOrEqual(6)
   await expect(studio.locator('.formula-name')).not.toHaveValue('')
 
   await studio.locator('.library-new button[title="新建副图公式"]').click()

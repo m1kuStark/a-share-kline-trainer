@@ -150,11 +150,19 @@ it('DATA-BIND-SCOPE never expands a helper used only inside a fixed argument',()
 })
 
 it('DATA-FIXED-DRAW keeps display-only fixed text from blocking numeric preview',()=>{
- const source="DRAWTEXT(C>0,C,VAR2STR(C,2)); DRAWTEXT_FIX(1,0,0,0,'FIX'); DRAWNUMBER_FIX(1,0,0,0,9); X:C;";
+ const source="DRAWTEXT(C>0,C,CON2STR(C,2)); DRAWTEXT_FIX(1,0,0,0,'FIX'); DRAWNUMBER_FIX(1,0,0,0,9); X:C;";
  const res=preview(source);expect(res).toMatchObject({ok:true,outputs:[{data:[9]}]});
- const numeric=preview('DRAWTEXT(C>0,C,VAR2STR(C,2)); X:C;');expect(numeric.ok).toBe(true);
+ const numeric=preview('DRAWTEXT(C>0,C,CON2STR(C,2)); X:C;');expect(numeric.ok).toBe(true);
  expect(preview('DRAWNUMBER_FIX(1,0,0,0,9); X:C;')).toMatchObject({ok:true,outputs:[{data:[9]}]});
  for(const src of ['DRAWTEXT_FIX(1,0,0,0);','DRAWNUMBER_FIX(1,0,0);'])expect(preview(src)).toMatchObject({ok:false,error:{message:expect.stringMatching(/arguments|参数/)}});
+})
+it('DATA-VAR2STR-UNIMPLEMENTED reports the per-bar string sequence instead of faking the last value',()=>{
+ const source="DRAWTEXT(C>0,C,VAR2STR(C,2)); X:C;";
+ const strict=preview(source);expect(strict.ok).toBe(false);if(strict.ok)return;
+ expect(record(strict).firstMissing).toBe('VAR2STR');
+ const compatible=preview(source,null,{contextMode:'standalone'});expect(compatible.ok).toBe(true);if(!compatible.ok)return;
+ expect(compatible.outputs.map(line=>line.name)).toEqual(['X']);
+ expect(compatible.warnings.some(warning=>warning.includes('VAR2STR'))).toBe(true);
 })
 it('DATA-TDX-BUILTINS covers TR, external index symbols and breadth-only fields',()=>{
  const tr=preview('X:TR; A:C;');expect(tr).toMatchObject({ok:true,outputs:[{name:'X',data:[3]},{name:'A',data:[9]}]});

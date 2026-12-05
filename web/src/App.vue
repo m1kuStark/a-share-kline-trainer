@@ -835,7 +835,7 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
     </main>
 
     <!-- M9-IDE-02 公式工作台：整页覆盖而非悬浮小窗；不改 view，训练页保持挂载，侧边栏仍可用。 -->
-    <FormulaStudio v-if="formulaStudioOpen" :chart-context="formulaChartContext" :initial-formula-id="formulaStudioInitialId" :export-allowed="view === 'launcher' && snapshot === null" @close="onFormulaStudioClose" />
+    <FormulaStudio v-if="formulaStudioOpen" :chart-context="formulaChartContext" :initial-formula-id="formulaStudioInitialId" :export-allowed="view === 'launcher' && snapshot === null" />
 
     <!-- 共用设置模态壳挂在 main 之外，避免卸载训练；背景 inert，关闭后还焦点到设置按钮。 -->
     <TrainingSettings v-if="trainingSettingsOpen" :initial-section="requestedSettingsSection" :seeded-update-notice="requestedSettingsSection === 'about' ? updateNotice : null" @tdx-connected="onTdxConnected" @open-migration="migrationWizardOpen = true" @close="onSettingsClose" />

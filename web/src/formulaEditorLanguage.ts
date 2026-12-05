@@ -59,6 +59,7 @@ export const FORMULA_FUNCTIONS: ReadonlyArray<{ name: string; signature: string;
   { name: 'BARSLAST', signature: 'BARSLAST(COND)', detail: '上次条件成立至今根数' },
   { name: 'BARSSINCE', signature: 'BARSSINCE(COND)', detail: '首次成立至今根数' },
   { name: 'FILTER', signature: 'FILTER(COND,N)', detail: 'N 根内只保留首次信号' },
+  { name: 'FILTERX', signature: 'FILTERX(COND,N)', detail: '反向过滤：信号前 N 根清零，信号保留' },
   { name: 'BACKSET', signature: 'BACKSET(COND,N)', detail: '条件成立后向前赋值（未来函数）' },
   { name: 'ALIGN', signature: 'ALIGN(X)', detail: '按根对齐' },
   { name: 'INTPART', signature: 'INTPART(X)', detail: '取整' },
@@ -86,6 +87,7 @@ export const FORMULA_FUNCTIONS: ReadonlyArray<{ name: string; signature: string;
   { name: 'PERIOD', signature: 'PERIOD', detail: '周期码' },
   { name: 'CURRBARSCOUNT', signature: 'CURRBARSCOUNT', detail: '距末根根数' },
   { name: 'TOTALBARSCOUNT', signature: 'TOTALBARSCOUNT', detail: '本次窗口总根数' },
+  { name: 'TR', signature: 'TR', detail: '真实波幅（无需参数）' },
 ]
 
 const IDENT = /^[A-Za-z_㐀-鿿][A-Za-z0-9_㐀-鿿]*/

@@ -82,6 +82,8 @@ describe('formula editor language (M9-IDE-02)', () => {
     expect(labels.slice(0, 4)).toEqual(['N', 'M', 'WEEK_MACD', 'MA5'])
     expect(new Set(labels).size).toBe(labels.length)
     expect(options.find(option => option.label === 'MA')?.type).toBe('function')
+    expect(options.find(option => option.label === 'FILTERX')?.detail).toContain('反向过滤')
+    expect(options.find(option => option.label === 'TR')?.detail).toContain('真实波幅')
     expect(options.find(option => option.label === 'CLOSE')?.type).toBe('variable')
     expect(options.find(option => option.label === 'COLORRED')?.type).toBe('keyword')
   })
