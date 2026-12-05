@@ -59,4 +59,6 @@ export interface FormulaResult {
   variables: Record<string, number[]>;
   /** Rendering-agnostic drawing events emitted by formulas */
   drawings?: DrawingEvent[];
+  /** Non-fatal evaluation notes (M9-IDE-02 compatibility preview skips). */
+  warnings?: string[];
 }

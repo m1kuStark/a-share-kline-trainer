@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyFormulaQuickFix, formulaQuickFixes } from '../../web/src/formulaQuickFix'
+import { applyFormulaQuickFix, applyFormulaQuickFixes, formulaQuickFixes } from '../../web/src/formulaQuickFix'
 import type { FormulaQuickFix } from '../../web/src/formulaQuickFix'
 
 /**
@@ -237,5 +237,56 @@ describe('formula quick fix · 幂等', () => {
     const fixed = applyAll(source, byId(source, 'glued-statements'))
     expect(fixed).toBe('A:=1;\nB:=2;')
     expect(byId(fixed, 'glued-statements')).toEqual([])
+  })
+})
+
+describe('formula quick fix · 多行语句与全角符号（M9-IDE-02）', () => {
+  it('括号未闭合的跨行表达式只在最后一行补分号', () => {
+    const source = 'A:=MA(C,\n  5)'
+    const fixes = formulaQuickFixes(source)
+    expect(fixes).toHaveLength(1)
+    expect(fixes[0]).toMatchObject({ id: 'missing-semicolon', from: source.length, insert: ';' })
+    expect(applyFormulaQuickFix(source, fixes[0]!)).toBe('A:=MA(C,\n  5);')
+  })
+
+  it('以 AND 开头的续行不单独补分号，只在整条语句末尾补', () => {
+    const source = '选股:C>O\n  AND V>REF(V,1)\n  AND C>REF(C,1)'
+    const fixes = formulaQuickFixes(source)
+    expect(fixes).toHaveLength(1)
+    expect(fixes[0]).toMatchObject({ id: 'missing-semicolon', from: source.length, insert: ';' })
+  })
+
+  it('跨行语句已经以分号结尾时不再补', () => {
+    const source = '选股:C>O\n  AND V>REF(V,1)\n  AND C>REF(C,1);'
+    expect(formulaQuickFixes(source)).toEqual([])
+  })
+
+  it('下一行开始新语句时，上一行缺分号仍要补', () => {
+    const source = 'A:=1\nB:=2;'
+    const fixes = formulaQuickFixes(source)
+    expect(fixes).toHaveLength(1)
+    expect(fixes[0]).toMatchObject({ id: 'missing-semicolon', from: 4, insert: ';' })
+  })
+
+  it('全角冒号在代码区改半角，字符串里的不改', () => {
+    const source = 'XG:C>O：\nS:STRCAT(\'行业：\',C);'
+    const fixes = formulaQuickFixes(source)
+    expect(fixes.filter(fix => fix.id === 'fullwidth-colon')).toEqual([
+      { id: 'fullwidth-colon', title: '把全角冒号改成半角 :', from: 6, to: 7, replaceWith: ':' },
+    ])
+    expect(applyFormulaQuickFix(source, fixes.find(fix => fix.id === 'fullwidth-colon')!)).toBe('XG:C>O:\nS:STRCAT(\'行业：\',C);')
+  })
+
+  it('全角等号、加号和方括号在代码区改半角', () => {
+    const source = 'A:＝1＋［2］;'
+    const fixed = applyFormulaQuickFixes(source, formulaQuickFixes(source))
+    expect(fixed).toBe('A:=1+[2];')
+  })
+
+  it('批量应用按偏移从后往前改，多个修复互不破坏', () => {
+    const source = 'A:＝1\nB:=MA（C，5）\nC:=2'
+    const fixes = formulaQuickFixes(source)
+    expect(fixes.length).toBeGreaterThanOrEqual(5)
+    expect(applyFormulaQuickFixes(source, [...fixes].reverse())).toBe('A:=1;\nB:=MA(C,5);\nC:=2;')
   })
 })

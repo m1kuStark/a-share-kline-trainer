@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { IF, CROSS, EVERY, EXIST, BARSLAST, COUNT } from '../../../../../web/src/formula-engine/interpreter/functions/logical';
+import { IF, CROSS, EVERY, EXIST, BARSLAST, COUNT, FILTERX } from '../../../../../web/src/formula-engine/interpreter/functions/logical';
 
 describe('Logical Functions', () => {
   describe('IF - Conditional Selection', () => {
@@ -303,5 +303,16 @@ describe('Logical Functions', () => {
       expect(result[2]).toBe(1); // [-1, 0] -> 1 non-zero
       expect(result[3]).toBe(1); // [0, -0.5] -> 1 non-zero
     });
+  });
+});
+
+describe('FILTERX - reverse filter previous signals', () => {
+  it('clears the previous N bars when a later signal appears', () => {
+    expect(FILTERX([1, 0, 1, 0, 0, 1], 3)).toEqual([0, 0, 0, 0, 0, 1]);
+  });
+
+  it('keeps an isolated signal and treats NaN as no signal', () => {
+    expect(FILTERX([0, 0, 1, 0, 0], 3)).toEqual([0, 0, 1, 0, 0]);
+    expect(FILTERX([1, NaN, 0, 1], 2)).toEqual([1, 0, 0, 1]);
   });
 });

@@ -268,6 +268,8 @@ export function registerFormulaRoutes(app: FastifyInstance, config: AppConfig, d
       parameterOverrides: body.parameterOverrides,
       limit,
       warnings,
+      // Independent preview degrades per statement; training/history stay strict.
+      previewCompatibility: data.contextMode === 'standalone',
     })
     return { ...result, dataSource: { kind: data.source, note: data.note, timeframe, calculationBars: data.bars.length } }
   }))

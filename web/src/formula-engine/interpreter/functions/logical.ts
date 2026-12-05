@@ -243,6 +243,22 @@ export function FILTER(data: number[], period: number): number[] {
 }
 
 /**
+ * FILTERX - Reverse filter: a later signal clears the previous N bars.
+ * Unlike FILTER, the signal value is kept and earlier signals are removed.
+ */
+export function FILTERX(data: number[], period: number): number[] {
+  const n = Math.max(1, Math.floor(period));
+  const result = data.map((value) => (value !== 0 && !Number.isNaN(value) ? 1 : 0));
+
+  for (let i = 0; i < result.length; i++) {
+    if (result[i] !== 1) continue;
+    for (let j = Math.max(0, i - n); j < i; j++) result[j] = 0;
+  }
+
+  return result;
+}
+
+/**
  * NOT - Logical negation, treating NaN as false.
  */
 export function NOT(data: number[]): number[] {

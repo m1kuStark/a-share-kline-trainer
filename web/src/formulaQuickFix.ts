@@ -5,7 +5,7 @@
  * 一键修复只改编辑器内容、可撤销、不自动保存，所以本模块不碰 DOM、
  * 不读文件、不写盘——落盘由调用方决定。
  *
- * 只做五种机械模式：半角标点、缺分号、同一行挤了两条语句。
+ * 机械模式：全角标点改半角、按语句（不是按物理行）补分号、同一行挤了两条语句时补换行。
  * 不做语义判断：语句是否合法、变量是否存在、括号是否配平都归后端校验。
  */
 
@@ -21,6 +21,10 @@ export interface FormulaQuickFix {
 const FIX_SEMICOLON = 'fullwidth-semicolon'
 const FIX_COMMA = 'fullwidth-comma'
 const FIX_PAREN = 'fullwidth-paren'
+const FIX_COLON = 'fullwidth-colon'
+const FIX_EQUALS = 'fullwidth-equals'
+const FIX_OPERATOR = 'fullwidth-operator'
+const FIX_BRACKET = 'fullwidth-bracket'
 const FIX_MISSING = 'missing-semicolon'
 const FIX_GLUED = 'glued-statements'
 
@@ -28,16 +32,24 @@ const TITLE_SEMICOLON = '把全角分号改成半角 ;'
 const TITLE_COMMA = '把全角逗号改成半角 ,'
 const TITLE_LEFT_PAREN = '把全角左括号改成半角 ('
 const TITLE_RIGHT_PAREN = '把全角右括号改成半角 )'
-const TITLE_MISSING = '给这行补上分号 ;'
-const TITLE_GLUED = '把这行后面的语句换行分开'
+const TITLE_COLON = '把全角冒号改成半角 :'
+const TITLE_EQUALS = '把全角等号改成半角 ='
+const TITLE_OPERATOR = '把全角运算符改成半角'
+const TITLE_BRACKET = '把全角方括号改成半角'
+const TITLE_MISSING = '给这句补上分号 ;'
+const TITLE_GLUED = '把分号后的语句换行分开'
 
 /** 同一个 from 上的排序优先级：全角标点先于补分号，补分号先于换行。 */
 const FIX_ORDER: Record<string, number> = {
   [FIX_SEMICOLON]: 0,
   [FIX_COMMA]: 1,
   [FIX_PAREN]: 2,
-  [FIX_MISSING]: 3,
-  [FIX_GLUED]: 4,
+  [FIX_COLON]: 3,
+  [FIX_EQUALS]: 4,
+  [FIX_OPERATOR]: 5,
+  [FIX_BRACKET]: 6,
+  [FIX_MISSING]: 7,
+  [FIX_GLUED]: 8,
 }
 
 /** 源码分区：代码 / 字符串内部 / 注释。 */
@@ -47,6 +59,24 @@ const COMMENT = 2
 
 const IDENT_START = /[A-Za-z_\u3400-\u9FFF]/
 const IDENT_PART = /[A-Za-z0-9_\u3400-\u9FFF]/
+
+const FULLWIDTH: Record<string, { id: string; title: string; replace: string }> = {
+  '；': { id: FIX_SEMICOLON, title: TITLE_SEMICOLON, replace: ';' },
+  '，': { id: FIX_COMMA, title: TITLE_COMMA, replace: ',' },
+  '（': { id: FIX_PAREN, title: TITLE_LEFT_PAREN, replace: '(' },
+  '）': { id: FIX_PAREN, title: TITLE_RIGHT_PAREN, replace: ')' },
+  '：': { id: FIX_COLON, title: TITLE_COLON, replace: ':' },
+  '＝': { id: FIX_EQUALS, title: TITLE_EQUALS, replace: '=' },
+  '＋': { id: FIX_OPERATOR, title: '把全角加号改成半角 +', replace: '+' },
+  '－': { id: FIX_OPERATOR, title: '把全角减号改成半角 -', replace: '-' },
+  '＊': { id: FIX_OPERATOR, title: '把全角乘号改成半角 *', replace: '*' },
+  '／': { id: FIX_OPERATOR, title: '把全角除号改成半角 /', replace: '/' },
+  '％': { id: FIX_OPERATOR, title: '把全角百分号改成半角 %', replace: '%' },
+  '＜': { id: FIX_OPERATOR, title: '把全角小于号改成半角 <', replace: '<' },
+  '＞': { id: FIX_OPERATOR, title: '把全角大于号改成半角 >', replace: '>' },
+  '［': { id: FIX_BRACKET, title: '把全角左方括号改成半角 [', replace: '[' },
+  '］': { id: FIX_BRACKET, title: '把全角右方括号改成半角 ]', replace: ']' },
+}
 
 function isSpace(ch: string): boolean {
   return ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === '\v' || ch === '\f'
@@ -60,6 +90,13 @@ interface LineRange {
 interface CodeSpan {
   start: number
   end: number
+}
+
+interface CodeLine {
+  line: LineRange
+  span: CodeSpan
+  text: string
+  depthDelta: number
 }
 
 /**
@@ -125,76 +162,108 @@ function codeSpan(source: string, mask: Uint8Array, line: LineRange): CodeSpan |
   return start < 0 ? null : { start, end }
 }
 
-/**
- * 语句行判定（从严，宁可漏判不可误判）：含 := 或以 <标识符>: 开头，
- * 且不是纯右括号之类，也不是注释行、纯字符串行。
- */
-function isStatementLine(source: string, mask: Uint8Array, line: LineRange, span: CodeSpan): boolean {
-  let onlyBrackets = true
+function codeText(source: string, mask: Uint8Array, span: CodeSpan): string {
+  let out = ''
   for (let i = span.start; i <= span.end; i++) {
-    const ch = source[i]!
-    if (ch !== '}' && ch !== ')' && ch !== ']') {
-      onlyBrackets = false
-      break
-    }
+    if (mask[i] === CODE) out += source[i]
   }
-  if (onlyBrackets) return false
+  return out
+}
 
-  for (let i = line.from; i + 1 < line.to; i++) {
-    if (source[i] === ':' && source[i + 1] === '=' && mask[i] === CODE && mask[i + 1] === CODE) return true
+/** 语句行判定：含 := 或以 <标识符>: 开头（全角冒号/等号按半角看）。 */
+function isStatementLine(text: string): boolean {
+  const normalized = text.replace(/：/g, ':').replace(/＝/g, '=')
+  if (normalized.includes(':=')) return true
+  if (!IDENT_START.test(normalized[0] ?? '')) return false
+  let j = 1
+  while (j < normalized.length && IDENT_PART.test(normalized[j]!)) j++
+  while (j < normalized.length && /\s/.test(normalized[j]!)) j++
+  return normalized[j] === ':'
+}
+
+function bracketDelta(text: string): number {
+  let depth = 0
+  for (const ch of text) {
+    if (ch === '(' || ch === '（' || ch === '[' || ch === '［') depth++
+    else if (ch === ')' || ch === '）' || ch === ']' || ch === '］') depth--
   }
+  return depth
+}
 
-  if (!IDENT_START.test(source[span.start]!)) return false
-  let j = span.start + 1
-  while (j <= span.end && mask[j] === CODE && IDENT_PART.test(source[j]!)) j++
-  return j <= span.end && source[j] === ':' && mask[j] === CODE
+const CONTINUATION_END = /(?:[,，+＋\-－*＊/／%％=＝<＜>＞?？]|[(（\[]|\b(?:AND|OR))\s*$/i
+const CONTINUATION_START = /^(?:[,，+＋\-－*＊/／%％=＝<＜>＞?？]|[(（\[)）\]]|\b(?:AND|OR)\b)/i
+
+function endsWithContinuation(text: string): boolean {
+  return CONTINUATION_END.test(text)
+}
+
+function startsWithContinuation(text: string): boolean {
+  return CONTINUATION_START.test(text)
 }
 
 /**
  * 列出可以一键修的位置与改法。
  *
- * 五种模式：全角分号/逗号/括号改半角、语句行末尾补分号、同一行挤了两条语句时补换行。
- * 字符串与注释内部一律不报；返回结果按 from 升序，同一区间不重复报。
+ * 全角标点只看代码区；补分号按逻辑语句分组：括号未闭合、上一行以运算符/逗号结尾、
+ * 下一行以 AND/OR/运算符/闭括号开头都算同一条语句，只在整条语句末尾补。
+ * 返回结果按 from 升序，同一区间不重复报。
  */
 export function formulaQuickFixes(source: string): FormulaQuickFix[] {
   if (!source) return []
   const mask = scanSegments(source)
   const fixes: FormulaQuickFix[] = []
 
-  // 1-3：全角标点改半角，只看代码区。
+  // 1：全角标点改半角，只看代码区（字符串、注释内部不动）。
   for (let i = 0; i < source.length; i++) {
     if (mask[i] !== CODE) continue
-    const ch = source[i]!
-    if (ch === '；') {
-      fixes.push({ id: FIX_SEMICOLON, title: TITLE_SEMICOLON, from: i, to: i + 1, replaceWith: ';' })
-    } else if (ch === '，') {
-      fixes.push({ id: FIX_COMMA, title: TITLE_COMMA, from: i, to: i + 1, replaceWith: ',' })
-    } else if (ch === '（') {
-      fixes.push({ id: FIX_PAREN, title: TITLE_LEFT_PAREN, from: i, to: i + 1, replaceWith: '(' })
-    } else if (ch === '）') {
-      fixes.push({ id: FIX_PAREN, title: TITLE_RIGHT_PAREN, from: i, to: i + 1, replaceWith: ')' })
-    }
+    const mapping = FULLWIDTH[source[i]!]
+    if (!mapping) continue
+    fixes.push({ id: mapping.id, title: mapping.title, from: i, to: i + 1, replaceWith: mapping.replace })
   }
 
+  const lines: CodeLine[] = []
   for (const line of splitLines(source)) {
     const span = codeSpan(source, mask, line)
     if (!span) continue
+    const text = codeText(source, mask, span)
+    lines.push({ line, span, text, depthDelta: bracketDelta(text) })
+  }
 
-    // 4：语句行末尾缺分号 → 在有效代码末尾（行尾空白与行尾注释之前）补一个。
-    // 行尾已经是半角分号，或已经是全角分号（另有半角化修复），都不重复报。
-    if (isStatementLine(source, mask, line, span)) {
-      const last = source[span.end]!
-      if (last !== ';' && last !== '；') {
-        fixes.push({ id: FIX_MISSING, title: TITLE_MISSING, from: span.end + 1, to: span.end + 1, insert: ';' })
-      }
+  // 2：按逻辑语句补分号，避免把跨行表达式的续行当成独立语句。
+  let open = false
+  let depth = 0
+  let startIsStatement = false
+  for (let i = 0; i < lines.length; i++) {
+    const current = lines[i]!
+    if (!open) {
+      open = true
+      depth = 0
+      startIsStatement = isStatementLine(current.text)
     }
+    depth = Math.max(0, depth + current.depthDelta)
+    const last = current.text[current.text.length - 1] ?? ''
+    const terminated = last === ';' || last === '；'
+    const next = lines[i + 1]
+    const continues = !terminated && (
+      depth > 0 ||
+      endsWithContinuation(current.text) ||
+      (next !== undefined && startsWithContinuation(next.text))
+    )
+    if (terminated || !continues) {
+      if (startIsStatement && !terminated) {
+        fixes.push({ id: FIX_MISSING, title: TITLE_MISSING, from: current.span.end + 1, to: current.span.end + 1, insert: ';' })
+      }
+      open = false
+    }
+  }
 
-    // 5：同一行里 ; 之后还有非空白、非注释的代码 → 在 ; 之后换行。
-    for (let i = line.from; i < line.to; i++) {
+  // 3：同一行里 ; 之后还有非空白、非注释的代码 → 在 ; 之后换行。
+  for (const entry of lines) {
+    for (let i = entry.line.from; i < entry.line.to; i++) {
       if (source[i] !== ';' || mask[i] !== CODE) continue
       let j = i + 1
-      while (j < line.to && isSpace(source[j]!)) j++
-      if (j >= line.to) continue
+      while (j < entry.line.to && isSpace(source[j]!)) j++
+      if (j >= entry.line.to) continue
       if (source[j] === '{') continue
       if (source[j] === '/' && source[j + 1] === '/') continue
       fixes.push({ id: FIX_GLUED, title: TITLE_GLUED, from: i + 1, to: i + 1, insert: '\n' })
@@ -221,4 +290,12 @@ export function applyFormulaQuickFix(source: string, fix: FormulaQuickFix): stri
   if (fix.replaceWith !== undefined) return source.slice(0, from) + fix.replaceWith + source.slice(to)
   if (fix.insert !== undefined) return source.slice(0, from) + fix.insert + source.slice(to)
   return source
+}
+
+/** 批量应用：按偏移从后往前改，保证前面的偏移不被后面的改动影响。 */
+export function applyFormulaQuickFixes(source: string, fixes: FormulaQuickFix[]): string {
+  const ordered = [...fixes].sort((a, b) => (b.from - a.from) || (b.to - a.to) || (FIX_ORDER[b.id] ?? 9) - (FIX_ORDER[a.id] ?? 9))
+  let out = source
+  for (const fix of ordered) out = applyFormulaQuickFix(out, fix)
+  return out
 }

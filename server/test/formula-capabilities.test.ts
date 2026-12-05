@@ -148,3 +148,37 @@ it('DATA-BIND-SCOPE never expands a helper used only inside a fixed argument',()
  const executed=both('N0:=HLP.X(); V:FINANCE(N0);','1D',true).preview;expect(record(executed)).toMatchObject({firstMissing:'FROMOPEN',items:expect.arrayContaining([expect.objectContaining({field:'FROMOPEN',origin:'helper'})])});
  expect(both('N0:=HLP.X(); V:FINANCE(N0);','1W',true).chart.error).toMatch(/已聚合.*#DAY/);
 })
+
+it('DATA-FIXED-DRAW keeps display-only fixed text from blocking numeric preview',()=>{
+ const source="DRAWTEXT(C>0,C,VAR2STR(C,2)); DRAWTEXT_FIX(1,0,0,0,'FIX'); DRAWNUMBER_FIX(1,0,0,0,9); X:C;";
+ const res=preview(source);expect(res).toMatchObject({ok:true,outputs:[{data:[9]}]});
+ const numeric=preview('DRAWTEXT(C>0,C,VAR2STR(C,2)); X:C;');expect(numeric.ok).toBe(true);
+ expect(preview('DRAWNUMBER_FIX(1,0,0,0,9); X:C;')).toMatchObject({ok:true,outputs:[{data:[9]}]});
+ for(const src of ['DRAWTEXT_FIX(1,0,0,0);','DRAWNUMBER_FIX(1,0,0);'])expect(preview(src)).toMatchObject({ok:false,error:{message:expect.stringMatching(/arguments|参数/)}});
+})
+it('DATA-TDX-BUILTINS covers TR, external index symbols and breadth-only fields',()=>{
+ const tr=preview('X:TR; A:C;');expect(tr).toMatchObject({ok:true,outputs:[{name:'X',data:[3]},{name:'A',data:[9]}]});
+ const external=preview('P:"999999$CLOSE"; A:C;');expect(external.ok).toBe(false);expect(record(external).firstMissing).toBe('999999$CLOSE');
+ const breadth=preview('X:HY_INDEXADV; A:C;',null,{contextMode:'standalone'});expect(breadth.ok).toBe(true);
+ expect(breadth.outputs.map(line=>line.name)).toEqual(['A']);
+ expect(breadth.warnings.some(warning=>warning.includes('HY_INDEXADV'))).toBe(true);
+})
+
+it('DATA-PREVIEW-COMPAT skips only unavailable statements in independent preview',()=>{
+  const source="Z:STRCAT(DYBLOCK,''); A:C; B:MA(C,2);";
+  const strict=preview(source);expect(strict.ok).toBe(false);if(strict.ok)return;
+  expect(record(strict).firstMissing).toBe('DYBLOCK');
+  const compatible=preview(source,null,{contextMode:'standalone'});expect(compatible.ok).toBe(true);if(!compatible.ok)return;
+  expect(compatible.outputs.map(line=>line.name)).toEqual(['A','B']);
+  expect(compatible.outputs.map(line=>line.data)).toEqual([[9],[null]]);
+  expect(compatible.warnings.some(warning=>warning.includes('兼容预览')&&warning.includes('DYBLOCK'))).toBe(true);
+  expect(preview(source,null,{contextMode:'training'}).ok).toBe(false);
+  // Compatibility never hides malformed formulas or reference cycles.
+  expect(preview('Z:FROMOPEN(1); A:C;',null,{contextMode:'standalone'}).ok).toBe(false);
+  // Downstream uses of a skipped definition are skipped too, but an undeclared name stays fatal.
+  const cascading=preview("Z:STRCAT(DYBLOCK,''); B:MA(Z,2); A:C;",null,{contextMode:'standalone'});
+  expect(cascading.ok).toBe(true);
+  expect(cascading.outputs.map(line=>line.name)).toEqual(['A']);
+  expect(cascading.warnings.some(warning=>warning.includes('Z')&&warning.includes('已跳过'))).toBe(true);
+  expect(preview('Z:MA(TYPO_NAME,2); A:C;',null,{contextMode:'standalone'}).ok).toBe(false);
+})
