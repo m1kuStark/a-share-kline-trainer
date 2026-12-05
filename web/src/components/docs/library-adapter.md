@@ -6,6 +6,10 @@
 
 ## 内部结构与行为
 
+LOCAL-THEME-PRESETS 沿用 klinecharts 10.0.3 公共 `setStyles`/`overrideIndicator`：蜡烛填充、边框、影线分别取 `bar` 的方向色（`dist/index.esm.js` Candle 绘制段），VOL 的独立 styles 需同步覆盖；MACD 自定义 figure 回调读取当前预设。切预设不重建图表、不改纵轴宽度、均线和画线，阶段价格线沿现有 refreshMarks 路径刷新。经典深浅与柔和深色均需实图检查。
+
+经典浅色的 StockLab 配色覆盖填充、边框、影线、平盘、网格、轴字与分隔线，VOL/MACD 和阶段线沿同一 palette 更新；MACD 浅色 DIF/DEA 改用金/紫。仅参考 StockLab 的颜色值，不沿用其固定 75px 纵轴或自定义指标算法，当前 `size: 'auto'` 与用户 MA/画线保持。
+
 | 依赖 | 当前用途与复核点 |
 |---|---|
 | `getDataList` / `convertFromPixel` / `convertToPixel` / `getSize('candle_pane','main')` | CHART-ANALYSIS-01用公开API将拖选端点吸附/钳制到已加载K线，主图bounding限定选区；只读统计含原始date/amount附加字段。10.0.3右键图形事件在mousedown分发，故统计手势必须在host mousedown capture阻止；普通绘图右键继续放行，contextmenu仅处理自有菜单。升级须回归主图/副图边界、图形菜单、单根/反向区间、只读回放及日期遮蔽。 |

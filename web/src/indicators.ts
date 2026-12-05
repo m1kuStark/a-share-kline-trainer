@@ -1,4 +1,5 @@
 import { registerIndicator } from 'klinecharts'
+import { chartColors } from './theme'
 
 interface MacdResult { dif: number; dea: number; macd: number }
 export interface KdjPoint { k: number; d: number; j: number }
@@ -21,7 +22,8 @@ registerIndicator({
       attrs: ({ barSpace }) => ({ width: Math.max(1, barSpace.halfGapBar * 2 * 0.4) }),
       styles: ({ data }) => {
         const macd = (data.current as unknown as MacdResult | undefined)?.macd ?? 0
-        const color = macd > 0 ? '#ef4444' : macd < 0 ? '#16a34a' : '#94a3b8'
+        const palette = chartColors()
+        const color = macd > 0 ? palette.up : macd < 0 ? palette.down : palette.flat
         return { style: 'fill', color, borderColor: color }
       },
     },

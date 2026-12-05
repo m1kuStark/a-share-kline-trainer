@@ -60,7 +60,9 @@ async function loadIndicatorsModule(): Promise<{ exports: Record<string, unknown
   const js = ts.transpile(source, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS })
   const registered: RegisteredIndicator[] = []
   const exports_: Record<string, unknown> = {}
+  const theme = await import('../../web/src/theme')
   const require_ = (name: string): unknown => {
+    if (name === './theme') return theme
     if (name !== 'klinecharts') throw new Error(`意外的依赖引用：${name}`)
     return { registerIndicator: (indicator: RegisteredIndicator) => { registered.push(indicator) } }
   }

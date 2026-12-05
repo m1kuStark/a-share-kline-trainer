@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { init, dispose, utils, type Chart, type DataLoadMore, type KLineData, type OverlayCreate, type OverlayCreateFiguresCallbackParams, type OverlayEvent, type Overlay, type Coordinate, type Point } from 'klinecharts'
 import '../overlays'
 import '../indicators'
-import { builtinLineStyles, chartStyles, theme, DRAW_DEFAULT_COLOR } from '../theme'
+import { builtinLineStyles, chartStyles, chartColors, chartComfort, chartDirectionColor, theme, DRAW_DEFAULT_COLOR } from '../theme'
 import { appKdjSubchart, appVolSubchart, appMacdSubchart } from '../appSettings'
 import type { Bar, OrderView, Timeframe, TradeView } from '../api'
 import { orderTriggerDirection } from '../api'
@@ -559,7 +559,7 @@ function actualPaneId(name: string): string {
 // 回放 paneHeights 守卫按 pane 存在与否自动适用（目标窗格不存在即跳过，不写回主图）。
 type ToggleableIndicator = 'VOL' | 'MACD' | 'KDJ'
 const SUBCHART_PREFS: Record<ToggleableIndicator, { enabled: () => boolean; mount: () => void }> = {
-  VOL: { enabled: () => appVolSubchart.value, mount: () => { chart!.createIndicator({ name: 'VOL', styles: { bars: [{ upColor: '#ef4444', downColor: '#16a34a', noChangeColor: '#94a3b8' }] } }, false) } },
+  VOL: { enabled: () => appVolSubchart.value, mount: () => { const colors = chartColors(); chart!.createIndicator({ name: 'VOL', styles: { bars: [{ upColor: colors.up, downColor: colors.down, noChangeColor: colors.flat }] } }, false) } },
   MACD: { enabled: () => appMacdSubchart.value, mount: () => { chart!.createIndicator({ name: 'MACD', styles: builtinLineStyles('MACD', theme.value) }, false) } },
   KDJ: { enabled: () => appKdjSubchart.value, mount: () => { chart!.createIndicator({ name: 'KDJ', styles: builtinLineStyles('KDJ', theme.value) }, false) } },
 }
@@ -921,7 +921,7 @@ function applyLastPriceStyle(): void {
   if (!chart) return
   const last = props.bars.at(-1)
   const prev = props.bars.at(-2)
-  const color = hasPhasePrice(props.currentPrice) ? currentPriceColor() : phasePriceColor(last?.close, prev?.close)
+  const color = hasPhasePrice(props.currentPrice) ? currentPriceColor() : chartDirectionColor(phasePriceColor(last?.close, prev?.close))
   // 有阶段执行价时，阶段线负责唯一的线体和轴标签；内置最新价只在没有阶段价时使用。
   const showLastMark = !hasPhasePrice(props.currentPrice)
   chart.setStyles({ candle: { priceMark: { last: { show: showLastMark, upColor: color, downColor: color, noChangeColor: color, text: { color: '#ffffff' } } } } })
@@ -937,7 +937,7 @@ function configurePhasePriceRange(): void {
 }
 
 function currentPriceColor(): string {
-  return phasePriceColor(props.currentPrice, props.previousClose)
+  return chartDirectionColor(phasePriceColor(props.currentPrice, props.previousClose))
 }
 
 const markerLayer = ref<InstanceType<typeof TradeMarkers> | null>(null)
@@ -2045,9 +2045,13 @@ watch(() => props.bars, () => {
     emit('drawingsChange', drawings())
   }
 })
-watch(() => [props.trades, props.costPrice, props.chartCostPrice, props.currentPrice, props.previousClose, props.orders], refreshMarks, { deep: true }); watch(theme, value => { chart?.setStyles(chartStyles(value)); applyLastPriceStyle() })
-watch(theme, value => {
+watch(() => [props.trades, props.costPrice, props.chartCostPrice, props.currentPrice, props.previousClose, props.orders], refreshMarks, { deep: true }); watch([theme, chartComfort], ([value]) => { chart?.setStyles(chartStyles(value)); refreshMarks() })
+watch([theme, chartComfort], ([value]) => {
   if (!chart) return
+  const colors = chartColors(value)
+  for (const { paneId } of chart.getIndicators({ name: 'VOL' })) {
+    chart.overrideIndicator({ name: 'VOL', paneId, styles: { bars: [{ upColor: colors.up, downColor: colors.down, noChangeColor: colors.flat }] } })
+  }
   for (const name of ['MACD', 'KDJ'] as const) {
     for (const { paneId } of chart.getIndicators({ name })) {
       chart.overrideIndicator({ name, paneId, styles: builtinLineStyles(name, value) })

@@ -247,6 +247,23 @@ body.dark .settle-mask { background: #000000cc; }
 body.dark .settle-panel { background: var(--surface-background); border-color: var(--surface-border); color: var(--text-primary); box-shadow: 0 18px 48px rgba(0, 0, 0, .42); }
 body.dark .env-error { background: #33221c; border-color: #6b4230; color: #e0a18a; }
 body.dark .chart-panel, body.dark .chart-wrap, body.dark .chart-host { background: var(--chart-background); border-color: #383838; }
+body.dark.chart-comfort {
+  --chart-background: #191f24;
+  --color-up-chart: #d87570;
+  --color-down-chart: #7e9fc4;
+}
+body.dark.chart-comfort .chart-frame {
+  --surface-background: #191f24;
+  --surface-border: #30373e;
+  --text-primary: #c8ced4;
+  --text-secondary: #9da7b0;
+}
+body.dark.chart-comfort .chart-frame .pct-up,
+body.dark.chart-comfort .chart-frame .up,
+body.dark.chart-comfort .chart-quote .pct-up { color: #d87570; }
+body.dark.chart-comfort .chart-frame .pct-down,
+body.dark.chart-comfort .chart-frame .down,
+body.dark.chart-comfort .chart-quote .pct-down { color: #7e9fc4; }
 body.dark .chart-empty { background: #000000ec; color: var(--text-secondary); }
 body.dark .chart-empty strong { color: var(--text-primary); }
 body.dark .chart-empty span, body.dark .empty-icon { color: var(--text-muted); }
@@ -254,10 +271,17 @@ body.dark .chart-footer { background: var(--chart-background); border-color: #38
 body.dark .volume-legend { color: var(--text-secondary) !important; }
 body.dark .tool-list.accepting-drop { outline-color: #b8b8b8; }
 
-/* 浅色主题使用低对比灰绿底，长时间看盘时减少纯白大面积刺激。
+/* 经典浅色沿用 StockLab 的白色图表表面与柔红/墨绿配色。
    UIUX-B3：条栏/卡片/画布表面已收敛为 token（--surface-background/card/canvas），
    本块仅保留图表族（chart-panel 浅色底＝图表表面）与输入族两组浅色特例。 */
-body:not(.dark) .chart-panel { background: #f7f9f8; border-color: #d5dfdc; }
+body:not(.dark) .chart-panel { background: #ffffff; border-color: #dde5da; }
+body:not(.dark) { --chart-background: #ffffff; --color-up-chart: #d35b62; --color-down-chart: #278e79; }
+body:not(.dark) .chart-frame .pct-up,
+body:not(.dark) .chart-frame .up,
+body:not(.dark) .chart-quote .pct-up { color: #d35b62; }
+body:not(.dark) .chart-frame .pct-down,
+body:not(.dark) .chart-frame .down,
+body:not(.dark) .chart-quote .pct-down { color: #278e79; }
 body:not(.dark) .stock-search input,
 body:not(.dark) .form-field input,
 body:not(.dark) .weight-grid input,

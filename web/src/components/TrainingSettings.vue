@@ -21,6 +21,7 @@ import {
   appOdoMotion, setOdoMotion,
 } from '../appSettings'
 import { DRAW_TOOLS } from '../drawTools'
+import { themePreset, setThemePreset } from '../theme'
 import { DEFAULT_FAVORITE_TOOLS, DEFAULT_TOOL_STYLE, loadFavoriteTools, loadToolStylePreferences, saveFavoriteTools, saveToolStylePreferences, type ToolStylePreference, type ToolStylePreferences } from '../toolFavorites'
 import {
   SHORTCUT_ACTIONS, SHORTCUT_ACTION_LABELS,
@@ -43,7 +44,7 @@ const emit = defineEmits<{ close: []; 'tdx-connected': []; 'open-migration': [] 
 // UPD-NOTIFY-01：首页更新提示跳转入口——打开即直入指定分栏，并（desktop 通道）以主进程
 // boot 自动检查的结果为初值呈现；两个 prop 均缺省时行为与既有打开完全一致（默认分栏＋手动检查）。
 const props = defineProps<{
-  initialSection?: 'defaults' | 'preferences' | 'animation' | 'data' | 'about'
+  initialSection?: 'defaults' | 'preferences' | 'theme' | 'animation' | 'data' | 'about'
   seededUpdateNotice?: { latestVersion: string, releaseNotes: string | null } | null
 }>()
 
@@ -81,7 +82,12 @@ function applyFeePreset(wan: number, minimum: number): void {
   saveSuccess.value = ''
 }
 const adjustMode = ref<'forward' | 'raw'>('forward')
-const activeSection = ref<'defaults' | 'preferences' | 'animation' | 'data' | 'about'>(props.initialSection ?? 'defaults')
+const activeSection = ref<'defaults' | 'preferences' | 'theme' | 'animation' | 'data' | 'about'>(props.initialSection ?? 'defaults')
+const themePresets = [
+  { id: 'dark', name: '经典深色', description: '纯黑图表，红涨绿跌。', background: '#000000', up: '#ef4444', down: '#16a34a' },
+  { id: 'light', name: '经典浅色', description: '白底、浅灰绿网格，柔红上涨、墨绿下跌。', background: '#ffffff', up: '#d35b62', down: '#278e79' },
+  { id: 'comfort', name: '柔和深色', description: '灰蓝背景，柔红上涨、柔蓝下跌，降低图表对比度。', background: '#191f24', up: '#d87570', down: '#7e9fc4' },
+] as const
 const favoriteToolNames = ref(loadFavoriteTools(localStorage))
 const toolPreferences = ref<ToolStylePreferences>(loadToolStylePreferences(localStorage))
 const selectedTool = ref(favoriteToolNames.value[0] ?? DEFAULT_FAVORITE_TOOLS[0])
@@ -980,12 +986,13 @@ function close(): void {
         <h2>训练默认设置</h2>
         <button class="ghost-button" aria-label="关闭" title="关闭" @click="close">✕</button>
       </header>
-      <p class="settings-note">这里的默认只影响新训练；进行中的训练按创建时冻结的规则继续。</p>
+      <p class="settings-note">{{ activeSection === 'theme' ? '主题只调整显示效果，不改变训练数据。' : '这里的默认只影响新训练；进行中的训练按创建时冻结的规则继续。' }}</p>
       <p v-if="loadError" class="settings-repair" role="alert">{{ loadError }}：核对以下表单并重新保存即可修复。</p>
       <div class="settings-layout" :class="{ 'has-save-footer': activeSection === 'defaults' }">
         <nav class="settings-nav" aria-label="设置类别">
           <button type="button" :class="{ selected: activeSection === 'defaults' }" @click="activeSection = 'defaults'">默认设置</button>
           <button type="button" :class="{ selected: activeSection === 'preferences' }" @click="activeSection = 'preferences'">偏好设置</button>
+          <button type="button" :class="{ selected: activeSection === 'theme' }" @click="activeSection = 'theme'">主题设置</button>
           <button type="button" :class="{ selected: activeSection === 'animation' }" @click="activeSection = 'animation'">动画效果</button>
           <button type="button" :class="{ selected: activeSection === 'data' }" @click="activeSection = 'data'">数据目录</button>
           <button type="button" :class="{ selected: activeSection === 'about' }" @click="activeSection = 'about'">关于与更新</button>
@@ -1108,6 +1115,17 @@ function close(): void {
           </div>
           <p v-if="shortcutError" class="error-text" role="alert">{{ shortcutError }}</p>
           <p v-if="shortcutSaved" class="settings-saved" role="status">{{ shortcutSaved }}</p>
+        </div>
+      </section>
+      <section v-if="activeSection === 'theme'" class="settings-section" aria-label="主题设置">
+        <h3>主题设置</h3>
+        <p class="settings-section-note">选择后立即生效并自动记住。图表与回放共用配色，自定义均线和画线颜色保持原设置。</p>
+        <div class="theme-presets" role="radiogroup" aria-label="预设主题">
+          <label v-for="preset in themePresets" :key="preset.id" class="theme-preset" :class="{ selected: themePreset === preset.id }">
+            <span class="theme-preview" :class="{ solid: preset.id === 'light' }" :style="{ background: preset.background }" aria-hidden="true"><i :style="{ color: preset.up }" /><i :style="{ color: preset.down }" /><i :style="{ color: preset.up }" /></span>
+            <span class="theme-preset-title"><input type="radio" name="theme-preset" :aria-label="preset.name" :value="preset.id" :checked="themePreset === preset.id" @change="setThemePreset(preset.id)"><strong>{{ preset.name }}</strong></span>
+            <span class="theme-preset-description">{{ preset.description }}</span>
+          </label>
         </div>
       </section>
       <section v-if="activeSection === 'animation'" class="settings-section settings-default-section" aria-label="动画效果">
@@ -1295,6 +1313,18 @@ function close(): void {
 .settings-note { margin: 0 0 14px; font-size: var(--font-size-sm); color: var(--text-secondary, #51637a); }
 .settings-layout { min-height: 0; flex: 1; display: grid; grid-template-columns: 142px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0 18px; align-items: stretch; }
 .settings-layout.has-save-footer { grid-template-rows: minmax(0, 1fr) auto; }
+.theme-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.theme-preset { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--surface-border); border-radius: 8px; cursor: pointer; }
+.theme-preset.selected { border-color: #54b8cc; box-shadow: inset 0 0 0 1px #54b8cc; }
+.theme-preset:focus-within { outline: 2px solid #54b8cc; outline-offset: 2px; }
+.theme-preview { height: 72px; display: flex; align-items: center; justify-content: center; gap: 22px; border: 1px solid #80808055; border-radius: 4px; }
+.theme-preview i { display: block; position: relative; width: 12px; height: 24px; border: 2px solid currentColor; }
+.theme-preview i:nth-child(2) { height: 30px; background: currentColor; transform: translateY(-5px); }
+.theme-preview.solid i { background: currentColor; }
+.theme-preview i::before { content: ''; position: absolute; left: 3px; top: -10px; height: calc(100% + 20px); border-left: 2px solid currentColor; }
+.theme-preset-title { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.theme-preset-title input { margin: 0; accent-color: #31879a; }
+.theme-preset-description { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
 .settings-nav { display: flex; flex-direction: column; gap: 4px; grid-column: 1; grid-row: 1 / -1; min-height: 0; overflow-y: auto; align-self: stretch; padding-right: 4px; }
 .settings-nav button { border: 1px solid transparent; border-radius: 5px; padding: 10px 12px; text-align: left; background: transparent; color: var(--text-secondary, #51637a); cursor: pointer; font-size: var(--font-size-md); }
 .settings-nav button:hover { background: var(--surface-hover, #f2f5f7); color: var(--text-primary, #1c2733); }
@@ -1383,7 +1413,7 @@ function close(): void {
   .settings-panel { width: calc(100vw - 24px); height: min(680px, calc(100dvh - 24px)); min-height: min(520px, calc(100dvh - 24px)); padding: 14px; }
   .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
   .settings-layout.has-save-footer { grid-template-rows: auto minmax(0, 1fr) auto; }
-  .settings-nav { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: static; }
+  .settings-nav { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); position: static; }
   .settings-content { grid-column: 1; grid-row: 2; }
   .settings-save-footer { grid-column: 1; grid-row: 3; grid-template-columns: minmax(0, 1fr) 140px; }
   .settings-nav button { text-align: center; padding: 8px 5px; }

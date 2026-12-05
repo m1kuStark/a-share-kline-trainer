@@ -73,7 +73,7 @@ describe('M2 chart interaction contract', () => {
     // these assertions retain integration and theme-switch protection.
     expect(source).toMatch(/phasePriceColor\(props\.currentPrice, props\.previousClose\)/)
     expect(source).toMatch(/phasePriceColor\(last\?\.close, prev\?\.close\)/)
-    expect(source).toMatch(/watch\(theme, value => \{ chart\?\.setStyles\(chartStyles\(value\)\); applyLastPriceStyle\(\) \}\)/)
+    expect(source).toMatch(/watch\(\[theme, chartComfort\], \(\[value\]\) => \{ chart\?\.setStyles\(chartStyles\(value\)\); refreshMarks\(\) \}\)/)
     const themeSource = await readFile(new URL('../../web/src/theme.ts', import.meta.url), 'utf8')
     expect(themeSource).toMatch(/last: \{ upColor: '#ef4444', downColor: '#16a34a', noChangeColor: '#94a3b8'/)
   })
@@ -503,7 +503,7 @@ describe('M2 chart interaction contract', () => {
     // 顶栏负向断言：胶囊按钮与其分组容器不复存在（注释亦不留关键词——源码注释也是契约文本）
     expect(training).not.toMatch(/motion-toggle|动效开关/)
     // 设置面板：分栏结构可扩展（activeSection 增 'animation' 档；nav 按钮平铺追加）
-    expect(settings).toMatch(/'defaults' \| 'preferences' \| 'animation' \| 'data'/)
+    expect(settings).toMatch(/'defaults' \| 'preferences' \| 'theme' \| 'animation' \| 'data'/)
     expect(settings).toMatch(/activeSection = 'animation'">动画效果<\/button>/)
     expect(settings).toMatch(/aria-label="动画效果"/)
     // 首项"数字滚动动效"开关：读 appOdoMotion、切换 setOdoMotion（即改即生效，localStorage）
