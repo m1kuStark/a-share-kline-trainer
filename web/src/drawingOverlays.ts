@@ -1,5 +1,6 @@
 import { registerOverlay, type OverlayCreateFiguresCallbackParams, type OverlayFigure } from 'klinecharts'
 import { builtInGeometry } from './builtInGeometry'
+import { chartPalette } from './theme'
 import { boundedTextAnnotationLayout, drawingFigureGeometry, type DrawingCoordinate, type DrawingGeometry } from './drawingGeometry'
 
 const definitions = [
@@ -91,7 +92,8 @@ function createFigures(name: string, params: OverlayCreateFiguresCallbackParams<
   if (!anchor) return []
   const lineStyle = { ...chart.getStyles().overlay.line, ...overlay.styles?.line }
   if (name === 'bullArrow' || name === 'bearArrow') {
-    const color = overlay.styles?.line?.color ?? (name === 'bullArrow' ? '#ef4444' : '#16a34a')
+    const palette = chartPalette()
+    const color = overlay.styles?.line?.color ?? (name === 'bullArrow' ? palette.up : palette.down)
     return [{ type: 'polygon', attrs: { coordinates: geometry.polygon }, styles: { style: 'fill', color } }]
   }
   if (name === 'textAnnotation') {

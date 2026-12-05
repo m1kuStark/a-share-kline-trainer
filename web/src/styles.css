@@ -258,6 +258,8 @@ body.dark .tool-list.accepting-drop { outline-color: #b8b8b8; }
    UIUX-B3：条栏/卡片/画布表面已收敛为 token（--surface-background/card/canvas），
    本块仅保留图表族（chart-panel 浅色底＝图表表面）与输入族两组浅色特例。 */
 body:not(.dark) .chart-panel { background: #f7f9f8; border-color: #d5dfdc; }
+/* THEME-CUSTOM-01：非经典预设或存在自定义时，图表表面改由 --chart-background 驱动（经典预设不带 theme-custom，零漂移） */
+body.theme-custom .chart-panel, body.theme-custom:not(.dark) .chart-panel, body.theme-custom .chart-wrap, body.theme-custom .chart-host, body.theme-custom .chart-footer { background: var(--chart-background); }
 body:not(.dark) .stock-search input,
 body:not(.dark) .form-field input,
 body:not(.dark) .weight-grid input,
@@ -494,6 +496,8 @@ body.dark .random-mode-badge { border-color: #2b5c49; background: #14271f; color
 .chart-quote-field, .chart-quote-date { white-space: nowrap; }
 .chart-quote b { font-weight: 500; }
 .chart-quote .pct-up { color: #ef4444; } .chart-quote .pct-down { color: #16a34a; } .chart-quote .pct-flat { color: var(--text-secondary, #64748b); }
+/* THEME-CUSTOM-01：上一行是冻结默认字面量（经典预设零漂移）；主题令牌经 CSS 变量在其后覆盖 */
+.chart-quote .pct-up { color: var(--color-up-chart, #ef4444); } .chart-quote .pct-down { color: var(--color-down-chart, #16a34a); } .chart-quote .pct-flat { color: var(--color-flat-chart, var(--text-secondary, #64748b)); }
 .chart-quote-source { font-size: 11px; opacity: .8; }
 .status-strip .chart-quote { display: flex; flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 0; border: 0; background: transparent; gap: 8px; font-size: var(--font-size-xs); line-height: 18px; color: inherit; }
 .status-strip .chart-quote b { font-weight: 600; }
