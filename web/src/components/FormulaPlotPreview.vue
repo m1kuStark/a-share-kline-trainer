@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { buildPlotRows, paintFormulaRows, plotColor, plotLayers, type PaintPoint } from '../formulaPlot'
 import type { PreviewResult, StudioBar } from '../formulaStudio'
-import { builtinLineStyles, theme } from '../theme'
+import { builtinLineStyles, chartPalette, theme, tokens } from '../theme'
 const props = defineProps<{ result:Pick<PreviewResult,'outputs'|'bars'|'drawings'>|null; tail?:readonly StudioBar[]; placement?:'main'|'sub'; hideDates?:boolean; cursorIndex?:number; marketLabel?:string }>()
 const root=ref<HTMLElement|null>(null), base=ref<HTMLCanvasElement|null>(null), draft=ref<HTMLCanvasElement|null>(null)
 const studio=computed(()=>props.tail!==undefined), overlay=computed(()=>studio.value && props.placement==='main')
@@ -43,7 +43,8 @@ function paint(){
     priceBottom=Math.round(h*.49)
     const css=getComputedStyle(base.value!),text=css.getPropertyValue('--text-secondary').trim()||'#748089',grid=css.getPropertyValue('--surface-border').trim()||'#888'
     const background=css.getPropertyValue('--surface-background').trim()||'#fff'
-    const up=theme.value==='dark'?'#f36c6c':'#c43a42',down=theme.value==='dark'?'#37b894':'#087e60'
+    // 涨跌色取主题令牌：预览与主图同源，任何预设与逐项自定义下都一致（不再按深浅写死两套色）
+    const palette=chartPalette(theme.value),up=palette.up,down=palette.down
     const line=(x:number,y:number,x2:number,y2:number,color:string)=>{ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke()}
     const label=(s:string,y:number)=>{ctx.font='12px system-ui,sans-serif';ctx.fillStyle=text;ctx.fillText(s,margin,y)}
     const priceLo=Math.min(...tail.map(p=>p.bar.low),overlay.value?range.value.lo:Infinity),priceHi=Math.max(...tail.map(p=>p.bar.high),overlay.value?range.value.hi:-Infinity)
@@ -77,7 +78,7 @@ function paint(){
   }finally{ctx.restore()}
 }
 onMounted(()=>{resize=new ResizeObserver(paint);if(root.value) resize.observe(root.value);paint()})
-watch([layers,()=>props.tail,theme,overlay,base,draft],paint,{flush:'post'});onUnmounted(()=>resize?.disconnect())
+watch([layers,()=>props.tail,theme,tokens,overlay,base,draft],paint,{flush:'post'});onUnmounted(()=>resize?.disconnect())
 </script>
 <template>
   <div ref="root" class="plot-stack">

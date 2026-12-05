@@ -28,6 +28,12 @@ import {
   notifyKeyboardShortcutsChanged, saveKeyboardShortcuts, shortcutConflict, validateKeyboardShortcuts,
   type KeyboardShortcutPreferences, type ShortcutAction,
 } from '../keyboardShortcuts'
+import {
+  PRESETS, PRESET_ORDER, clearAccent, clearChartColor, clearChartLineColor, resetOverrides, resetTheme,
+  setAccent, setChartColor, setChartLineColor, setPreset, themeState, tokens,
+  type ChartLineKey, type ChartScalarKey,
+} from '../theme'
+import { MA_THEMED_LINES, appMaSettings, resetMaLineColor, setMaLineColor } from '../maSettings'
 
 // TRAIN-01/M5-DEFAULTS 训练默认设置面板：局部弹层（不卸载正在录制的训练）。
 // 四字段一起原子保存：费用开关、T+1、默认初始资金（0.01..1,000,000,000 元、至多两位小数）、
@@ -43,7 +49,7 @@ const emit = defineEmits<{ close: []; 'tdx-connected': []; 'open-migration': [] 
 // UPD-NOTIFY-01：首页更新提示跳转入口——打开即直入指定分栏，并（desktop 通道）以主进程
 // boot 自动检查的结果为初值呈现；两个 prop 均缺省时行为与既有打开完全一致（默认分栏＋手动检查）。
 const props = defineProps<{
-  initialSection?: 'defaults' | 'preferences' | 'animation' | 'data' | 'about'
+  initialSection?: 'defaults' | 'preferences' | 'animation' | 'data' | 'about' | 'theme'
   seededUpdateNotice?: { latestVersion: string, releaseNotes: string | null } | null
 }>()
 
@@ -81,7 +87,132 @@ function applyFeePreset(wan: number, minimum: number): void {
   saveSuccess.value = ''
 }
 const adjustMode = ref<'forward' | 'raw'>('forward')
-const activeSection = ref<'defaults' | 'preferences' | 'animation' | 'data' | 'about'>(props.initialSection ?? 'defaults')
+const activeSection = ref<'defaults' | 'preferences' | 'animation' | 'data' | 'about' | 'theme'>(props.initialSection ?? 'defaults')
+
+// ===== THEME-CUSTOM-01 主题配色分栏：预设卡片 + 逐项自定义 + 实时预览 =====
+// 硬口径（用户 2026-12-06 拍板）：涨跌方向色锁死红涨绿跌（themeTokens 色相带夹取）、
+// K 线锁死阳空阴实（theme.ts chartStyles）、主题只存本机浏览器。
+const THEME_SCALAR_FIELDS: Array<{ key: ChartScalarKey; label: string; hint: string }> = [
+  { key: 'up', label: '上涨色', hint: '锁定红系，只能调深浅与饱和度' },
+  { key: 'down', label: '下跌色', hint: '锁定绿系，只能调深浅与饱和度' },
+  { key: 'flat', label: '平盘色', hint: '无方向语义，不受色相限制' },
+  { key: 'background', label: '图表背景', hint: '' },
+  { key: 'grid', label: '网格线', hint: '' },
+  { key: 'axisText', label: '坐标轴文字', hint: '' },
+  { key: 'crosshair', label: '十字线', hint: '' },
+  { key: 'draw', label: '画线默认色', hint: '' },
+]
+const THEME_LINE_GROUPS: Array<{ key: ChartLineKey; label: string; lines: string[]; hint: string }> = [
+  { key: 'macd', label: 'MACD 线', lines: ['DIF', 'DEA'], hint: 'MACD 柱沿用上面的涨跌方向色' },
+  { key: 'kdj', label: 'KDJ 线', lines: ['K', 'D', 'J'], hint: '' },
+]
+// 均线线色与顶栏「MA 设置」共用一份数据：这里改的就是 MA 设置里的线色，不是第二份主题覆盖
+const THEME_MA_INDEXES = Array.from({ length: MA_THEMED_LINES }, (_, index) => index)
+const themeChart = computed(() => tokens.value.chart)
+const themeAccent = computed(() => tokens.value.accent)
+const themeHasOverrides = computed(() => {
+  const overrides = themeState.value.overrides
+  if (overrides.accent !== undefined) return true
+  if (overrides.chart !== undefined && Object.keys(overrides.chart).length > 0) return true
+  return appMaSettings.value.custom?.some(flag => flag) === true
+})
+function themeScalarOverridden(key: ChartScalarKey): boolean {
+  return themeState.value.overrides.chart?.[key] !== undefined
+}
+function themeLineOverridden(key: ChartLineKey, index: number): boolean {
+  const line = themeState.value.overrides.chart?.[key]
+  return Array.isArray(line) && typeof line[index] === 'string'
+}
+function themeLineColor(key: ChartLineKey, index: number): string {
+  const lines: readonly string[] = themeChart.value[key]
+  return lines[index] ?? lines[0] ?? '#ffffff'
+}
+function themeMaLabel(index: number): string {
+  const period = appMaSettings.value.lines[index]?.period ?? 0
+  return period > 0 ? `MA${period}` : `第 ${index + 1} 条（未启用）`
+}
+function themeMaColor(index: number): string {
+  return appMaSettings.value.lines[index]?.color ?? '#ffffff'
+}
+function themeMaOverridden(index: number): boolean {
+  return appMaSettings.value.custom?.[index] === true
+}
+function themeMaPresetColor(index: number): string {
+  return PRESETS[themeState.value.presetId].tokens.chart.ma[index] ?? themeMaColor(index)
+}
+function onThemeMaInput(index: number, event: Event): void {
+  setMaLineColor(index, (event.target as HTMLInputElement).value)
+}
+function onThemeMaRestore(index: number): void {
+  resetMaLineColor(index, themeMaPresetColor(index))
+}
+function onThemeScalarInput(key: ChartScalarKey, event: Event): void {
+  setChartColor(key, (event.target as HTMLInputElement).value)
+}
+function onThemeLineInput(key: ChartLineKey, index: number, event: Event): void {
+  setChartLineColor(key, index, (event.target as HTMLInputElement).value)
+}
+function onThemeAccentInput(event: Event): void {
+  setAccent((event.target as HTMLInputElement).value)
+}
+// 预览用固定夹具（与实现无关的常量序列），只用来呈现配色，不参与任何计算口径
+const THEME_PREVIEW_BARS = (() => {
+  const deltas = [0.32, -0.21, 0.44, -0.35, 0.12, 0.51, -0.42, 0.28, -0.18, 0.36, -0.29, 0.47, -0.38, 0.22, 0.31, -0.25]
+  const bars: Array<{ open: number; high: number; low: number; close: number }> = []
+  let price = 10
+  for (const delta of deltas) {
+    const open = price
+    const close = Number((open + delta).toFixed(2))
+    bars.push({
+      open,
+      high: Number((Math.max(open, close) + 0.18).toFixed(2)),
+      low: Number((Math.min(open, close) - 0.15).toFixed(2)),
+      close,
+    })
+    price = close
+  }
+  return bars
+})()
+const themePreview = computed(() => {
+  const chart = themeChart.value
+  const width = 360, height = 150, padLeft = 8, padRight = 46, padTop = 10, padBottom = 14
+  const plotWidth = width - padLeft - padRight
+  const plotHeight = height - padTop - padBottom
+  const closes = THEME_PREVIEW_BARS.map(bar => bar.close)
+  const highest = Math.max(...THEME_PREVIEW_BARS.map(bar => bar.high))
+  const lowest = Math.min(...THEME_PREVIEW_BARS.map(bar => bar.low))
+  const step = plotWidth / THEME_PREVIEW_BARS.length
+  const xOf = (index: number) => padLeft + (index + 0.5) * step
+  const yOf = (value: number) => padTop + ((highest - value) / (highest - lowest || 1)) * plotHeight
+  const candles = THEME_PREVIEW_BARS.map((bar, index) => ({
+    x: Number(xOf(index).toFixed(1)),
+    width: Number(Math.max(4, step * 0.55).toFixed(1)),
+    up: bar.close > bar.open,
+    bodyTop: Number(yOf(Math.max(bar.open, bar.close)).toFixed(1)),
+    bodyHeight: Number(Math.max(1.5, Math.abs(yOf(bar.open) - yOf(bar.close))).toFixed(1)),
+    wickTop: Number(yOf(bar.high).toFixed(1)),
+    wickBottom: Number(yOf(bar.low).toFixed(1)),
+  }))
+  const maLines = [3, 5, 8].map((window, lineIndex) => {
+    const points: string[] = []
+    for (let index = window - 1; index < closes.length; index++) {
+      const slice = closes.slice(index - window + 1, index + 1)
+      const average = slice.reduce((sum, value) => sum + value, 0) / window
+      points.push(`${xOf(index).toFixed(1)},${yOf(average).toFixed(1)}`)
+    }
+    // 预览显示真实均线线色（MA 设置），不是预设色：改过的线与主图一致
+    return { color: appMaSettings.value.lines[lineIndex]?.color ?? chart.ma[lineIndex] ?? chart.ma[0], points: points.join(' ') }
+  })
+  const gridLines = [0, 0.25, 0.5, 0.75, 1].map(ratio => Number((padTop + ratio * plotHeight).toFixed(1)))
+  const axisLabels = [highest, (highest + lowest) / 2, lowest].map(value => ({
+    text: value.toFixed(2),
+    y: Number((yOf(value) + 3).toFixed(1)),
+  }))
+  return {
+    width, height, padLeft, padRight, candles, maLines, gridLines, axisLabels,
+    lastY: Number(yOf(closes[closes.length - 1]!).toFixed(1)),
+  }
+})
 const favoriteToolNames = ref(loadFavoriteTools(localStorage))
 const toolPreferences = ref<ToolStylePreferences>(loadToolStylePreferences(localStorage))
 const selectedTool = ref(favoriteToolNames.value[0] ?? DEFAULT_FAVORITE_TOOLS[0])
@@ -987,6 +1118,7 @@ function close(): void {
         <nav class="settings-nav" aria-label="设置类别">
           <button type="button" :class="{ selected: activeSection === 'defaults' }" @click="activeSection = 'defaults'">默认设置</button>
           <button type="button" :class="{ selected: activeSection === 'preferences' }" @click="activeSection = 'preferences'">偏好设置</button>
+          <button type="button" :class="{ selected: activeSection === 'theme' }" @click="activeSection = 'theme'">主题配色</button>
           <button type="button" :class="{ selected: activeSection === 'animation' }" @click="activeSection = 'animation'">动画效果</button>
           <button type="button" :class="{ selected: activeSection === 'data' }" @click="activeSection = 'data'">数据目录</button>
           <button type="button" :class="{ selected: activeSection === 'about' }" @click="activeSection = 'about'">关于与更新</button>
@@ -1109,6 +1241,105 @@ function close(): void {
           </div>
           <p v-if="shortcutError" class="error-text" role="alert">{{ shortcutError }}</p>
           <p v-if="shortcutSaved" class="settings-saved" role="status">{{ shortcutSaved }}</p>
+        </div>
+      </section>
+      <section v-if="activeSection === 'theme'" class="settings-section" aria-label="主题配色">
+        <h3>主题配色</h3>
+        <p class="settings-section-note">先选一套预设，再按需微调。改动即时生效并保存在本机浏览器，不上传服务器、不写入录像。涨跌方向色锁定红涨绿跌，K 线锁定阳线空心、阴线实心，这两项不可关闭。</p>
+        <div class="theme-presets" role="radiogroup" aria-label="预设主题">
+          <button
+            v-for="id in PRESET_ORDER" :key="id" type="button" role="radio"
+            :aria-checked="themeState.presetId === id ? 'true' : 'false'" :class="{ selected: themeState.presetId === id }"
+            @click="setPreset(id)"
+          >
+            <span class="theme-preset-swatches" aria-hidden="true">
+              <i :style="{ background: PRESETS[id].tokens.chart.background }"></i>
+              <i :style="{ background: PRESETS[id].tokens.chart.up }"></i>
+              <i :style="{ background: PRESETS[id].tokens.chart.down }"></i>
+              <i :style="{ background: PRESETS[id].tokens.chart.ma[0] }"></i>
+              <i :style="{ background: PRESETS[id].tokens.accent }"></i>
+            </span>
+            <strong>{{ PRESETS[id].name }}</strong>
+            <small>{{ PRESETS[id].description }}</small>
+          </button>
+        </div>
+        <div class="theme-preview-box">
+          <svg class="theme-preview" :viewBox="`0 0 ${themePreview.width} ${themePreview.height}`" role="img" aria-label="当前主题的图表配色预览">
+            <rect :width="themePreview.width" :height="themePreview.height" :fill="themeChart.background" />
+            <line
+              v-for="(y, index) in themePreview.gridLines" :key="`grid-${index}`"
+              :x1="themePreview.padLeft" :x2="themePreview.width - themePreview.padRight" :y1="y" :y2="y"
+              :stroke="themeChart.grid" stroke-width="1"
+            />
+            <g v-for="(candle, index) in themePreview.candles" :key="`candle-${index}`">
+              <line :x1="candle.x" :x2="candle.x" :y1="candle.wickTop" :y2="candle.wickBottom" :stroke="candle.up ? themeChart.up : themeChart.down" stroke-width="1" />
+              <rect
+                :x="candle.x - candle.width / 2" :y="candle.bodyTop" :width="candle.width" :height="candle.bodyHeight"
+                :fill="candle.up ? 'none' : themeChart.down" :stroke="candle.up ? themeChart.up : themeChart.down" stroke-width="1"
+              />
+            </g>
+            <polyline
+              v-for="(line, index) in themePreview.maLines" :key="`ma-${index}`"
+              :points="line.points" fill="none" :stroke="line.color" stroke-width="1.2"
+            />
+            <line
+              :x1="themePreview.padLeft" :x2="themePreview.width - themePreview.padRight" :y1="themePreview.lastY" :y2="themePreview.lastY"
+              :stroke="themeChart.crosshair" stroke-width="1" stroke-dasharray="4 4"
+            />
+            <text
+              v-for="label in themePreview.axisLabels" :key="`axis-${label.text}`"
+              :x="themePreview.width - themePreview.padRight + 4" :y="label.y" :fill="themeChart.axisText" font-size="9"
+            >{{ label.text }}</text>
+          </svg>
+          <div class="theme-preview-legend">
+            <span><i :style="{ background: themeChart.up }"></i>涨</span>
+            <span><i :style="{ background: themeChart.down }"></i>跌</span>
+            <span><i :style="{ background: themeChart.flat }"></i>平</span>
+            <span><i :style="{ background: themeAccent }"></i>界面主题色</span>
+          </div>
+        </div>
+        <div class="theme-group">
+          <h4>界面主题色</h4>
+          <p class="settings-section-note">影响按钮、选中态与焦点环等界面强调色，不改变图表涨跌配色。</p>
+          <div class="theme-color-row">
+            <label for="theme-accent">主题色</label>
+            <input id="theme-accent" type="color" :value="themeAccent" @input="onThemeAccentInput" />
+            <button v-if="themeState.overrides.accent" type="button" class="ghost-button" @click="clearAccent()">恢复预设</button>
+          </div>
+        </div>
+        <div class="theme-group">
+          <h4>图表配色</h4>
+          <p class="settings-section-note">上涨色只能在红系、下跌色只能在绿系色相范围内调整；选了范围外的颜色会自动拉回，方向不会反转。</p>
+          <div v-for="field in THEME_SCALAR_FIELDS" :key="field.key" class="theme-color-row">
+            <label :for="`theme-${field.key}`">
+              {{ field.label }}
+              <small v-if="field.hint">{{ field.hint }}</small>
+            </label>
+            <input :id="`theme-${field.key}`" type="color" :value="themeChart[field.key]" @input="onThemeScalarInput(field.key, $event)" />
+            <button v-if="themeScalarOverridden(field.key)" type="button" class="ghost-button" @click="clearChartColor(field.key)">恢复预设</button>
+          </div>
+        </div>
+        <div class="theme-group">
+          <h4>均线</h4>
+          <p class="settings-section-note">与公式工作台「均线设置」共用同一份线色：这里改的就是那里的颜色。预设色只套到没改过的线，周期仍在公式工作台里改。</p>
+          <div v-for="index in THEME_MA_INDEXES" :key="`ma-${index}`" class="theme-color-row">
+            <label :for="`theme-ma-${index}`">{{ themeMaLabel(index) }}</label>
+            <input :id="`theme-ma-${index}`" type="color" :value="themeMaColor(index)" @input="onThemeMaInput(index, $event)" />
+            <button v-if="themeMaOverridden(index)" type="button" class="ghost-button" @click="onThemeMaRestore(index)">恢复预设</button>
+          </div>
+        </div>
+        <div v-for="group in THEME_LINE_GROUPS" :key="group.key" class="theme-group">
+          <h4>{{ group.label }}</h4>
+          <p v-if="group.hint" class="settings-section-note">{{ group.hint }}</p>
+          <div v-for="(lineLabel, index) in group.lines" :key="`${group.key}-${index}`" class="theme-color-row">
+            <label :for="`theme-${group.key}-${index}`">{{ lineLabel }}</label>
+            <input :id="`theme-${group.key}-${index}`" type="color" :value="themeLineColor(group.key, index)" @input="onThemeLineInput(group.key, index, $event)" />
+            <button v-if="themeLineOverridden(group.key, index)" type="button" class="ghost-button" @click="clearChartLineColor(group.key, index)">恢复预设</button>
+          </div>
+        </div>
+        <div class="theme-actions">
+          <button type="button" class="ghost-button" :disabled="!themeHasOverrides" @click="resetOverrides()">清除全部自定义</button>
+          <button type="button" class="ghost-button" @click="resetTheme()">恢复默认主题</button>
         </div>
       </section>
       <section v-if="activeSection === 'animation'" class="settings-section settings-default-section" aria-label="动画效果">
@@ -1382,11 +1613,31 @@ function close(): void {
 .settings-saved { margin: 10px 0 0; font-size: var(--font-size-sm); color: #1d7a3d; }
 :global(body.dark .settings-saved){ color: #57bd7c; }
 .settings-actions { display: flex; gap: 10px; margin-top: 14px; }
+/* THEME-CUSTOM-01 主题配色分栏 */
+.theme-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 12px; }
+.theme-presets button { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 6px; background: var(--control-background, #f7faf9); color: var(--text-primary, #1c2733); text-align: left; cursor: pointer; }
+.theme-presets button.selected { border-color: var(--color-accent, #2b8b99); box-shadow: inset 0 0 0 1px var(--color-accent, #2b8b99); }
+.theme-presets strong { font-size: var(--font-size-md); }
+.theme-presets small { font-size: var(--font-size-xs); color: var(--text-secondary, #51637a); line-height: 1.5; }
+.theme-preset-swatches { display: flex; gap: 3px; }
+.theme-preset-swatches i { width: 18px; height: 18px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 3px; }
+.theme-preview-box { margin: 0 0 12px; padding: 8px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 6px; background: var(--control-background, #f7faf9); }
+.theme-preview { display: block; width: 100%; height: auto; border-radius: 4px; }
+.theme-preview-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; font-size: var(--font-size-xs); color: var(--text-secondary, #51637a); }
+.theme-preview-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.theme-preview-legend i { width: 12px; height: 12px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 2px; }
+.theme-group { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--surface-border, #eef2f6); }
+.theme-group h4 { margin: 0 0 4px; font-size: var(--font-size-md); }
+.theme-color-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px auto; align-items: center; gap: 8px; min-height: 32px; }
+.theme-color-row label { display: flex; flex-direction: column; gap: 1px; font-size: var(--font-size-sm); color: var(--text-secondary, #51637a); }
+.theme-color-row label small { font-size: var(--font-size-2xs); color: var(--text-muted, #7b8794); }
+.theme-color-row input[type="color"] { width: 44px; height: 26px; padding: 1px; border: 1px solid var(--surface-border, #d8e0e8); border-radius: 4px; background: var(--surface-background, #fff); }
+.theme-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 @media (max-width: 640px) {
   .settings-panel { width: calc(100vw - 24px); height: min(680px, calc(100dvh - 24px)); min-height: min(520px, calc(100dvh - 24px)); padding: 14px; }
   .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
   .settings-layout.has-save-footer { grid-template-rows: auto minmax(0, 1fr) auto; }
-  .settings-nav { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: static; }
+  .settings-nav { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); position: static; }
   .settings-content { grid-column: 1; grid-row: 2; }
   .settings-save-footer { grid-column: 1; grid-row: 3; grid-template-columns: minmax(0, 1fr) 140px; }
   .settings-nav button { text-align: center; padding: 8px 5px; }

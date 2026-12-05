@@ -3,7 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { init, dispose, utils, registerIndicator, getSupportedIndicators, type Chart, type IndicatorCreate, type DataLoadMore, type KLineData, type OverlayCreate, type OverlayCreateFiguresCallbackParams, type OverlayEvent, type Overlay, type Coordinate, type Point } from 'klinecharts'
 import '../overlays'
 import '../indicators'
-import { builtinLineStyles, chartStyles, theme, DRAW_DEFAULT_COLOR } from '../theme'
+import { setIndicatorBarPalette } from '../indicators'
+import { builtinLineStyles, chartPalette, chartStyles, themedDirectionColor, theme, themeState } from '../theme'
 import { appKdjSubchart, appVolSubchart, appMacdSubchart } from '../appSettings'
 import { trainingSettingsOpen } from '../settingsPanel'
 import { formulaStudioOpen } from '../formulaStudioPanel'
@@ -41,6 +42,9 @@ import { buildPlotRows, paintFormulaRows, plotColor, plotLayers, type PlotRow, t
 import { formulaIndicatorName, formulaPaneIdsOf, isFormulaIndicatorName, paneHeightsForCapture, type FormulaChartRender } from '../formulaIndicators'
 
 registerDrawingOverlays()
+
+// THEME-CUSTOM-01：MACD 柱配色由本组件注入（indicators.ts 保持零外部依赖，供隔离加载器执行）
+setIndicatorBarPalette(chartPalette())
 
 const props = withDefaults(defineProps<{
   bars: Bar[]
@@ -568,7 +572,7 @@ function actualPaneId(name: string): string {
 // 回放 paneHeights 守卫按 pane 存在与否自动适用（目标窗格不存在即跳过，不写回主图）。
 type ToggleableIndicator = 'VOL' | 'MACD' | 'KDJ'
 const SUBCHART_PREFS: Record<ToggleableIndicator, { enabled: () => boolean; mount: () => void }> = {
-  VOL: { enabled: () => appVolSubchart.value, mount: () => { chart!.createIndicator({ name: 'VOL', styles: { bars: [{ upColor: '#ef4444', downColor: '#16a34a', noChangeColor: '#94a3b8' }] } }, false) } },
+  VOL: { enabled: () => appVolSubchart.value, mount: () => { const palette = chartPalette(); chart!.createIndicator({ name: 'VOL', styles: { bars: [{ upColor: palette.up, downColor: palette.down, noChangeColor: palette.flat }] } }, false) } },
   MACD: { enabled: () => appMacdSubchart.value, mount: () => { chart!.createIndicator({ name: 'MACD', styles: builtinLineStyles('MACD', theme.value) }, false) } },
   KDJ: { enabled: () => appKdjSubchart.value, mount: () => { chart!.createIndicator({ name: 'KDJ', styles: builtinLineStyles('KDJ', theme.value) }, false) } },
 }
@@ -1125,7 +1129,7 @@ function restoreDrawings(items: Drawing[], resetHistory = false): void {
     // 样式逐条保留保存时值（M2-DRAWING-01 缺陷②）：编辑/撤销重做/刷新回读不得被会话默认
     // 覆盖；工具偏好与箭头语义色只兜底无样式旧数据，默认样式仅用于新建（watch drawTool）。
     const fallbackStyle = item.name === 'bullArrow' || item.name === 'bearArrow'
-      ? { line: { color: item.name === 'bullArrow' ? '#ef4444' : '#16a34a' } }
+      ? { line: { color: item.name === 'bullArrow' ? chartPalette().up : chartPalette().down } }
       : configuredOverlayStyle(item.name)
     const id = chart.createOverlay({ ...item, styles: item.styles ?? fallbackStyle, paneId: actualPaneId(item.paneId), ...drawingEvents(), mode: props.magnet ?? 'weak_magnet', lock: props.readOnly, ignoreEvent: props.readOnly } as OverlayCreate)
     if (item.name === 'polyline' && id) {
@@ -1417,7 +1421,7 @@ function applyLastPriceStyle(): void {
   if (!chart) return
   const last = props.bars.at(-1)
   const prev = props.bars.at(-2)
-  const color = hasPhasePrice(props.currentPrice) ? currentPriceColor() : phasePriceColor(last?.close, prev?.close)
+  const color = hasPhasePrice(props.currentPrice) ? currentPriceColor() : themedDirectionColor(phasePriceColor(last?.close, prev?.close))
   // 有阶段执行价时，阶段线负责唯一的线体和轴标签；内置最新价只在没有阶段价时使用。
   const showLastMark = !hasPhasePrice(props.currentPrice)
   chart.setStyles({ candle: { priceMark: { last: { show: showLastMark, upColor: color, downColor: color, noChangeColor: color, text: { color: '#ffffff' } } } } })
@@ -1433,7 +1437,7 @@ function configurePhasePriceRange(): void {
 }
 
 function currentPriceColor(): string {
-  return phasePriceColor(props.currentPrice, props.previousClose)
+  return themedDirectionColor(phasePriceColor(props.currentPrice, props.previousClose))
 }
 
 const markerLayer = ref<InstanceType<typeof TradeMarkers> | null>(null)
@@ -1939,7 +1943,9 @@ function onWheel(event: WheelEvent): void {  event.preventDefault()
 
 // CHART-ZOOM-01：关闭 klinecharts 内置键盘热键（其 Shift+←/→ 会与应用平移快捷键重复执行）——应用快捷键系统唯一权威
 onMounted(() => { if (!host.value) return;
-  chart = init(host.value, { locale: 'zh-CN', timezone: 'Asia/Shanghai', styles: chartStyles(theme.value), hotkey: { enabled: false } }) as RuntimeChart | null; if (!chart) return; const layout = (chart as unknown as { _chartStore?: { getLayoutOptions?: () => { barSpaceLimit?: { min?: number; max?: number } } } })._chartStore?.getLayoutOptions?.(); if (layout?.barSpaceLimit) { layout.barSpaceLimit.min = 0.1; layout.barSpaceLimit.max = BAR_SPACE_MAX; } chart.setSymbol({ ticker: 'training', pricePrecision: 2, volumePrecision: 0 }); chart.setPeriod({ type: 'day', span: 1 }); chart.setOffsetRightDistance(RIGHT_MARGIN); chart.setZoomEnabled(false); chart.setLeftMinVisibleBarCount(MIN_COUNT); chart.setRightMinVisibleBarCount(1); chart.createIndicator({ name: 'MA', calcParams: [25, 60, 144], paneId: 'candle_pane', styles: { lines: [{ color: '#f5a623' }, { color: '#54b8cc' }, { color: '#c793e0' }] } }, true); applySubchartPanes(); applyFormulaIndicators(); void nextTick(sizeInitialTrainingPanes); chart.subscribeAction('onVisibleRangeChange', () => { cancelStatisticsGesture(); emit('visibleCount', visibleCount()); updateAnchorDots(); scheduleChartCapture() }); chart.subscribeAction('onCrosshairChange', onCrosshairAction); host.value.addEventListener('mouseleave', hideHoverCard); host.value.addEventListener('wheel', onWheel, { passive: false }); host.value.addEventListener('pointerdown', onPointerDown, true); host.value.addEventListener('mousedown', onHostMouseDown, true); host.value.addEventListener('mousedown', onHostMouseDownBubble, false); host.value.addEventListener('dblclick', onPaneDblClick); host.value.addEventListener('contextmenu', suppressNativeContextMenu); window.addEventListener('pointermove', onPointerMove); window.addEventListener('pointerup', onPointerUp); window.addEventListener('wheel', onGlobalWheelCancel, true); window.addEventListener('pointercancel', onTimeAxisPanCancel); window.addEventListener('blur', cancelTimeAxisPan); window.addEventListener('keydown', onPanelKeydown, true); window.addEventListener('pointerdown', onGlobalPointerDown, true); feedData(); resetView(false); if (import.meta.env.MODE === 'journey') { (window as unknown as { __trainerChart?: unknown }).__trainerChart = { measurement: () => measurementRange.value ? { from: measurementRange.value.from, to: measurementRange.value.to, count: measurementRange.value.to - measurementRange.value.from + 1 } : null, overlayCount: (name?: string) => chart!.getOverlays(name ? { name } : {}).filter(overlay => !overlay.isDrawing()).length, selectedCount: () => multiSelectedIds.value.length, mode: () => ({ draw: props.drawTool ?? null, multiSelect: props.multiSelect ?? false, axisScaleDrag }), yRange: () => (chart!.getYAxes({ paneId: 'candle_pane' })[0] as unknown as { getRange: () => unknown } | undefined)?.getRange?.() ?? null, hitTest: (clientX: number, clientY: number) => { hostRect = host.value?.getBoundingClientRect() ?? null; return hitTestUserOverlay(clientX, clientY)?.id ?? null }, overlayInfo: (index: number) => { const o = (chart!.getOverlays() as unknown as Array<{ id: string; paneId: string; styles?: { line?: { color?: string } } }>)[index]; return o ? { id: o.id, paneId: o.paneId, lineColor: o.styles?.line?.color ?? null } : null }, singleSelected: () => selectedOverlayId.value, clickSelectedId: () => ((chart as unknown as { getChartStore: () => { getClickOverlayInfo: () => { overlay: { id: string } | null } } }).getChartStore().getClickOverlayInfo()?.overlay?.id ?? null) } } })
+  chart = init(host.value, { locale: 'zh-CN', timezone: 'Asia/Shanghai', styles: chartStyles(theme.value), hotkey: { enabled: false } }) as RuntimeChart | null; if (!chart) return; const layout = (chart as unknown as { _chartStore?: { getLayoutOptions?: () => { barSpaceLimit?: { min?: number; max?: number } } } })._chartStore?.getLayoutOptions?.(); if (layout?.barSpaceLimit) { layout.barSpaceLimit.min = 0.1; layout.barSpaceLimit.max = BAR_SPACE_MAX; } chart.setSymbol({ ticker: 'training', pricePrecision: 2, volumePrecision: 0 }); chart.setPeriod({ type: 'day', span: 1 }); chart.setOffsetRightDistance(RIGHT_MARGIN); chart.setZoomEnabled(false); chart.setLeftMinVisibleBarCount(MIN_COUNT); chart.setRightMinVisibleBarCount(1); // MA 的周期与线色一律由 applyMaSettings() 从「MA 设置」写入（主题页改的也是那份数据），
+// 建实例时不再写死颜色，避免出现第二份无处生效的均线配色。
+chart.createIndicator({ name: 'MA', calcParams: [25, 60, 144], paneId: 'candle_pane' }, true); applySubchartPanes(); applyFormulaIndicators(); void nextTick(sizeInitialTrainingPanes); chart.subscribeAction('onVisibleRangeChange', () => { cancelStatisticsGesture(); emit('visibleCount', visibleCount()); updateAnchorDots(); scheduleChartCapture() }); chart.subscribeAction('onCrosshairChange', onCrosshairAction); host.value.addEventListener('mouseleave', hideHoverCard); host.value.addEventListener('wheel', onWheel, { passive: false }); host.value.addEventListener('pointerdown', onPointerDown, true); host.value.addEventListener('mousedown', onHostMouseDown, true); host.value.addEventListener('mousedown', onHostMouseDownBubble, false); host.value.addEventListener('dblclick', onPaneDblClick); host.value.addEventListener('contextmenu', suppressNativeContextMenu); window.addEventListener('pointermove', onPointerMove); window.addEventListener('pointerup', onPointerUp); window.addEventListener('wheel', onGlobalWheelCancel, true); window.addEventListener('pointercancel', onTimeAxisPanCancel); window.addEventListener('blur', cancelTimeAxisPan); window.addEventListener('keydown', onPanelKeydown, true); window.addEventListener('pointerdown', onGlobalPointerDown, true); feedData(); resetView(false); if (import.meta.env.MODE === 'journey') { (window as unknown as { __trainerChart?: unknown }).__trainerChart = { measurement: () => measurementRange.value ? { from: measurementRange.value.from, to: measurementRange.value.to, count: measurementRange.value.to - measurementRange.value.from + 1 } : null, overlayCount: (name?: string) => chart!.getOverlays(name ? { name } : {}).filter(overlay => !overlay.isDrawing()).length, selectedCount: () => multiSelectedIds.value.length, mode: () => ({ draw: props.drawTool ?? null, multiSelect: props.multiSelect ?? false, axisScaleDrag }), yRange: () => (chart!.getYAxes({ paneId: 'candle_pane' })[0] as unknown as { getRange: () => unknown } | undefined)?.getRange?.() ?? null, hitTest: (clientX: number, clientY: number) => { hostRect = host.value?.getBoundingClientRect() ?? null; return hitTestUserOverlay(clientX, clientY)?.id ?? null }, overlayInfo: (index: number) => { const o = (chart!.getOverlays() as unknown as Array<{ id: string; paneId: string; styles?: { line?: { color?: string } } }>)[index]; return o ? { id: o.id, paneId: o.paneId, lineColor: o.styles?.line?.color ?? null } : null }, singleSelected: () => selectedOverlayId.value, clickSelectedId: () => ((chart as unknown as { getChartStore: () => { getClickOverlayInfo: () => { overlay: { id: string } | null } } }).getChartStore().getClickOverlayInfo()?.overlay?.id ?? null) } } })
 onUnmounted(() => { cancelChartCapture(); cancelReplayRestore(); cancelViewportOperation(); cancelHoverTimer(); host.value?.removeEventListener('wheel', onWheel); host.value?.removeEventListener('mouseleave', hideHoverCard); host.value?.removeEventListener('pointerdown', onPointerDown, true); host.value?.removeEventListener('mousedown', onHostMouseDown, true); host.value?.removeEventListener('mousedown', onHostMouseDownBubble, false); host.value?.removeEventListener('dblclick', onPaneDblClick); host.value?.removeEventListener('contextmenu', suppressNativeContextMenu); window.removeEventListener('pointermove', onPointerMove); window.removeEventListener('pointerup', onPointerUp); window.removeEventListener('wheel', onGlobalWheelCancel, true); window.removeEventListener('pointercancel', onTimeAxisPanCancel); window.removeEventListener('blur', cancelTimeAxisPan); window.removeEventListener('keydown', onPanelKeydown, true); window.removeEventListener('pointerdown', onGlobalPointerDown, true); if (host.value) dispose(host.value); chart = null })
 // 画线模式机：工具激活＝创建无 points 的 overlay 进入库内交互取点（step 模式，逐点点击）；
 // 取点期间锁定拖拽平移，避免取点与视图平移互相干扰；退出/切换工具前取消未完成的取点。
@@ -2007,7 +2013,7 @@ watch(() => props.drawTool, tool => {
       mode: props.magnet ?? 'weak_magnet',
       styles: configuredOverlayStyle(tool),
       extendData: configuredOverlayText(tool),
-      ...(tool === 'bullArrow' || tool === 'bearArrow' ? { styles: { line: { color: tool === 'bullArrow' ? '#ef4444' : '#16a34a' } } } : {}),
+      ...(tool === 'bullArrow' || tool === 'bearArrow' ? { styles: { line: { color: tool === 'bullArrow' ? chartPalette().up : chartPalette().down } } } : {}),
       ...drawingEvents(),
     })
   } else {
@@ -2071,7 +2077,7 @@ function openEditPanel(targetIds: string[], x: number, y: number): void {
     forms.push({
       id,
       label: labelBase + (cnNums[n - 1] ?? String(n)),
-      color: annotation?.color ?? line.color ?? DRAW_DEFAULT_COLOR,
+      color: annotation?.color ?? line.color ?? chartPalette().draw,
       size: line.size ?? 1,
       style: (line.style ?? 'dashed') === 'dashed' ? ((line.dashedValue?.[0] ?? 4) <= 3 ? 'dotted' : 'dashed') : 'solid',
       values: overlay.points.map(point => Number((point.value ?? 0).toFixed(2))).slice(0, overlay.name.startsWith('horizontal') ? 1 : undefined),
@@ -2138,7 +2144,7 @@ function openTextPanel(id: string, isNew = false): void {
   const data = overlay.extendData as Partial<TextForm> | undefined
   const point = overlayHitGeometry(overlay as unknown as OverlayLike).anchors[0] ?? { x: 40, y: 40 }
   const rect = host.value.getBoundingClientRect()
-  textPanel.value = { id, isNew, x: clampToHost(point.x + 16, 280, rect.width), y: clampToHost(point.y, 300, rect.height), text: data?.text ?? '', color: data?.color ?? DRAW_DEFAULT_COLOR, size: data?.size ?? 14, bold: data?.bold ?? false, italic: data?.italic ?? false }
+  textPanel.value = { id, isNew, x: clampToHost(point.x + 16, 280, rect.width), y: clampToHost(point.y, 300, rect.height), text: data?.text ?? '', color: data?.color ?? chartPalette().draw, size: data?.size ?? 14, bold: data?.bold ?? false, italic: data?.italic ?? false }
   ctxMenu.value = null
   editPanel.value = null
   emit('panelChange', true)
@@ -2579,6 +2585,25 @@ watch(theme, value => {
     }
   }
 })
+// THEME-CUSTOM-01：预设切换或逐项自定义后重涂图表、VOL 柱与内置指标线（颜色在 theme.ts 覆盖层解析）
+watch(themeState, () => {
+  if (!chart) return
+  const mode = theme.value
+  const palette = chartPalette(mode)
+  // 先注入配色再重设样式：MACD 柱的 styles 回调在重绘时读模块级配色
+  setIndicatorBarPalette(palette)
+  chart.setStyles(chartStyles(mode))
+  applyLastPriceStyle()
+  for (const { paneId } of chart.getIndicators({ name: 'VOL' })) {
+    chart.overrideIndicator({ name: 'VOL', paneId, styles: { bars: [{ upColor: palette.up, downColor: palette.down, noChangeColor: palette.flat }] } })
+  }
+  for (const name of ['MACD', 'KDJ'] as const) {
+    for (const { paneId } of chart.getIndicators({ name })) {
+      chart.overrideIndicator({ name, paneId, styles: builtinLineStyles(name, mode) })
+    }
+  }
+  refreshMarks()
+})
 // CHART-INVERT-01 多空反转开关切换：立即重喂全序列（真实 ⇄ 镜像显示域），既有画线先按
 // **切换前**显示域快照（drawingsAt(wasBasis) 反解到真实价）捕获，重喂后原样恢复
 // （restoreDrawings 按新显示域镜像喂入）。快照为空（无画线）时无需恢复；周期面不重建
@@ -2759,6 +2784,10 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
 .hover-card-value.pct-up { color: #ef4444; font-weight: 600; }
 .hover-card-value.pct-down { color: #16a34a; font-weight: 600; }
 .hover-card-value.pct-flat { color: #94a3b8; font-weight: 600; }
+/* THEME-CUSTOM-01：上方三行是冻结默认字面量（经典预设零漂移）；主题令牌经 CSS 变量在其后覆盖 */
+.hover-card-value.pct-up { color: var(--color-up-chart, #ef4444); }
+.hover-card-value.pct-down { color: var(--color-down-chart, #16a34a); }
+.hover-card-value.pct-flat { color: var(--color-flat-chart, #94a3b8); }
 .select-rect { display: none; position: absolute; top: 0; height: 100%; border: 1px solid #2563eb; background: rgba(37,99,235,.08); pointer-events: none; z-index: 5; }
 /* CHART-INVERT-01 水印已按用户 2026-10-28 验收整改移除：镜像态图面与正常模式完全一致 */
 .ctx-menu { position: absolute; z-index: 8; display: grid; min-width: 128px; padding: 5px; background: var(--material-float-bg, #fff); border: 1px solid var(--hairline, #dfe5eb); border-radius: 10px; box-shadow: var(--shadow-float, 0 4px 16px rgba(15,23,42,.14)); -webkit-backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); backdrop-filter: blur(var(--material-blur-strong, 0px)) saturate(var(--material-saturate, 100%)); }
