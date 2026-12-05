@@ -1,5 +1,5 @@
 import type { Timeframe } from '../tdx/kline.js'
-import type { FormulaEngineModule } from './engine.js'
+import type { EngineResult, FormulaEngineModule } from './engine.js'
 import { futureFunctionsOf, validationErrorOf } from './engine.js'
 import type { AuxiliaryFormulaInput, FormulaDialect, FormulaBar, FormulaEvaluationResult, FormulaParameterDefinition, FormulaValidationResult } from './types.js'
 
@@ -16,6 +16,8 @@ export interface EvaluateBarsInput {
   parameterOverrides?: unknown
   limit: number
   warnings?: string[]
+  /** M9-IDE-02: independent preview may skip statements with unavailable runtime data. */
+  previewCompatibility?: boolean
 }
 
 /** 词法/语法与参数声明检查、未来函数静态标记；不做求值、不写数据。 */
@@ -43,6 +45,7 @@ export function evaluateOnBars(engine: FormulaEngineModule, input: EvaluateBarsI
   if (input.stockContext) options.stockContext = input.stockContext
   if (input.parameters !== undefined) options.parameters = input.parameters
   if (input.parameterOverrides !== undefined) options.parameterOverrides = input.parameterOverrides
+  if (input.previewCompatibility ?? input.contextMode === 'standalone') options.previewCompatibility = true
   const inspect = (failure?:unknown) => instance.inspectDependencies(input.source,options,failure,input.bars.at(-1))
   if (!input.bars.length) return {ok:false,error:{kind:'runtime',message:'没有可求值的行情数据'},warnings,dependencies:inspect()}
   let result
@@ -58,6 +61,9 @@ export function evaluateOnBars(engine: FormulaEngineModule, input: EvaluateBarsI
     return { date, timestamp:bar.timestamp, plotTimestamp:Number.isFinite(stamp) ? stamp : bar.timestamp, up:bar.close >= bar.open }
   })
   const plot = instance.projectPlot(result, bars.map(b => b.plotTimestamp), input.limit)
+  // Runtime warnings are optional on the engine contract; older bundled engines omit them.
+  const runtimeWarnings = (result as EngineResult & { warnings?: string[] }).warnings ?? []
   return { ok:true, dependencies:inspect(), outputs:plot.outputs, drawings:plot.drawings, bars:bars.slice(-input.limit),
-    futureFunctions:futureFunctionsOf(engine, input.source), warnings:[...warnings, ...plot.warnings] }
+    futureFunctions:futureFunctionsOf(engine, input.source),
+    warnings:[...new Set([...warnings, ...runtimeWarnings, ...plot.warnings])] }
 }

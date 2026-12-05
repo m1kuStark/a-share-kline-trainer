@@ -81,6 +81,9 @@ export class Interpreter {
   // FINANCE identifiers and explicit TDX EMA periods accept pure fixed expressions, never observed series.
   private readonly pointwiseLocals = new Map<string, number>();
   private readonly constantLocals = new Map<string, number>();
+  // Output names that only produced drawing events and therefore have no numeric
+  // series; compatibility previews skip later arithmetic on them instead of throwing.
+  private readonly previewDrawingOnlyNames = new Set<string>();
   private readonly builtins: BuiltinIndicatorProvider;
   private context: ExecutionContext;
 
@@ -96,11 +99,51 @@ export class Interpreter {
   /**
    * Execute a program (root AST node)
    * @param program - Program AST node
+   * @param options - Preview compatibility skips a statement whose runtime data is
+   *   unavailable and records a warning; strict evaluation remains the default.
+   * @returns Compatibility warnings in statement order (empty unless enabled)
    */
-  visitProgram(program: Program): void {
-    for (const statement of program.body) {
-      this.visitStatement(statement);
+  visitProgram(program: Program, options?: { continueOnError?: boolean }): string[] {
+    const warnings: string[] = [];
+    const skippedNames = new Set<string>();
+    for (let index = 0; index < program.body.length; index += 1) {
+      const statement = program.body[index];
+      if (!options?.continueOnError) {
+        this.visitStatement(statement);
+        continue;
+      }
+      try {
+        this.visitStatement(statement);
+      } catch (error) {
+        // Only unavailable data/context may be skipped. Syntax-like or structural
+        // errors (reference cycles, invalid arguments) must stay fatal.
+        if (error instanceof MissingFormulaDependency) {
+          const declared = statement as VariableDeclaration | OutputDeclaration;
+          if (declared.type === NodeType.VariableDeclaration || declared.type === NodeType.OutputDeclaration) {
+            skippedNames.add(declared.name);
+          }
+          warnings.push(`兼容预览：第 ${index + 1} 条语句未执行（${error.field}：${error.message}）`);
+          continue;
+        }
+        // A name defined by a skipped statement is unavailable downstream; skip
+        // only that exact identifier, never a misspelled or undeclared one.
+        const undefinedName = error instanceof Error
+          ? /^Undefined identifier: (.+)$/.exec(error.message)?.[1]
+          : undefined;
+        const drawingOnly = undefinedName !== undefined && this.previewDrawingOnlyNames.has(undefinedName);
+        if (undefinedName && (skippedNames.has(undefinedName) || drawingOnly)) {
+          const declared = statement as VariableDeclaration | OutputDeclaration;
+          if (declared.type === NodeType.VariableDeclaration || declared.type === NodeType.OutputDeclaration) {
+            skippedNames.add(declared.name);
+          }
+          const reason = drawingOnly ? `依赖 ${undefinedName} 只有绘制结果、没有数值序列` : `依赖 ${undefinedName} 来自已跳过的语句`;
+          warnings.push(`兼容预览：第 ${index + 1} 条语句未执行（${reason}）`);
+          continue;
+        }
+        throw error;
+      }
     }
+    return warnings;
   }
 
   /**
@@ -209,6 +252,7 @@ export class Interpreter {
     if (this.isDrawingEventArray(value)) {
       if (node.style) this.applyStatementStyle(value, node.style);
       this.context.addDrawings(value);
+      this.previewDrawingOnlyNames.add(node.name);
       return;
     }
     const numericValue = this.expectNumberArray(value, node.name);
@@ -418,6 +462,20 @@ export class Interpreter {
     const functionName = node.name.toUpperCase();
     if (functionName === 'FROMOPEN' && node.arguments.length !== 0) throw new Error(`FROMOPEN expects 0 arguments, got ${node.arguments.length}`);
     this.checkIntradayField(functionName);
+    // 固定位置文字是纯绘制指令：训练器没有窗格坐标，按“接受但不显示”处理，
+    // 不伪造文字，也不因为文字参数里的板块/财务数据缺失而阻断数值预览。
+    if (functionName === 'DRAWTEXT_FIX' || functionName === 'DRAWNUMBER_FIX') {
+      // TDX fixed-position text takes 5 args; DRAWNUMBER_FIX is documented with 5
+      // (condition, x, y, type, number) and some formulas omit the type.
+      const valid = functionName === 'DRAWTEXT_FIX'
+        ? node.arguments.length === 5
+        : node.arguments.length === 4 || node.arguments.length === 5;
+      if (!valid) {
+        const expected = functionName === 'DRAWTEXT_FIX' ? '5' : '4 or 5';
+        throw new Error(`${functionName} expects ${expected} arguments, got ${node.arguments.length}`);
+      }
+      return this.markDrawingEvents([]);
+    }
     if (functionName === 'FINANCE') {
       if (node.arguments.length !== 1) throw new Error(`FINANCE expects 1 argument, got ${node.arguments.length}`);
       const id = this.scalarOperand(node.arguments[0], true);
@@ -772,6 +830,15 @@ export class Interpreter {
           throw new Error(`FILTER expects 2 arguments, got ${args.length}`);
         }
         return functions.FILTER(values[0], this.getConstantValue(values[1]));
+        }
+
+      case 'FILTERX':
+        {
+        const values = numericArgs();
+        if (args.length !== 2) {
+          throw new Error(`FILTERX expects 2 arguments, got ${args.length}`);
+        }
+        return functions.FILTERX(values[0], this.getConstantValue(values[1]));
         }
 
       case 'NOT':
@@ -1211,6 +1278,20 @@ export class Interpreter {
         return this.textOperand(args[0], functionName) + this.textOperand(args[1], functionName);
         }
 
+      case 'VAR2STR':
+      case 'CON2STR':
+        {
+        // TDX 数值转文本：取序列末值并按固定小数位格式化，供 DRAWTEXT/STRCAT 使用。
+        if (args.length !== 2) {
+          throw new Error(`${functionName} expects 2 arguments, got ${args.length}`);
+        }
+        const numeric = this.expectNumberArray(args[0], `${functionName} argument 1`);
+        const decimals = this.getConstantValue(this.expectNumberArray(args[1], `${functionName} argument 2`));
+        if (!Number.isFinite(decimals) || decimals < 0 || decimals > 6) throw new Error(`${functionName} 小数位必须是 0-6 的固定整数`);
+        const latest = numeric.length ? numeric[numeric.length - 1] : NaN;
+        return Number.isFinite(latest) ? latest.toFixed(Math.trunc(decimals)) : '';
+        }
+
       case 'STICKLINE':
         if (args.length !== 5) {
           throw new Error(`STICKLINE expects 5 arguments, got ${args.length}`);
@@ -1344,6 +1425,12 @@ export class Interpreter {
   }
 
   private visitStringLiteral(node: StringLiteral): string {
+    // TDX external-index references are written as quoted symbols ("999999$CLOSE").
+    // They are data, not text; without a provider they must not become a string that
+    // later breaks numeric arithmetic with an opaque "binary left operand" error.
+    if (/^\d{6}\$[A-Za-z]+$/.test(node.value)) {
+      throw new MissingFormulaDependency(node.value, `外部指数引用 ${node.value} 未接入：当前上下文没有其他证券或指数的行情`);
+    }
     return node.value;
   }
 
@@ -1547,6 +1634,22 @@ export class Interpreter {
     return this.markDrawingEvents(drawings);
   }
 
+  /** Completed daily bars have a full 240-minute session; weekly/monthly never invent an intraday clock. */
+  /** TDX TR: max(H-L, |prevC-H|, |prevC-L|); the first bar has no previous close. */
+  private trueRange(): number[] {
+    const high = this.context.getMarketDataField('HIGH');
+    const low = this.context.getMarketDataField('LOW');
+    const close = this.context.getMarketDataField('CLOSE');
+    return high.map((value, index) => {
+      const previousClose = index > 0 ? close[index - 1] : NaN;
+      const ranges = [value - low[index]];
+      if (Number.isFinite(previousClose)) {
+        ranges.push(Math.abs(previousClose - value), Math.abs(previousClose - low[index]));
+      }
+      return Math.max(...ranges);
+    });
+  }
+
   private checkIntradayField(name: string): void {
     if (name === 'FROMOPEN' && this.context.dialect === 'tdx-a-share-v1') {
       this.missingClock();
@@ -1609,6 +1712,9 @@ export class Interpreter {
       return value;
     }
 
+    // TDX TR (true range) is a builtin indicator used without parentheses.
+    if (upperName === 'TR') return this.trueRange();
+
     const parameter = this.context.getParameter(name);
     if (parameter !== undefined) return new Array<number>(this.context.getDataLength()).fill(parameter);
 
@@ -1633,6 +1739,9 @@ export class Interpreter {
     if (builtinLine) return this.resolveIndicatorLine(builtinLine[0], builtinLine[1], this.context.getMarketData(),
       'DAY', this.context.getCrossPeriodResolver());
 
+    if (upperName === 'HY_INDEXADV' || upperName === 'HY_INDEXDEC') {
+      throw new MissingFormulaDependency(upperName, `${name} 需要行业成分当日涨跌家数，当前上下文未提供板块宽度数据`);
+    }
     if (['FROMOPEN','TOTALFZNUM','ZSBLOCK'].includes(upperName)) throw new MissingFormulaDependency(upperName, `Undefined identifier: ${name}`);
     throw new Error(`Undefined identifier: ${name}`);
   }

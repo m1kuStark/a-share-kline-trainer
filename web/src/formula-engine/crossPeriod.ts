@@ -85,6 +85,12 @@ export interface FormulaEvaluationOptions {
   builtinIndicators?: BuiltinIndicatorProvider;
   /** M9-03 patch: market context of the evaluated stock (FINANCE/NAMELIKE/CODELIKE/HYBLOCK/HY_INDEX family). */
   stockContext?: StockContext;
+  /**
+   * M9-IDE-02: statement-level compatibility for the independent preview only.
+   * A statement whose runtime dependency is unavailable is skipped with a warning
+   * instead of aborting the whole formula. Never enabled for training, charts, saving or scans.
+   */
+  previewCompatibility?: boolean;
 }
 
 /** Resolver injected by FormulaEngine for cross-period / cross-formula references (M9-02). */

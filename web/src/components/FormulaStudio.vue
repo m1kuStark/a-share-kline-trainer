@@ -12,7 +12,7 @@ import { chartMacd } from '../indicators'
 import { buildStudioWindow, matchesStudioAxis, sourceLocation, studioInputBlock, STUDIO_LIMIT } from '../formulaStudio'
 import { diagnosticsForSource } from '../formulaEditorLanguage'
 import { appMaSettings, MA_MAX_PERIOD, MA_PRESETS, maPreset, maValidationError, saveMaSettings, type MaSettings } from '../maSettings'
-import { applyFormulaQuickFix, formulaQuickFixes, type FormulaQuickFix } from '../formulaQuickFix'
+import { applyFormulaQuickFix, applyFormulaQuickFixes, formulaQuickFixes, type FormulaQuickFix } from '../formulaQuickFix'
 import { formulaLibrary as items } from '../formulaLibraryChanges'
 import FormulaCodeEditor from './FormulaCodeEditor.vue'
 import FormulaPlotPreview from './FormulaPlotPreview.vue'
@@ -54,6 +54,8 @@ const previewVersion = ref(0)
 const previewHideDates = ref(false)
 const previewParameterNote = ref('')
 const previewCode = ref('600519')
+const documentKey = ref(0)
+const quickFixPreview = ref<{ title: string; before: string; after: string } | null>(null)
 const dependencies = ref<FormulaEvaluationResult['dependencies']>(undefined)
 const parameterRows = ref<ParameterDraft[]>([])
 const form = ref<{ name: string; description: string; placement: Placement; dialect: FormulaDialect; source: string; enabled: boolean }>({
@@ -106,9 +108,52 @@ function saveMa(): void {
 }
 // 一键修复：只改编辑器内容（可撤销），不写公式库。
 const quickFixes = computed(() => formulaQuickFixes(form.value.source))
+const quickFixGroups = computed(() => {
+  const groups = new Map<string, { id: string; title: string; fixes: FormulaQuickFix[] }>()
+  for (const fix of quickFixes.value) {
+    const existing = groups.get(fix.id)
+    if (existing) existing.fixes.push(fix)
+    else groups.set(fix.id, { id: fix.id, title: fix.title, fixes: [fix] })
+  }
+  return [...groups.values()]
+})
+function quickFixText(fix: FormulaQuickFix): string { return fix.replaceWith ?? fix.insert ?? '' }
 function applyQuickFix(fix: FormulaQuickFix): void {
-  if (editor.value) { editor.value?.applyEdit(fix.from, fix.to, fix.replaceWith ?? fix.insert ?? ''); return }
+  if (editor.value) { editor.value?.applyEdit(fix.from, fix.to, quickFixText(fix)); return }
   form.value.source = applyFormulaQuickFix(form.value.source, fix)
+}
+function applyQuickFixGroup(group: { fixes: FormulaQuickFix[] }): void {
+  if (editor.value) {
+    editor.value?.applyEdits(group.fixes.map(fix => ({ from: fix.from, to: fix.to, insert: quickFixText(fix) })))
+    return
+  }
+  form.value.source = applyFormulaQuickFixes(form.value.source, group.fixes)
+}
+function applyAllQuickFixes(): void {
+  if (editor.value) {
+    editor.value?.applyEdits(quickFixes.value.map(fix => ({ from: fix.from, to: fix.to, insert: quickFixText(fix) })))
+    return
+  }
+  form.value.source = applyFormulaQuickFixes(form.value.source, quickFixes.value)
+}
+function previewQuickFix(fix: FormulaQuickFix | undefined): void {
+  if (!fix) return
+  const source = form.value.source
+  const start = Math.max(0, fix.from - 36)
+  const end = Math.min(source.length, fix.to + 36)
+  const head = source.slice(start, fix.from)
+  const tail = source.slice(Math.min(fix.to, source.length), end)
+  const original = source.slice(fix.from, fix.to) || '（空位置）'
+  quickFixPreview.value = {
+    title: fix.title,
+    before: head + '⟦' + original + '⟧' + tail,
+    after: head + '⟦' + quickFixText(fix) + '⟧' + tail,
+  }
+  editor.value?.highlightRanges([{ from: fix.from, to: fix.to }])
+}
+function clearQuickFixPreview(): void {
+  quickFixPreview.value = null
+  editor.value?.clearHighlight()
 }
 const problems = computed(() => {
   const list: Array<{ key: string; severity: 'error' | 'warning'; message: string; line?: number; column?: number }> = []
@@ -255,6 +300,7 @@ function select(item: FormulaView): void {
   }
   parameterRows.value = (item.parameters ?? []).map(parameter => ({ ...parameter, id: ++nextParameterId, trial: '' }))
   resetTransientState()
+  documentKey.value++
   nextTick(() => editor.value?.focus())
 }
 function startNew(placement: Placement): void {
@@ -263,6 +309,7 @@ function startNew(placement: Placement): void {
   parameterRows.value = []
   resetTransientState()
   consoleTab.value = 'details'
+  documentKey.value++
   nextTick(() => editor.value?.focus())
 }
 function scheduleAutoValidate(): void {
@@ -440,9 +487,6 @@ onMounted(load)
 <template>
   <section class="formula-studio" aria-label="公式工作台">
     <header class="studio-head">
-      <button type="button" class="studio-back" :title="props.chartContext !== undefined ? '返回训练' : '返回'" @click="emit('close')">
-        <span aria-hidden="true">←</span> 返回
-      </button>
       <div class="studio-brand">
         <span class="studio-glyph" aria-hidden="true">Σ</span>
         <div>
@@ -453,7 +497,6 @@ onMounted(load)
       <div class="studio-context" :class="{ live: contextual }"><span class="context-dot" />{{ contextLabel }}</div>
       <div class="studio-head-actions">
         <button type="button" class="studio-btn" :disabled="busy || isBuiltin" @click="runValidate(false)">校验</button>
-        <button type="button" class="studio-btn" :disabled="busy" @click="runPreview">运行预览</button>
         <button type="button" class="studio-btn primary" :disabled="busy || form.source.trim() === ''" @click="save">保存</button>
       </div>
     </header>
@@ -524,7 +567,7 @@ onMounted(load)
         </div>
         <div class="editor-code">
           <FormulaCodeEditor
-            ref="editor" :model-value="form.source" :disabled="!canEditSource" :diagnostics="diagnostics"
+            ref="editor" :model-value="form.source" :document-key="documentKey" :disabled="!canEditSource" :diagnostics="diagnostics"
             :parameters="parameterNames" :formula-names="formulaNames" :builtin-indicators="['MACD', 'KDJ', 'VOL']"
             @update:model-value="updateSource" @cursor="onCursor" @save="save" @run="runPreview"
           />
@@ -552,11 +595,22 @@ onMounted(load)
                 <span v-if="problem.line" class="problem-at">第 {{ problem.line }} 行{{ problem.column ? ` 第 ${problem.column} 列` : '' }}</span>
               </button>
               <p v-if="problems.length === 0" class="console-empty">没有待处理的问题。编辑后会停顿 0.65 秒自动检查语法。</p>
-              <div v-if="quickFixes.length" class="quick-fixes">
-                <p class="quick-fix-head">可一键修复 {{ quickFixes.length }} 处（只改编辑器内容，可 Ctrl+Z 撤销，不会自动保存）</p>
-                <div v-for="fix in quickFixes" :key="fix.id + ':' + fix.from" class="quick-fix-row">
-                  <span class="quick-fix-text">{{ fix.title }}</span>
-                  <button type="button" class="studio-btn small" @click="applyQuickFix(fix)">一键修复</button>
+              <div v-if="quickFixGroups.length" class="quick-fixes" @mouseleave="clearQuickFixPreview">
+                <div class="quick-fix-head">
+                  <p>可一键修复 {{ quickFixes.length }} 处（只改编辑器内容，可 Ctrl+Z 撤销，不会自动保存）</p>
+                  <button type="button" class="studio-btn small" @click="applyAllQuickFixes">全部应用</button>
+                </div>
+                <div v-if="quickFixPreview" class="quick-fix-preview" aria-live="polite">
+                  <strong>{{ quickFixPreview.title }}</strong>
+                  <p><span>改前</span><code>{{ quickFixPreview.before }}</code></p>
+                  <p><span>改后</span><code>{{ quickFixPreview.after }}</code></p>
+                </div>
+                <div
+                  v-for="group in quickFixGroups" :key="group.id" class="quick-fix-row"
+                  @mouseenter="previewQuickFix(group.fixes[0])" @focusin="previewQuickFix(group.fixes[0])"
+                >
+                  <span class="quick-fix-text">{{ group.title }}<b v-if="group.fixes.length > 1"> × {{ group.fixes.length }}</b></span>
+                  <button type="button" class="studio-btn small" @click="applyQuickFixGroup(group)">一键修复</button>
                 </div>
               </div>
             </section>
@@ -681,17 +735,6 @@ onMounted(load)
   background: var(--material-bar-bg);
   border-bottom: 1px solid var(--hairline);
 }
-.studio-back {
-  flex: 0 0 auto;
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--surface-border);
-  border-radius: 6px;
-  background: var(--surface-card);
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-}
-.studio-back:hover { color: var(--color-accent-text); border-color: var(--color-accent); }
 .studio-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .studio-glyph {
   width: 32px; height: 32px; display: grid; place-items: center;
@@ -776,7 +819,7 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
   border-top: 1px solid var(--surface-border); color: var(--text-muted); font-size: var(--font-size-xs);
 }
 .library-foot .ok { color: #2f9e69; }
-.studio-editor { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(180px, 1fr) 24px minmax(110px, 30%); background: var(--surface-canvas); overflow: hidden; }
+.studio-editor { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(180px, 1fr) 24px minmax(110px, 30%); background: var(--surface-canvas); overflow: hidden; }
 .editor-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--surface-border); background: var(--surface-background); min-width: 0; }
 .formula-name {
   flex: 1; min-width: 120px; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: 6px;
@@ -792,7 +835,7 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .editor-head-spacer { flex: 1; }
 .head-field { display: flex; align-items: center; gap: 5px; color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 .head-field select { height: 24px; padding: 0 5px; font-size: var(--font-size-xs); }
-.editor-code { min-height: 0; padding: 8px 10px; }
+.editor-code { min-width: 0; min-height: 0; overflow: hidden; padding: 8px 10px; }
 .editor-status {
   display: flex; align-items: center; gap: 12px; padding: 0 12px; border-top: 1px solid var(--surface-border);
   background: var(--surface-background); color: var(--text-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums;
@@ -816,9 +859,17 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .console-body { flex: 1; min-height: 0; overflow-y: auto; }
 .problems { display: flex; flex-direction: column; }
 .quick-fixes { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--surface-border); display: flex; flex-direction: column; gap: 4px; }
-.quick-fix-head { margin: 0; color: var(--text-secondary); font-size: var(--font-size-xs); }
-.quick-fix-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px; }
+.quick-fix-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quick-fix-head p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-xs); }
+.quick-fix-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 6px; border-radius: 5px; }
+.quick-fix-row:hover, .quick-fix-row:focus-within { background: var(--surface-hover); }
 .quick-fix-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-sm); }
+.quick-fix-text b { color: var(--text-muted); font-weight: 500; }
+.quick-fix-preview { display: grid; gap: 4px; margin: 4px 6px 2px; padding: 7px 8px; border: 1px solid var(--surface-border); border-radius: 6px; background: var(--surface-card); }
+.quick-fix-preview strong { color: var(--text-secondary); font-size: var(--font-size-xs); font-weight: 600; }
+.quick-fix-preview p { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 6px; margin: 0; align-items: baseline; }
+.quick-fix-preview span { color: var(--text-muted); font-size: var(--font-size-xs); }
+.quick-fix-preview code { overflow-wrap: anywhere; color: var(--text-primary); font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--font-size-xs); }
 .ma-panel { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; }
 .ma-presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .ma-columns, .ma-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; gap: 8px; }

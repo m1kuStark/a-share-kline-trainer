@@ -4,8 +4,9 @@ import { basicSetup } from 'codemirror'
 import { StreamLanguage, syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { lintGutter, setDiagnostics } from '@codemirror/lint'
-import { EditorView, keymap } from '@codemirror/view'
-import { Compartment, EditorState } from '@codemirror/state'
+import { Decoration, EditorView, keymap } from '@codemirror/view'
+import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state'
+import { search } from '@codemirror/search'
 import { defaultKeymap, historyKeymap } from '@codemirror/commands'
 import { tags } from '@lezer/highlight'
 import { theme as appTheme } from '../theme'
@@ -18,8 +19,11 @@ const props = withDefaults(defineProps<{
   parameters?: readonly string[]
   formulaNames?: readonly string[]
   builtinIndicators?: readonly string[]
+  /** 切换公式时递增；编辑器据此重建状态，彻底清空撤销历史。 */
+  documentKey?: string | number
 }>(), {
   disabled: false,
+  documentKey: 0,
   diagnostics: () => [],
   parameters: () => [],
   formulaNames: () => [],
@@ -37,6 +41,25 @@ const view = shallowRef<EditorView | null>(null)
 const themeCompartment = new Compartment()
 const editableCompartment = new Compartment()
 let applyingExternal = false
+
+const highlightRangesEffect = StateEffect.define<readonly { from: number; to: number }[]>()
+const highlightField = StateField.define({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    let next = value.map(transaction.changes)
+    for (const effect of transaction.effects) {
+      if (!effect.is(highlightRangesEffect)) continue
+      const length = transaction.state.doc.length
+      const ranges = effect.value
+        .map(({ from, to }) => ({ from: Math.max(0, Math.min(from, length)), to: Math.max(0, Math.min(to, length)) }))
+        .filter(({ from, to }) => to > from)
+        .sort((left, right) => left.from - right.from || left.to - right.to)
+      next = Decoration.set(ranges.map(({ from, to }) => Decoration.mark({ class: 'cm-quickfix-highlight' }).range(from, to)), true)
+    }
+    return next
+  },
+  provide: field => EditorView.decorations.from(field),
+})
 
 type StreamState = { comment: boolean }
 
@@ -140,6 +163,8 @@ function editorTheme(): ReturnType<typeof EditorView.theme> {
     '.cm-completionDetail': { color: 'var(--text-muted)', fontStyle: 'normal' },
     '.cm-panels': { backgroundColor: 'var(--surface-background)', color: 'var(--text-primary)' },
     '.cm-searchMatch': { backgroundColor: 'var(--code-selection)', outline: '1px solid var(--color-accent)' },
+    '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--color-accent-tint)' },
+    '.cm-quickfix-highlight': { backgroundColor: 'var(--color-accent-tint)', outline: '1px dashed var(--color-accent-indicator)' },
   }, { dark: appTheme.value === 'dark' })
 }
 
@@ -176,38 +201,56 @@ function applyDiagnostics(): void {
   instance.dispatch(setDiagnostics(instance.state, diagnostics))
 }
 
+function createState(): EditorState {
+  return EditorState.create({
+    doc: props.modelValue,
+    extensions: [
+      basicSetup,
+      tdxLanguage,
+      syntaxHighlighting(highlightStyle),
+      themeCompartment.of(editorTheme()),
+      editableCompartment.of(EditorView.editable.of(!props.disabled)),
+      lintGutter(),
+      search({ top: true }),
+      EditorState.phrases.of({
+        Find: '查找',
+        Replace: '替换',
+        next: '下一个',
+        previous: '上一个',
+        all: '全部匹配',
+        'match case': '区分大小写',
+        regexp: '正则表达式',
+        'by word': '整词',
+        replace: '替换',
+        'replace all': '全部替换',
+        close: '关闭',
+        'current match': '当前匹配',
+        'on line': '位于第几行',
+      }),
+      highlightField,
+      autocompletion({ override: [completionSource], activateOnTyping: true, maxRenderedOptions: 60 }),
+      keymap.of([
+        { key: 'Mod-s', preventDefault: true, run: () => { emit('save'); return true } },
+        { key: 'Mod-Enter', preventDefault: true, run: () => { emit('run'); return true } },
+        ...defaultKeymap,
+        ...historyKeymap,
+      ]),
+      EditorView.updateListener.of(update => {
+        if (update.docChanged && !applyingExternal) emit('update:modelValue', update.state.doc.toString())
+        if (update.selectionSet || update.docChanged) {
+          const head = update.state.selection.main.head
+          const line = update.state.doc.lineAt(head)
+          emit('cursor', line.number, head - line.from + 1)
+        }
+      }),
+      EditorView.contentAttributes.of({ 'aria-label': '公式源码', spellcheck: 'false', autocapitalize: 'off' }),
+    ],
+  })
+}
+
 function createView(): void {
   if (!host.value) return
-  view.value = new EditorView({
-    state: EditorState.create({
-      doc: props.modelValue,
-      extensions: [
-        basicSetup,
-        tdxLanguage,
-        syntaxHighlighting(highlightStyle),
-        themeCompartment.of(editorTheme()),
-        editableCompartment.of(EditorView.editable.of(!props.disabled)),
-        lintGutter(),
-        autocompletion({ override: [completionSource], activateOnTyping: true, maxRenderedOptions: 60 }),
-        keymap.of([
-          { key: 'Mod-s', preventDefault: true, run: () => { emit('save'); return true } },
-          { key: 'Mod-Enter', preventDefault: true, run: () => { emit('run'); return true } },
-          ...defaultKeymap,
-          ...historyKeymap,
-        ]),
-        EditorView.updateListener.of(update => {
-          if (update.docChanged && !applyingExternal) emit('update:modelValue', update.state.doc.toString())
-          if (update.selectionSet || update.docChanged) {
-            const head = update.state.selection.main.head
-            const line = update.state.doc.lineAt(head)
-            emit('cursor', line.number, head - line.from + 1)
-          }
-        }),
-        EditorView.contentAttributes.of({ 'aria-label': '公式源码', spellcheck: 'false', autocapitalize: 'off' }),
-      ],
-    }),
-    parent: host.value,
-  })
+  view.value = new EditorView({ state: createState(), parent: host.value })
   applyDiagnostics()
 }
 
@@ -217,6 +260,12 @@ watch(() => props.modelValue, value => {
   applyingExternal = true
   instance.dispatch({ changes: { from: 0, to: instance.state.doc.length, insert: value } })
   applyingExternal = false
+})
+watch(() => props.documentKey, () => {
+  const instance = view.value
+  if (!instance) return
+  instance.setState(createState())
+  applyDiagnostics()
 })
 watch(() => props.diagnostics, applyDiagnostics, { deep: true })
 watch(() => props.disabled, disabled => {
@@ -237,20 +286,47 @@ function locate(line: number, column: number): void {
 }
 
 /** 一键修复入口：在编辑器内做一次可撤销的局部改动（不写公式库、不触发保存）。 */
-function applyEdit(from: number, to: number, insert: string): void {
+function applyEdits(edits: readonly { from: number; to: number; insert?: string }[]): void {
   const instance = view.value
   if (!instance) return
   const length = instance.state.doc.length
-  const start = Math.max(0, Math.min(from, length))
-  const end = Math.max(start, Math.min(to, length))
-  instance.dispatch({ changes: { from: start, to: end, insert }, scrollIntoView: true })
+  const changes = edits.map(edit => ({
+    from: Math.max(0, Math.min(edit.from, length)),
+    to: Math.max(0, Math.min(edit.to, length)),
+    insert: edit.insert ?? '',
+  }))
+    .filter(change => change.to > change.from || change.insert.length > 0)
+    .sort((left, right) => left.from - right.from || left.to - right.to)
+    .filter((change, index, all) => index === 0 || change.from >= all[index - 1].to)
+  if (changes.length) instance.dispatch({ changes, scrollIntoView: true })
+}
+
+function applyEdit(from: number, to: number, insert: string): void {
+  applyEdits([{ from, to, insert }])
+}
+
+function highlightRanges(ranges: readonly { from: number; to: number }[]): void {
+  const instance = view.value
+  if (!instance) return
+  const length = instance.state.doc.length
+  const safe = ranges
+    .map(({ from, to }) => ({ from: Math.max(0, Math.min(from, length)), to: Math.max(0, Math.min(to, length)) }))
+    .filter(({ from, to }) => to > from)
+    .sort((left, right) => left.from - right.from)
+  const effects = [highlightRangesEffect.of(safe)]
+  if (safe.length) effects.push(EditorView.scrollIntoView(safe[0].from, { y: 'nearest' }) as never)
+  instance.dispatch({ effects })
+}
+
+function clearHighlight(): void {
+  view.value?.dispatch({ effects: highlightRangesEffect.of([]) })
 }
 
 function focus(): void { view.value?.focus() }
 
 onMounted(createView)
 onBeforeUnmount(() => { view.value?.destroy(); view.value = null })
-defineExpose({ locate, focus, applyEdit })
+defineExpose({ locate, focus, applyEdit, applyEdits, highlightRanges, clearHighlight })
 </script>
 
 <template>
@@ -276,5 +352,42 @@ defineExpose({ locate, focus, applyEdit })
 .formula-code-editor :deep(.cm-lintRange-warning) {
   background-image: none;
   border-bottom: 2px dotted #b07a1f;
+}
+.formula-code-editor :deep(.cm-panels.cm-panels-top) {
+  border-bottom: 1px solid var(--surface-border);
+  background: var(--surface-card);
+}
+.formula-code-editor :deep(.cm-panel.cm-search) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-size: 13px;
+  box-shadow: 0 6px 18px #0d192733;
+}
+.formula-code-editor :deep(.cm-panel.cm-search input),
+.formula-code-editor :deep(.cm-panel.cm-search button) {
+  height: 28px;
+  border: 1px solid var(--surface-border);
+  border-radius: 5px;
+  background: var(--surface-background);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.formula-code-editor :deep(.cm-panel.cm-search input) { padding: 0 8px; }
+.formula-code-editor :deep(.cm-panel.cm-search input[name='search']) { flex: 1 1 240px; min-width: 200px; }
+.formula-code-editor :deep(.cm-panel.cm-search button) { padding: 0 10px; }
+.formula-code-editor :deep(.cm-panel.cm-search button:hover) { border-color: var(--color-accent); color: var(--color-accent-text); }
+.formula-code-editor :deep(.cm-panel.cm-search label) { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); font-size: 12px; }
+.formula-code-editor :deep(.cm-panel.cm-search button[name='close']) { margin-left: auto; }
+.formula-code-editor :deep(.cm-content) {
+  min-width: max-content;
+}
+.formula-code-editor :deep(.cm-line) {
+  white-space: pre;
 }
 </style>

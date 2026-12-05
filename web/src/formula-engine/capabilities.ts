@@ -38,6 +38,8 @@ const pending = new Map<string,[string,string,string]>([
   ['DTPRICE',['计算跌停价','价格与涨跌幅参数、最小价位规则','尚未实现该价格函数']],
   ['DRAWTEXT_FIX',['固定位置文字','窗格比例坐标与文字绘制','当前渲染器不支持固定位置文字']],
   ['DRAWNUMBER_FIX',['固定位置数字','窗格比例坐标与数字绘制','当前渲染器不支持固定位置数字']],
+  ['HY_INDEXADV',['行业上涨家数','有当日涨跌家数的行业成分宽度','未接入板块宽度数据']],
+  ['HY_INDEXDEC',['行业下跌家数','有当日涨跌家数的行业成分宽度','未接入板块宽度数据']],
 ]);
 export const isPendingCapability = (name: string) => pending.has(name);
 const known = new Set([...MARKET_CONTEXT_BARE_FUNCTIONS, ...pending.keys(), 'NAMELIKE', 'CODELIKE', 'FINANCE']);
@@ -139,6 +141,7 @@ export function collectDependencies(source:string, options:FormulaEvaluationOpti
             const name=ref.indicator.toUpperCase(), helper=helpers?.get(name);
             if(helper===undefined || active.has(name) || depth>=AUXILIARY_REFERENCE_DEPTH_LIMIT){report.complete=false;return}
             const tf=ref.period==='WEEK'?'1W':ref.period==='MONTH'?'1M':axis;
+            // A string helper declares no dialect; it is evaluated in the default dialect.
             const hd=typeof helper==='string'?undefined:helper.dialect, hs=strict||hd==='tdx-a-share-v1';
             const key=`${name}/${tf}/${hs}`;if(expanded.has(key))return;
             active.add(name);

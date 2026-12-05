@@ -165,9 +165,12 @@ export class FormulaEngine {
     // M9-03 patch: wire the market context of the evaluated stock (provider-style injection)
     context.setStockContext(observationContext(options?.stockContext, options?.contextMode, inheritedExactAxis || options?.dialect === 'tdx-a-share-v1'));
 
-    // Create interpreter and execute
+    // Create interpreter and execute. Compatibility preview is explicit and only
+    // skips per-statement runtime blockers; parsing already succeeded above.
     const interpreter = new Interpreter(context);
-    interpreter.visitProgram(ast);
+    const warnings = interpreter.visitProgram(ast, {
+      continueOnError: options?.previewCompatibility === true,
+    });
 
     // Collect results
     const outputs: OutputLine[] = [];
@@ -182,6 +185,12 @@ export class FormulaEngine {
         data,
         style: statement?.style,
       });
+    }
+
+    // A compatibility preview with no usable output or drawing has nothing to show;
+    // surface the original blocking error instead of a silent empty success.
+    if (warnings.length > 0 && outputs.length === 0 && context.getDrawings().length === 0) {
+      interpreter.visitProgram(ast);
     }
 
     // Convert variables Map to Record
@@ -199,6 +208,7 @@ export class FormulaEngine {
       outputs,
       variables,
       drawings: context.getDrawings(),
+      ...(warnings.length > 0 ? { warnings } : {}),
       ...(context.dialect === 'trainer-legacy' ? {} : { dialect: context.dialect }),
     };
   }
