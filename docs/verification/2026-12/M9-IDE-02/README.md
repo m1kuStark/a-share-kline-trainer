@@ -93,7 +93,8 @@ $env:TDX_ROOT='D:/MySoftWares/TDX'; npm run journey -- e2e/formula-ide.spec.ts -
 - 2026-12-06 只读审查后追加修复：`VAR2STR` 改为逐柱序列缺项（不再把末值当逐柱文本），`CON2STR` 保留末值格式化；补 `FILTERX`/`TR` 编辑器补全；清掉 `FormulaStudio` 的死 `close` emit、`.studio-back` CSS 与 `App.vue` 的死监听；修正本文 FILTERX 方向与兼容预览方言口径；`DRAWNUMBER_FIX` 的 4/5 参宽容与 e2e 不在 CI 的边界已写入规格/已知边界。修复后定向 **134/134**、typecheck 0、e2e `run-948f96b2` 1 passed。
 
 - 分支 `task/M9-IDE-02` 已推送，候选提交 `4411cecf9f6b50d905e90d0f295b6a4e4999eec3`（签名 `G`），base 为 `70dec3d16b9c30ced839cf3af78e716642569599`。
-- Draft PR [#76](https://github.com/m1kuStark/a-share-kline-trainer/pull/76)，标题 `fix(formula): 修复公式工作台八项验收反馈`。
+- PR [#76](https://github.com/m1kuStark/a-share-kline-trainer/pull/76)（ready for review），标题 `fix(formula): 修复公式工作台八项验收反馈`。
 - CI run [47575619228](https://github.com/m1kuStark/a-share-kline-trainer/actions/runs/47575619228) 对 `4411cec`：`docs` pass 42s、`pr-policy` pass 25s、`verify` pass 5m10s（2026-12-06）。
 - 补记提交 `9c4eba5` 的 CI run [47576342471](https://github.com/m1kuStark/a-share-kline-trainer/actions/runs/47576342471)：`docs` pass 48s、`pr-policy` pass 21s、`verify` pass 5m45s。
+- 审查返修提交 `960b992`（签名 `G`）的 CI run [47580974123](https://github.com/m1kuStark/a-share-kline-trainer/actions/runs/47580974123)：`docs` pass 50s、`pr-policy` pass 33s、`verify` pass 5m22s。
 - 本机未生成 `candidate-proof.json`：`verify:candidate` 会包含 `release-launcher` 与整批 Journey，而本机 8787 被用户正在运行的训练器占用；CI 的 `verify` 已覆盖生产构建与全量 server 单测，候选证明留待集成/合并环节在干净环境补跑。
