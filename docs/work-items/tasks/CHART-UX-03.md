@@ -5,7 +5,7 @@
   "id": "CHART-UX-03",
   "title": "成交点、右拖统计与价格尺合成",
   "owner": "integrator",
-  "state": "review",
+  "state": "closed",
   "milestone": "M6",
   "base_commit": "7d94d06da4ad248b4a2a4b855ad0a4b690319c98",
   "summary": "三项返修合成：B/S 常显并点击开详情，右拖直出统计，价格尺同屏",

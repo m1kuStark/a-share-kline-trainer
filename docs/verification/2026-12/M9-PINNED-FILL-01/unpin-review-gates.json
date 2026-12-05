@@ -1,0 +1,277 @@
+{
+  "scope": "Focused lifecycle regression, not full suite, native indicator parity, or user acceptance.",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "runs": [
+    {
+      "label": "red",
+      "id": "run-fa425517-8f5f-4d15-9ade-60e7edf1bc7a",
+      "observedOuterExit": 1,
+      "argv": [
+        "test",
+        "e2e/chart-space-visibility.spec.ts",
+        "--grep",
+        "partially offscreen",
+        "--retries=0"
+      ],
+      "stats": {
+        "startTime": "2026-12-02T21:18:30.907Z",
+        "duration": 24777.515,
+        "expected": 0,
+        "skipped": 0,
+        "unexpected": 1,
+        "flaky": 0
+      },
+      "manifestSHA256": "4bc8eac3ddd502dfeca2ed22682566752f8be1b6c0b7e35ed3154ae50436d5ce",
+      "reportSHA256": "8ad27cd45b9e0d1846ce0982de8c1e7fc4211060c5e3362eeb9ac8c43ad4b586",
+      "journeyLogSHA256": "ad6745927422f65d597be81a919a946d3368aeaf9ca08c726c5423fbd882f516",
+      "snapshotSHA256": "ef84ea1698bd8d74c1e0c2527e267efd30349c111b48f0948e69719b57c2d777",
+      "geometrySHA256": "227e75b866e9b48b563c295931b62ece84ef96bfefdb60411516ee290693b385",
+      "screenshotSHA256": "693a072b183f6101fa89a43ad3dcc6c437c4af5bed9ec52ffe9641026eb274a1",
+      "geometry": {
+        "expectedSeqs": [
+          1,
+          2
+        ],
+        "rowSeqs": [
+          1,
+          2
+        ],
+        "clippedX": 964,
+        "returnedX": 958,
+        "badgeExpanded": "true",
+        "dialogCount": 1
+      },
+      "tests": [
+        {
+          "id": "29424edb93d3acabe0a6-487df30486de17e778b9",
+          "title": "hides a partially offscreen candle badge but retains every execution in the ledger",
+          "file": "chart-space-visibility.spec.ts",
+          "project": "",
+          "status": "failed",
+          "attempts": 1,
+          "retry": 0
+        }
+      ]
+    },
+    {
+      "label": "green",
+      "id": "run-e44b47fa-a800-4ba6-8af6-1da4de5b8d10",
+      "observedOuterExit": 0,
+      "argv": [
+        "test",
+        "e2e/chart-space.spec.ts",
+        "e2e/chart-space-visibility.spec.ts",
+        "e2e/chart-space-note-races.spec.ts",
+        "e2e/trade-marker-details.spec.ts",
+        "--retries=0"
+      ],
+      "stats": {
+        "startTime": "2026-12-02T21:28:07.295Z",
+        "duration": 185574.33899999998,
+        "expected": 19,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "manifestSHA256": "eeefcbaec2037b169549eaf231c907e4f2039a6fdf328e41cf914aedf2de15c3",
+      "reportSHA256": "0a94791bcb03d7251cc6461853b0a780fb43385bbdb07270085f6aedee4274c1",
+      "journeyLogSHA256": "745f297cf9e85d2469af6c540dfb671293157f0295c7b8749862ecffa852aa28",
+      "snapshotSHA256": "ef84ea1698bd8d74c1e0c2527e267efd30349c111b48f0948e69719b57c2d777",
+      "geometrySHA256": "ba25038830d3252860181ba3eb3c6543a7929e22e1aaa23adc97975eddff0d39",
+      "screenshotSHA256": "ec0177928ee63c6d3adc747cb4d057fb788325ac966d09044241891567192ef3",
+      "geometry": {
+        "expectedSeqs": [
+          1,
+          2
+        ],
+        "rowSeqs": [
+          1,
+          2
+        ],
+        "clippedX": 964,
+        "returnedX": 958,
+        "badgeExpanded": "false",
+        "dialogCount": 0
+      },
+      "tests": [
+        {
+          "id": "78cef64e41820e81d44b-2c92ed3c8b32940e880a",
+          "title": "keeps edits when the selected note GET arrives late",
+          "file": "chart-space-note-races.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "78cef64e41820e81d44b-9dfd22dd94a5ff5d8034",
+          "title": "keeps edits when the selected note GET falls back to cache late",
+          "file": "chart-space-note-races.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "78cef64e41820e81d44b-a80116f246fd6ce33f7a",
+          "title": "applies a late successful note PUT only to the submitted trade",
+          "file": "chart-space-note-races.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "78cef64e41820e81d44b-db23a42edd3317f7bc33",
+          "title": "keeps a late failed note PUT out of the newly selected trade",
+          "file": "chart-space-note-races.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "78cef64e41820e81d44b-7c948b44022651f10035",
+          "title": "reports a current note save error and releases only its pin after retry",
+          "file": "chart-space-note-races.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "29424edb93d3acabe0a6-d9fca8c89183885a058a",
+          "title": "random time masks marker names and trade rows without losing selection or price projection",
+          "file": "chart-space-visibility.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "29424edb93d3acabe0a6-b111a2311151cb5507a5",
+          "title": "chart actions clear the candle legend at 1024 without reserving a new chart row",
+          "file": "chart-space-visibility.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "29424edb93d3acabe0a6-487df30486de17e778b9",
+          "title": "hides a partially offscreen candle badge but retains every execution in the ledger",
+          "file": "chart-space-visibility.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "1f99a7255588ce61511e-33504340411677817fc6",
+          "title": "shares recovered chart space and reopens the selected note at 1440",
+          "file": "chart-space.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "1f99a7255588ce61511e-aff46e6ed8b67a8dccc8",
+          "title": "shares recovered chart space and reopens the selected note at 1024",
+          "file": "chart-space.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "888ecb13edc90e176066-3af101887e5e3f326695",
+          "title": "DETAILS-single-and-cluster：单笔直显、聚合列笔次选笔、金额费用按笔不合并",
+          "file": "trade-marker-details.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "888ecb13edc90e176066-ccafdc96a8fe2b09f364",
+          "title": "REPAIR-F1 同一挂载 B→S→B：标题与事实区方向/序号始终一致",
+          "file": "trade-marker-details.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "888ecb13edc90e176066-d43d0c522825be5f5dff",
+          "title": "REPAIR-F2 hover 浮层键盘进入后不被鼠标离开关闭，焦点与指针均离开才收起",
+          "file": "trade-marker-details.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "888ecb13edc90e176066-c251e01b5c87b5e28e16",
+          "title": "REPAIR-F3 固定后徽标离屏浮层保留当前成交，回视口恢复锚定",
+          "file": "trade-marker-details.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "888ecb13edc90e176066-ab6114e727bdf0620252",
+          "title": "DETAILS-pin-lifecycle：固定后移开/切周期/resize 保持，解固定、Esc、外部按下关闭",
+          "file": "trade-marker-details.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "888ecb13edc90e176066-0a3ba6d53772f124110f",
+          "title": "DETAILS-replay-hotkeys：浮层内 Space/B/S/Delete/方向不触发交易、推进或画线",
+          "file": "trade-marker-details.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "888ecb13edc90e176066-c0fbfff2a32c98a3d178",
+          "title": "DETAILS-replay-no-future：离线回放可查看，退至成交日前立即隐藏且无业务写请求",
+          "file": "trade-marker-details.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "888ecb13edc90e176066-56f2b500de7175fff67e",
+          "title": "DETAILS-blind：盲训详情只显示相对日期，真实日期不泄露",
+          "file": "trade-marker-details.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        },
+        {
+          "id": "888ecb13edc90e176066-acbc8d35b3e6832cda97",
+          "title": "DETAILS-visual-regression：深浅主题、840/1440px 面板完整可见且徽标无重叠",
+          "file": "trade-marker-details.spec.ts",
+          "project": "",
+          "status": "passed",
+          "attempts": 1,
+          "retry": 0
+        }
+      ]
+    }
+  ],
+  "sourceHashesAtCheckpoint": {
+    "web/src/TradeMarkers.vue": "3ca1959b4819c70eaee9b0fbb30d4536ef9bd966aec125088d0a638b86cb6dbf",
+    "web/src/tradeMarkerDetails.ts": "01b7069d1373e8455919da7ff4cc70a9b6688d7dd3402960cc9e9427af99d6ab",
+    "e2e/chart-space.spec.ts": "51186c8dc07481906bc22ea885d7a45712c62891a4ce6a17cd3af15ea41beebd",
+    "e2e/chart-space-visibility.spec.ts": "a4074ba6056a052d1bec45a2f2f4930fa2ecb3680ad2094e4cee03e6d5616de0"
+  }
+}

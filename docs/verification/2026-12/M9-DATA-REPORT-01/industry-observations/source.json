@@ -1,0 +1,41 @@
+{
+  "taxonomy": "TDX ordinary, 56 roots",
+  "rankMarketDate": "2026-10-16",
+  "rankGeneratedAt": "2026-10-18T14:44:43+08:00",
+  "catalogObservedAt": "2026-12-01T23:26:57+08:00",
+  "files": {
+    "rank_md": "cb9dd8281262ad784a6a35e37c48a42fcc0976b2977e6af428fe1f47033963b1",
+    "rank_csv": "9e1e2fefc10723268ff51ae7c4f524e309e1163f16a2e2ebd48cf56eb9c7dc58",
+    "tdxhy.cfg": "20b0ea597aa1c3a3cd1c07e870bd931989c3a528e04b4cd870cc359d7f9bbacd",
+    "tdxzs3.cfg": "5b9b0b0bad821d79f48ec52800fbb4b143d72173189168cf24761bd386c88c8e",
+    "infoharbor_block.dat": "3b6cb520c396d2c1a356986c5d1d22c87a557f106f26e16d68e85c5d967ad80e"
+  },
+  "rankRows": 786,
+  "distinctRankSymbols": 700,
+  "unchangedBetweenObservations": 699,
+  "unmatched": 0,
+  "differencesBetweenObservations": [
+    {
+      "symbol": "sz301313",
+      "name": "凡拓数创",
+      "old": {
+        "name": "文教休闲",
+        "index": "880422"
+      },
+      "current": {
+        "name": "软件服务",
+        "index": "880493",
+        "root": "T1205"
+      },
+      "effectiveFrom": null,
+      "publishedAt": null,
+      "usableOnHistoricalBars": false
+    }
+  ],
+  "blockHeaderTypes": {
+    "GN": 269,
+    "FG": 161,
+    "ZS": 117
+  },
+  "ordinaryIndicesInBlockHeaders": []
+}

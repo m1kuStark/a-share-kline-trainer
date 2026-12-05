@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { cp, writeFile } from 'node:fs/promises'
-import { join, relative, isAbsolute } from 'node:path'
+import { cp, mkdir, writeFile } from 'node:fs/promises'
+import { dirname, join, relative, isAbsolute } from 'node:path'
 import { DatabaseSync, backup } from 'node:sqlite'
 import { createRun, startServer } from '../scripts/runtime/run'
 import { startTrainingFromForm } from './training-flow'
@@ -47,23 +47,70 @@ test('独立数据库和全新浏览器可恢复训练事实并导入带画线�
   expect(before.trades.length).toBeGreaterThan(0)
   expect(beforeDrawings.drawings.length).toBeGreaterThan(0)
 
+  const barsUrl = `/api/trainings/${id}/bars?tf=1D`
+  const barsResponse = await page.request.get(barsUrl)
+  expect(barsResponse.status()).toBe(200)
+  const beforeBars = (await barsResponse.json()).bars
+  expect(beforeBars.length).toBeGreaterThan(0)
+  const snapshotId = before.training.snapshot.id
+  expect(snapshotId).toBeTruthy()
+  expect(before.training.snapshot.state).toBe('ok')
+
+  // The settled source is quiescent. SQLite backup includes committed WAL pages;
+  // a raw filesystem copy of a live database is not the backup under test.
+  const historyPath = (db: string) => join(dirname(db), 'history-versions', 'history.sqlite')
+  const mainOnly = await createRun(run.root, 'journey', { tdxRoot: run.tdxRoot })
   const restored = await createRun(run.root, 'journey', { tdxRoot: run.tdxRoot })
-  for (const path of [run.databasePath, restored.databasePath]) {
+  expect(new Set([run.runDir, mainOnly.runDir, restored.runDir]).size).toBe(3)
+  for (const path of [run.databasePath, historyPath(run.databasePath), mainOnly.databasePath,
+    restored.databasePath, historyPath(restored.databasePath)]) {
     const local = relative(join(run.root, '.runs'), path)
     expect(local && !local.startsWith('..') && !isAbsolute(local)).toBeTruthy()
   }
-  const source = new DatabaseSync(run.databasePath, { readOnly: true })
+  async function saveBackup(sourcePath: string, destination: string) {
+    const source = new DatabaseSync(sourcePath, { readOnly: true })
+    try { await backup(source, destination) } finally { source.close() }
+  }
   const snapshot = join(run.artifactsDir, 'backup-trainer.sqlite')
-  try { await backup(source, snapshot) } finally { source.close() }
-  await cp(snapshot, restored.databasePath)
-  await cp(run.serverDir, restored.serverDir, { recursive: true })
-  await cp(run.webDir, restored.webDir, { recursive: true })
+  const history = join(run.artifactsDir, 'backup-history.sqlite')
+  await saveBackup(run.databasePath, snapshot)
+  await saveBackup(historyPath(run.databasePath), history)
+  for (const target of [mainOnly, restored]) {
+    await cp(snapshot, target.databasePath)
+    await cp(run.serverDir, target.serverDir, { recursive: true })
+    await cp(run.webDir, target.webDir, { recursive: true })
+  }
+  // Both restores can see the same TDX fixture. Without the sidecar, the product
+  // must keep persisted trades but must not reconstruct historical bars from it.
+  const partialServer = await startServer(mainOnly)
+  try {
+    const partial = await browser.newContext({ baseURL: mainOnly.baseURL })
+    try {
+      const factsResponse = await partial.request.get(`/api/trainings/${id}`)
+      expect(factsResponse.status()).toBe(200)
+      const facts = await factsResponse.json()
+      expect(facts.training.snapshot).toMatchObject({ id: snapshotId, state: 'unavailable' })
+      expect(facts.trades).toEqual(before.trades)
+      expect(await (await partial.request.get(`/api/trainings/${id}/drawings`)).json()).toEqual(beforeDrawings)
+      const blocked = await partial.request.get(barsUrl)
+      expect(blocked.status()).toBe(503)
+      expect(await blocked.json()).toMatchObject({
+        code: 'TRAINING_SNAPSHOT_UNAVAILABLE', facts: { trainingId: id, snapshotId },
+      })
+    } finally { await partial.close() }
+  } finally { await partialServer.stop() }
+
+  await mkdir(dirname(historyPath(restored.databasePath)), { recursive: true })
+  await cp(history, historyPath(restored.databasePath))
   const server = await startServer(restored)
   const fresh = await browser.newContext({ baseURL: restored.baseURL, viewport: { width: 1440, height: 900 } })
   try {
     expect(await (await fresh.request.get(`/api/trainings/${id}`)).json()).toEqual(before)
     expect(await (await fresh.request.get(`/api/trainings/${id}/drawings`)).json()).toEqual(beforeDrawings)
     expect(await (await fresh.request.get(`/api/trainings/${id}/report`)).json()).toEqual(beforeReport)
+    const fullBars = await fresh.request.get(barsUrl)
+    expect(fullBars.status()).toBe(200)
+    expect((await fullBars.json()).bars).toEqual(beforeBars)
     const restoredPage = await fresh.newPage()
     const pageErrors: string[] = []
     restoredPage.on('pageerror', error => pageErrors.push(error.message))
@@ -85,9 +132,11 @@ test('独立数据库和全新浏览器可恢复训练事实并导入带画线�
     await expect(restoredPage.locator('vite-error-overlay')).toHaveCount(0)
     expect(await (await fresh.request.get(`/api/trainings/${id}`)).json()).toEqual(before)
     await writeFile(join(run.artifactsDir, 'backup-restore-receipt.json'), JSON.stringify({
-      sourceRun: run.runId, restoredRun: restored.runId, trainingId: id,
-      database: 'consistent SQLite snapshot copied into independent directory',
-      matched: ['training', 'trades', 'drawings', 'report'], recording: 'exported gzip imported into empty browser context',
+      sourceRun: run.runId, mainOnlyRun: mainOnly.runId, restoredRun: restored.runId, trainingId: id,
+      database: 'settled training: SQLite backups of main database and history sidecar in separate restore directories',
+      mainOnly: { snapshotId, state: 'unavailable', barsStatus: 503, retained: ['trades', 'drawings'] },
+      matched: ['training', 'trades', 'drawings', 'report', 'bars'], bars: beforeBars.length,
+      recording: 'exported gzip imported into empty browser context',
       replayDrawings: true, replayReadOnly: true, desktopAutomaticArchive: 'not exercised',
     }, null, 2))
   } finally { await fresh.close(); await server.stop() }

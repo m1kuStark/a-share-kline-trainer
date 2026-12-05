@@ -1,0 +1,30 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-export-compare.test.ts (14 tests | 1 failed | 13 skipped) 9ms
+   × compares the exact binary draft value against closed decimal print bounds 8ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-export-compare.test.ts > compares the exact binary draft value against closed decimal print bounds
+AssertionError: 10000000000000.00 vs 10000000000000.005859375: expected 'within-precision' to be 'different' // Object.is equality
+
+Expected: "different"
+Received: "within-precision"
+
+ ❯ server/test/formula-export-compare.test.ts:126:102
+    124|   for(const [printed,input,inBounds] of cases){const f=proofTable('600…
+    125|     const r=compareScreenExport(f,d,{...basis,code:f.code,digits,flagM…
+    126|     expect(r.series[0][0]).toBe(Number(input));expect(r.lineEvidence[0…
+       |                                                                                                      ^
+    127|     expect(r.counts.numeric).toBe(+!inBounds);expect(r.first?.kind??nu…
+    128|   }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 13 skipped (14)
+   Start at  13:58:49
+   Duration  418ms (transform 223ms, setup 0ms, import 269ms, tests 9ms, environment 0ms)
+

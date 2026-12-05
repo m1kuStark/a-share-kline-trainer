@@ -1,0 +1,222 @@
+{
+  "symbol": "301313.SZ",
+  "requiredTaxonomy": "TDX ordinary, type 2, 56 T roots",
+  "rootCount": 56,
+  "recordedEndpointObservations": [
+    {
+      "observedAt": "2026-10-18T14:44:43+08:00",
+      "index": "880422"
+    },
+    {
+      "observedAt": "2026-12-01T23:26:57+08:00",
+      "index": "880493"
+    }
+  ],
+  "oct11FingerprintOnly": {
+    "membershipSHA256": "638c58e095702469b9471da7e5bfd7bc63611059052ef22eccc0c6de5b66fe9a",
+    "directorySHA256": "5b9b0b0bad821d79f48ec52800fbb4b143d72173189168cf24761bd386c88c8e",
+    "targetCodeInReceipt": false
+  },
+  "nov02Prices": {
+    "sourceDate": "2026-11-02",
+    "sourceKeys": [
+      "actionFile",
+      "adjustmentBaseDate",
+      "daySha256",
+      "kind",
+      "note",
+      "sourceDate",
+      "visibleLastDate"
+    ],
+    "rowKeys": [
+      "name",
+      "source",
+      "symbol"
+    ]
+  },
+  "nov16DifferentTaxonomy": {
+    "archiveDate": "2026-11-16",
+    "archivedAt": "2026-11-16T10:45:12.169435+08:00",
+    "name": "凡拓数创",
+    "value": "I 信息技术",
+    "urls": [
+      "https://www.szse.cn/market/product/stock/list/index.html",
+      "https://www.szse.cn/api/report/ShowReport"
+    ],
+    "manifestMatches": true
+  },
+  "nov30DifferentTaxonomy": {
+    "rowDate": "20261130",
+    "index": "881376",
+    "name": "数字媒体",
+    "type": "12",
+    "key": "X4304",
+    "sameResearchIndexRows": 4,
+    "currentOrdinaryRootsOfTheseRows": {
+      "880494 互联网": 2,
+      "880493 软件服务": 1,
+      "880418 传媒娱乐": 1
+    },
+    "zip": {
+      "entries": 47,
+      "containsTdxhyCfg": false,
+      "checkedIdenticalToLoose": [
+        "tdxzs3.cfg",
+        "tdxstat2.cfg"
+      ],
+      "entriesNotParsed": [
+        "addedcode_bj.cfg",
+        "brkcomp.dat",
+        "brkseat.dat",
+        "csiblock.dat",
+        "hkblock.dat",
+        "hkzsinfo.cfg",
+        "hqrule.dat",
+        "hspy.dat",
+        "ihelp.dat",
+        "ilong.dat",
+        "importzs.cfg",
+        "incon.dat",
+        "jjblock.dat",
+        "mgblock.dat",
+        "nacomte.dat",
+        "nbcomte.dat",
+        "needini.dat",
+        "neednote.dat",
+        "nscomte.dat",
+        "nscomte_std.dat",
+        "nvcomte.dat",
+        "nzcomte.dat",
+        "othersg.cfg",
+        "profile.dat",
+        "pttab.dat",
+        "relation.dat",
+        "sbblock.dat",
+        "sgxblock.dat",
+        "spblock.dat",
+        "tdxadr.cfg",
+        "tdxahrate.cfg",
+        "tdxbjmore.cfg",
+        "tdxbk.cfg",
+        "tdxchain.cfg",
+        "tdxdszs.cfg",
+        "tdxhkag.cfg",
+        "tdxmgag.cfg",
+        "tdxpkmore.cfg",
+        "tdxsbzs.cfg",
+        "tdxstat.cfg",
+        "tdxzs.cfg",
+        "tend_std.cfg",
+        "tipinfo.dat",
+        "ukblock.dat",
+        "xgsg.cfg"
+      ]
+    }
+  },
+  "independentCalendarSources": [
+    "https://investor.szse.cn/English/services/trading/calendar/index.html",
+    "https://www.szse.cn/www/disclosure/notice/general/t20260917_622911.html"
+  ],
+  "exchangeSessions": [
+    "20261016",
+    "20261019",
+    "20261020",
+    "20261021",
+    "20261022",
+    "20261023",
+    "20261026",
+    "20261027",
+    "20261028",
+    "20261029",
+    "20261030",
+    "20261102",
+    "20261103",
+    "20261104",
+    "20261105",
+    "20261106",
+    "20261109",
+    "20261110",
+    "20261111",
+    "20261112",
+    "20261113",
+    "20261116",
+    "20261117",
+    "20261118",
+    "20261119",
+    "20261120",
+    "20261123",
+    "20261124",
+    "20261125",
+    "20261126",
+    "20261127",
+    "20261130"
+  ],
+  "targetPriceSessions": [
+    "20261016",
+    "20261019",
+    "20261020",
+    "20261021",
+    "20261022",
+    "20261023",
+    "20261026",
+    "20261027",
+    "20261028",
+    "20261029",
+    "20261030",
+    "20261102",
+    "20261103",
+    "20261104",
+    "20261105",
+    "20261106",
+    "20261109",
+    "20261110",
+    "20261111",
+    "20261112",
+    "20261113",
+    "20261116",
+    "20261117",
+    "20261118",
+    "20261119",
+    "20261120",
+    "20261123",
+    "20261124",
+    "20261125",
+    "20261126",
+    "20261127",
+    "20261130"
+  ],
+  "missingExampleWithNeighbors": [
+    "20261113",
+    "20261116",
+    "20261117"
+  ],
+  "nativeClockFiles": {
+    "vipdoc/sh/minline": 0,
+    "vipdoc/sh/fzline": 0,
+    "vipdoc/sz/minline": 0,
+    "vipdoc/sz/fzline": 0,
+    "vipdoc/bj/minline": 0,
+    "vipdoc/bj/fzline": 0
+  },
+  "tqLocalPythonEntryPresent": false,
+  "datedOrdinaryMembershipEstablishedByParsedFields": false,
+  "unparsedContentsAssessment": "not examined; no absence claim",
+  "effectiveFrom": null,
+  "firstPublishedAt": null,
+  "usableOnHistoricalBars": false,
+  "sha256": {
+    "previousObservation": "4c4c497343c2435372ebd583103afa6e1e2febcdec219e8fc3abe58cbb3fe852",
+    "tdxzs3.cfg": "5b9b0b0bad821d79f48ec52800fbb4b143d72173189168cf24761bd386c88c8e",
+    "tdxhy.cfg": "20b0ea597aa1c3a3cd1c07e870bd931989c3a528e04b4cd870cc359d7f9bbacd",
+    "rank_csv": "9e1e2fefc10723268ff51ae7c4f524e309e1163f16a2e2ebd48cf56eb9c7dc58",
+    "rank_md": "cb9dd8281262ad784a6a35e37c48a42fcc0976b2977e6af428fe1f47033963b1",
+    "tdxstat2.cfg": "d662928ed4be1f856c487c1aab5ed9e21a2fb3a56d42780be77a4c0d80854209",
+    "zhb.zip": "ce8953bdce8d1928fa1910e795e04dee8d78c6fbd88733ffbb6647c20eeb64c8",
+    "11-16 exchange manifest": "298a57619a4d966124d58c185fee141aee7875bf1f95e2acdf47fd366259620d",
+    "11-16 SZSE table": "6b9c95219b5080d17f48983282a510ef2adf2f649de453ecaa4518623465fe82",
+    "10-11 selector receipt": "9f86078431ed093da8db0a0f305ea673004beba6f0bb87b17c86938adaf76500",
+    "11-02 selector inputs": "437e6cb59573fbbe4d0840abf5c89efcfd6f0b790b0b8a9188a33525c2f2c347",
+    "vipdoc/sz/lday/sz399001.day": "7119476f89c13d20237ef63d85baa9f74c68d0adbf31d0330ed3e78280e10c49",
+    "vipdoc/sz/lday/sz301313.day": "c30b32335897c3e8442f9020c4b0149ceea2bf29d16aad24099f10d2af65b9ba"
+  }
+}

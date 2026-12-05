@@ -17,7 +17,13 @@ test('phase-gap Edge: blind pause-to-close recording can seek back to opening fa
 
   await page.goto('/')
   await page.getByRole('button', { name: '训练录像', exact: true }).click()
-  await page.getByLabel('导入录制', { exact: true }).setInputFiles({ name: 'phase-gap.gz', mimeType: 'application/gzip', buffer: Buffer.from(await blob.arrayBuffer()) })
+  const importInput = page.getByLabel('导入录制', { exact: true })
+  await expect(importInput).toBeEnabled()
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    importInput.click(),
+  ])
+  await chooser.setFiles({ name: 'phase-gap.gz', mimeType: 'application/gzip', buffer: Buffer.from(await blob.arrayBuffer()) })
   const label = page.locator('.replay-day'), badge = page.locator('.replay-phase')
   const facts = page.getByRole('region', { name: '录像事实' }), fills = facts.getByLabel('查看成交')
   await expect(label).toHaveText('第 1 / 2 步 · 日期已遮蔽'); await expect(badge).toHaveText('开盘')

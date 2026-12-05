@@ -1,0 +1,524 @@
+{
+  "task": "M9-DIALECT-01",
+  "date": "2026-12-01",
+  "branch": "task/M9-ACCEPT-HOLD",
+  "baseCommit": "90a5b70cfac6eca4f4bfcc62f9844dd45f0ef683",
+  "sourceFilesSha256": {
+    "e2e/formula-dialect.spec.ts": "8a5c47e81f0e76789bec96df10016f48b4604c39899f9ddb250dce54070cd15b",
+    "scripts/formula-agent.mjs": "60673fca819b587156349009232e9fce0c86c9fb265c4b73d0e07da74627746d",
+    "server/src/db.ts": "3d66c06c6dd28fd6c9ebd6d971bc1a4d4e56e10c9434ba1e1c62748c33dbe0ff",
+    "server/src/formulas/api.ts": "2bc19b5b70096c50ebd02740832cff54bb866df7fdf81e75e7ea932cd0422349",
+    "server/src/formulas/data.ts": "eaaf1b8d53c19a9639c8ca7224572570bf66ba335ba61b0bc013e38b149edc4e",
+    "server/src/formulas/evaluate.ts": "21ca5578cded1598a4157f990cc3bad7d52cdf46bbceac77ccdd5156bb5e6a56",
+    "server/src/formulas/storage.ts": "079d701e6519fa1137ed834cb1a25adc3ea2cfc4f03dd718b6981ae148097bab",
+    "server/src/formulas/types.ts": "deab241f77c17c75e7d34a66eaa2fea347fe811f59f09123221851695a6d6295",
+    "server/src/tdx/kline.ts": "cb41064267a611900d0becabc2df0d55b32702abeacdaed20f0c8cb35e40cfac",
+    "server/src/train/engine.ts": "308d30665b83a091764817cdb8592a69b4c5d0705392bea6b765ab283e0e3ad1",
+    "server/test/formula-dialect.test.ts": "b8d9cfc58769989c14067cf6ec79e9bd2f4ef096c5a74218c11e453e3358bfd7",
+    "server/test/formula-resume-clock.test.ts": "77b68c7f9e18a998e6135b3bdc6a0c08ac04c5d666f29a0caa3cc5df5d215f2a",
+    "web/src/api.ts": "bdaf87c2b48c67ec6fddb5ad2a7d6d6433880b802eb32d20e291daeb88f8a7d3",
+    "web/src/components/FormulaSettings.vue": "9e748ef065334703327e5fb21539c15fb9609e43a72c316b483eed39e24a521b",
+    "web/src/components/KlineChart.vue": "28e14f565ccf8b38afdaff31279a4e471ae11276b4680ccb612193ea4e1400e4",
+    "web/src/formula-engine/FormulaEngine.ts": "fe309322d5f05842a77e73f2a8b939f3793d0205dbaa791d53e4f306a5e96461",
+    "web/src/formula-engine/crossPeriod.ts": "8aed513d311c560c3e482a1658350acd29c0b0d1386a0026c35cae39b3d3c15a",
+    "web/src/formula-engine/interpreter/Context.ts": "42306a71682b8df4e5ac022749cd58335f34842e5c113c7dfac41fed41cf6b75",
+    "web/src/formula-engine/interpreter/Interpreter.ts": "665de34dec8fa3a7e02540cbc48a8fe56845dbecd72745455a5bf106302828c5",
+    "web/src/formula-engine/parameters.ts": "5f6fb5da2bf16b5945da8867af6f5c7034989bfc0a9f0c6b48a9b922ba795a9d",
+    "web/src/formula-engine/types/FormulaResult.ts": "962418ebd5de6780860ccc5c2dd34958ae7059aced787c94dbf120af7f813051",
+    "web/src/formula-engine/types/MarketData.ts": "84260ac89c18b0b54b1a075fe4d93425ea187fef42644a7806dff9b090125984",
+    "web/src/formulaIndicators.ts": "86473716b670fbaea19e735d051283a530a62c0d71a3647986fc5386135787d7",
+    "web/src/recording/chartCapture.ts": "b12f0ef825a1ef578779e1fad51dc0a8fc3494e45f5d134af73615b63f6ba4c1",
+    "web/src/recording/dailyReplay.ts": "c80240447ac047e70995e91c38db882f67c98147839aac1607871889dca86a94",
+    "web/src/views/SessionReplay.vue": "107750cfc806321f46bf2e3a3e5bbc55760943317ee404eb36d384e686d2af09",
+    "web/src/views/Training.vue": "a01241cd716393a3b62aca3759948d990d0a77efa8b40b1bcdd4d5609a00c997"
+  },
+  "sourceGitBlobIds": {
+    "e2e/formula-dialect.spec.ts": "9a6c2ee07bf9cefb14062a6196a7ef7725838318",
+    "scripts/formula-agent.mjs": "0ffebd193f5edcca4c2b84a451d555363a215f49",
+    "server/src/db.ts": "89e1986e089633344d6c42fd515af03664267541",
+    "server/src/formulas/api.ts": "bde45903d62e04447ad3156e08305692f73d41a8",
+    "server/src/formulas/data.ts": "a469aa9de20a71a229b8e5f4facd0d37388173bf",
+    "server/src/formulas/evaluate.ts": "7f279bbbd22b2adbb9b33d8d6dfc5e11aacf5112",
+    "server/src/formulas/storage.ts": "9c5f1bbbb0c2a135c66c7241ccccdde97f66425e",
+    "server/src/formulas/types.ts": "46ced150c517f304cf599904dd33eb5e5462bd14",
+    "server/src/tdx/kline.ts": "7e5ba7dc7b0caa059463cdd3e057902bb21b4bc3",
+    "server/src/train/engine.ts": "369f43e62441f3eab9fabc460938c1a424d28fb5",
+    "server/test/formula-dialect.test.ts": "8b6b6fc1931bb955744865feeaa9693b0bdcf698",
+    "server/test/formula-resume-clock.test.ts": "ace90abdf41be412a4f94704da58c454d39eea5f",
+    "web/src/api.ts": "1201b7596b2bcf848ebf0f1d28efd7d540e39077",
+    "web/src/components/FormulaSettings.vue": "395315e013d2434563678a51574df96276657db2",
+    "web/src/components/KlineChart.vue": "f21e44e8fd927402935f5c568fa8e276b11e4fb0",
+    "web/src/formula-engine/FormulaEngine.ts": "d753cf4c20ff72d5f176f2c0865446c1dab5cafc",
+    "web/src/formula-engine/crossPeriod.ts": "2a4b5d99f53d5ec42183d362a0b01076c96c8116",
+    "web/src/formula-engine/interpreter/Context.ts": "86d446347fc2352344087f4d8b509f6530bdb157",
+    "web/src/formula-engine/interpreter/Interpreter.ts": "6e1f981fc108d0b9bf50f9b96745e83ec43477e3",
+    "web/src/formula-engine/parameters.ts": "ed1f42d8d691cab0868b9bad5f7d1e520dd134ad",
+    "web/src/formula-engine/types/FormulaResult.ts": "cd464043533556bddff8ea081a7126f87a1b5525",
+    "web/src/formula-engine/types/MarketData.ts": "72c7da73861afd54560b745575a3e8c4190983c5",
+    "web/src/formulaIndicators.ts": "28bbf480f6001f4c03fbefc3008b601d42b3159a",
+    "web/src/recording/chartCapture.ts": "52bee81f47c649b85b673e6f3fcf2a53c5b00e98",
+    "web/src/recording/dailyReplay.ts": "ec52b0bd3d181a9be9d0f906b3bb4f9e156dacf1",
+    "web/src/views/SessionReplay.vue": "8ce726a7949a1c6054d10d519e8ae9d2b8121dc8",
+    "web/src/views/Training.vue": "92734802404da37219333af8c6939862641be91e"
+  },
+  "snapshotIdentity": "actual candidate sources and input hashes, not a Windows build or a release",
+  "runtime": {
+    "node": "v24.15.0",
+    "timezone": "Asia/Shanghai",
+    "browser": "system Edge via isolated journey, one worker, retries=0",
+    "tdxSource": "previous isolated fixture .runs/run-1deab32b-ecd8-4e31-a747-4e5a7bcd7df9/tdx-snapshot",
+    "verificationRoot": "workspace/.control/tmp/M9-DIALECT-01-20261201"
+  },
+  "checks": [
+    {
+      "key": "04-contract-red",
+      "exit": 1,
+      "localLog": "04-contract-red.log",
+      "sha256": "18526a7632c8618c97a81c0d7206c429f1c7bce5a467b5db5d053230e29a6932",
+      "scope": "vitest run server/test/formula-dialect.test.ts server/test/formula-resume-clock.test.ts"
+    },
+    {
+      "key": "05-edge-red",
+      "command": "npm run journey -- e2e/formula-dialect.spec.ts --retries=0",
+      "exit": 1,
+      "localLog": "05-edge-red.log",
+      "sha256": "eaa2ffbffc7a0ede9019ea388905ea0c99bfc6a4ddfb4f595f3b5e8470763e9e",
+      "runId": "run-c6840d28-31dd-418d-9c56-1242feb94cc0",
+      "stats": {
+        "expected": 0,
+        "unexpected": 1,
+        "flaky": 0,
+        "skipped": 0
+      },
+      "browserResultsSha256": "847a6af9d96ca9bc0e40e7a3616f1fd946901fbdb618f7e3eb3bc829a0a686a7"
+    },
+    {
+      "key": "13-privacy-storage-red",
+      "exit": 1,
+      "localLog": "13-privacy-storage-red.log",
+      "sha256": "ce4eee6ec9ba89d18538bc3a557322b56fd90898e4d981664834d852d500ee78",
+      "scope": "targeted disclosure and sidecar regression"
+    },
+    {
+      "key": "23-reference-axis-red",
+      "exit": 1,
+      "localLog": "23-reference-axis-red.log",
+      "sha256": "f704d35f874530237e07787681cb7bf72d84f85de0d44a6a344994f29d5a8e9c",
+      "scope": "DIA-AUX aggregated reference counterexample"
+    },
+    {
+      "key": "24-reference-axis-green",
+      "exit": 0,
+      "localLog": "24-reference-axis-green.log",
+      "sha256": "6110fc3841cf712f35ab61551df5875e113dab08444dd29109bfa98de82695b9",
+      "scope": "DIA-AUX aggregated reference repair"
+    },
+    {
+      "key": "25-blind-red",
+      "exit": 1,
+      "localLog": "25-blind-red.log",
+      "sha256": "6b49b0a86cef9bedb97b0d5f465045d7f529f0fb172f796b96f8a334ee7b32ed",
+      "scope": "legacy blind disclosure counterexample"
+    },
+    {
+      "key": "26-blind-green",
+      "exit": 0,
+      "localLog": "26-blind-green.log",
+      "sha256": "1cf548cfd50a33c325d836b9efa0a0c0c0754e21e03c59a76b83c6c649cd7070",
+      "scope": "legacy blind disclosure repair"
+    },
+    {
+      "key": "34-zero-offset-red",
+      "exit": 1,
+      "localLog": "34-zero-offset-red.log",
+      "sha256": "b5237bfdaf7e9fe8fc8a3a8777b5ec24b7c0cb7c40a9ddd2aefc30f46fe5b688",
+      "scope": "zero offset counterexample"
+    },
+    {
+      "key": "35-zero-offset-green",
+      "exit": 0,
+      "localLog": "35-zero-offset-green.log",
+      "sha256": "80d010f4e4fa89e60cf57e35bb92343f1374f1e0c4a4e2fead4f0affef64c75b",
+      "scope": "zero offset repair"
+    },
+    {
+      "key": "40-review-red-contract",
+      "command": "vitest run server/test/formula-dialect.test.ts -t DIA-PREFIX|DIA-AXIS|DIA-NOTICES",
+      "exit": 1,
+      "localLog": "40-review-red-contract.log",
+      "sha256": "e7a695b3eb34d8bd5616998d7614f25581e1201b9d3e8710b15f870c2a992aa3"
+    },
+    {
+      "key": "41-review-red-edge",
+      "command": "npm run journey -- e2e/formula-dialect.spec.ts -g DIA-REPLAY --retries=0",
+      "exit": 1,
+      "localLog": "41-review-red-edge.log",
+      "sha256": "fc9a44bfb5de0ab3347a52524de8e9aaa1253b908d3cff9b0917b4b10f689f2d",
+      "runId": "run-0b8d5612-88e0-44e2-8d96-8781f40eceba",
+      "stats": {
+        "expected": 0,
+        "unexpected": 2,
+        "flaky": 0,
+        "skipped": 0
+      },
+      "browserResultsSha256": "6adf6de5e43c96465f2ac98d579791628c17e7ebf3451b9c0b92f50d1c14f0fd"
+    },
+    {
+      "key": "43-fallback-red",
+      "command": "vitest run server/test/formula-dialect.test.ts -t \"old fallback group key\"",
+      "exit": 1,
+      "localLog": "43-fallback-red.log",
+      "sha256": "e6241cd957e002f20d95553e88f0fcf09eb04cfe4c2e253bb48dadd5baa9a0d4"
+    },
+    {
+      "key": "45-review-green-edge",
+      "command": "npm run journey -- e2e/formula-dialect.spec.ts -g DIA-REPLAY --retries=0",
+      "exit": 0,
+      "localLog": "45-review-green-edge.log",
+      "sha256": "329b8b9e9c440545ea1d592d180b78d95113bb997f2e3a0d57ced2bd9e9a55ae",
+      "runId": "run-e3ae9dda-76ba-4ab3-bcaf-d687196d6516",
+      "stats": {
+        "expected": 2,
+        "unexpected": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      "browserResultsSha256": "810949285a32565bf409c43e55b02ec87bb52fff2b26810083f9ede46ca6cf5a"
+    },
+    {
+      "key": "47-no-meta-red",
+      "command": "vitest run server/test/formula-dialect.test.ts -t \"missing checkpoint disclosure\"",
+      "exit": 1,
+      "localLog": "47-no-meta-red.log",
+      "sha256": "3a6ac23d5d42cb486e9bfdb9bc0a734d012f856a5b32a78b117bbf42499a6c65"
+    },
+    {
+      "key": "48-all-repairs-green",
+      "command": "vitest run --config server/vitest.config.ts server/test/formula-dialect.test.ts server/test/formula-resume-clock.test.ts",
+      "exit": 0,
+      "localLog": "48-all-repairs-green.log",
+      "sha256": "1d024ffe3a6f29818412852f516c3882d739e1893d5073def55483290bc70edc"
+    },
+    {
+      "key": "63-provenance-red",
+      "command": "node node_modules/vitest/vitest.mjs run --config server/vitest.config.ts server/test/formula-dialect.test.ts -t DIA-PROVENANCE",
+      "exit": 1,
+      "localLog": "63-provenance-red.log",
+      "sha256": "9b7d233f2d1642e7aa560babbe0ebf3584c1317e0a332aa2026d4db36d540ec7"
+    },
+    {
+      "key": "64-provenance-edge-red",
+      "command": "npm run journey -- e2e/formula-dialect.spec.ts -g DIA-PROVENANCE --retries=0",
+      "exit": 1,
+      "localLog": "64-provenance-edge-red.log",
+      "sha256": "c4dc5e60bdb569bca487579dce238d93bba5aae42ad8bf6a4abcf78fb91b0cb8",
+      "runId": "run-c6faf28c-83ec-4d23-86ef-1bfced48e608",
+      "stats": {
+        "expected": 0,
+        "unexpected": 2,
+        "flaky": 0,
+        "skipped": 0
+      },
+      "browserResultsSha256": "fa0c39bd840ad8f6a9fd1d1f3adb32fdc3309fc72c97063b235c0fce949cb1ac"
+    },
+    {
+      "key": "65-provenance-green",
+      "command": "node node_modules/vitest/vitest.mjs run --config server/vitest.config.ts server/test/formula-dialect.test.ts -t DIA-PROVENANCE",
+      "exit": 0,
+      "localLog": "65-provenance-green.log",
+      "sha256": "84702103e76511135c65764b7c86d386dedfb43c82a0e74fba585027e0e8c50a"
+    },
+    {
+      "key": "66-provenance-edge-green",
+      "command": "npm run journey -- e2e/formula-dialect.spec.ts -g DIA-PROVENANCE --retries=0",
+      "exit": 0,
+      "localLog": "66-provenance-edge-green.log",
+      "sha256": "190672e6d0811582e9068169fded3131f6e6f35b74621678609dfed02445aeb0",
+      "runId": "run-25db52ae-2923-4416-9cf0-a8dc08cb86da",
+      "stats": {
+        "expected": 2,
+        "unexpected": 0,
+        "flaky": 0,
+        "skipped": 0
+      },
+      "browserResultsSha256": "9baaa2bd18c6f2c00f2baef8079ee084d58e10bc0167a5ea846c8b93cd131877"
+    },
+    {
+      "key": "78-chart-projection-red",
+      "command": "node node_modules/vitest/vitest.mjs run --config server/vitest.config.ts server/test/frontend-contract.test.ts -t \"supports zooming below 10 visible bars and dynamically loads earlier history\"",
+      "exit": 1,
+      "localLog": "78-chart-projection-red.log",
+      "sha256": "9e085423ede159288c9ab25a4d1b19d1af95ff550cfd836a707b0f0c958e04f1"
+    },
+    {
+      "key": "78b-chart-projection-green",
+      "command": "node node_modules/vitest/vitest.mjs run --config server/vitest.config.ts server/test/frontend-contract.test.ts server/test/formula-dialect.test.ts server/test/formula-resume-clock.test.ts",
+      "exit": 0,
+      "localLog": "78b-chart-projection-green.log",
+      "sha256": "693cd80e810291f4cfe46f4ff536a24eafd85c36bdefc32065de925964fe86d1"
+    },
+    {
+      "key": "79-sealed-edge",
+      "command": "npm run journey -- e2e/formula-dialect.spec.ts e2e/formula-figures.spec.ts e2e/formula-chart.spec.ts e2e/formula-manager.spec.ts e2e/formula-parameters.spec.ts e2e/formula-resume.spec.ts e2e/formula-workbench-entry.spec.ts e2e/formula-enable.spec.ts e2e/kdj-indicator.spec.ts e2e/chart-invert.spec.ts --retries=0",
+      "exit": 0,
+      "localLog": "79-sealed-edge.log",
+      "sha256": "645865c0d107907416938507127379ee12dbddbb6bb4caeb9282ed49315b775d",
+      "runId": "run-8af4a45d-4c3c-48a2-969f-5f6883d4a9de",
+      "browserResultsSha256": "92eb710330db6964f7c0942786632380e1ba30bf11b655de38c394d8e82c2fce",
+      "manifestSha256": "bf1512ae114b85137ebe4fe06c0de3e86cb6f37aed6901f370b67c1ce63db822",
+      "stats": {
+        "expected": 57,
+        "unexpected": 0,
+        "flaky": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "key": "80-sealed-related",
+      "command": "node node_modules/vitest/vitest.mjs run --config server/vitest.config.ts formula frontend-contract kdj-indicator chart-invert train-engine train-account rights-cost-basis chart-cost-basis random-mode recording replay",
+      "exit": 0,
+      "localLog": "80-sealed-related.log",
+      "sha256": "5caf39b1c24647187e5010ee37875df7acf1448799d87520d3405067b72bdf79",
+      "testSummaries": [
+        "Test Files  81 passed (81)",
+        "Tests  1450 passed (1450)"
+      ],
+      "failureHints": []
+    },
+    {
+      "key": "82-sealed-m2",
+      "command": "node --import tsx scripts/verify-m2.ts",
+      "exit": 0,
+      "localLog": "82-sealed-m2.log",
+      "sha256": "22e568aa326027bae27144180175f494568a2ddf73409a7d756e53c15e23606d",
+      "passedChecks": 24
+    },
+    {
+      "key": "81-sealed-build",
+      "command": "npm run build",
+      "exit": 0,
+      "localLog": "81-sealed-build.log",
+      "sha256": "a0822c9b40c83a9421f6a555305086ad16fea6e5588fbdf84c3e32a6201b4d9f"
+    },
+    {
+      "key": "55-docs-impact",
+      "command": "npm run docs:impact -- --base 90a5b70 --task M9-DIALECT-01",
+      "exit": 0,
+      "localLog": "55-docs-impact.log",
+      "sha256": "7e9a2f3f109d411a699b290b514cd28f0c9eecfcf48dfe0b03002d817eac3c1c"
+    },
+    {
+      "key": "59-docs-check",
+      "command": "npm run docs:check",
+      "exit": 1,
+      "localLog": "59-docs-check.log",
+      "sha256": "1d0dd633ffc4eeeed8bf9992eee8b1c2e9f80449bf494d1bfc6f4d50b12e86ec",
+      "errors": [
+        "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+      ]
+    },
+    {
+      "key": "59-docs-status",
+      "command": "npm run docs:status -- --check",
+      "exit": 1,
+      "localLog": "59-docs-status.log",
+      "sha256": "3404d5b50f822aee78642529a39a863c3632cb3a2bd079dfa3a48c27fa28fb0c",
+      "errors": [
+        "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+      ]
+    },
+    {
+      "key": "76-candidate-npm-test",
+      "command": "npm test",
+      "exit": 1,
+      "localLog": "76-candidate-npm-test.log",
+      "sha256": "69772fee4222872f0f226522a5af42f0228a11207a621c03b437a145c9a6d39f",
+      "testSummaries": [
+        "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯",
+        "Test Files  1 failed | 210 passed (211)",
+        "Tests  1 failed | 2816 passed (2817)"
+      ],
+      "failureHints": [
+        "failure: Error: cleanup incomplete; see C:\\Users\\Stark_Du666\\AppData\\Local\\Temp\\trainer-runtime-gnbOZz\\.runs\\run-328f586b-ec95-46cd-851e-0f4c7281ce38\\artifacts\\cancel.log",
+        "cleanupError: Error: Process tree for 69116 was not confirmed terminated; cleanup incomplete",
+        "'cleanup incomplete: Process tree for 69116 was not confirmed terminated; cleanup incomplete\\n'",
+        "❯ server/test/runtime-isolation.test.ts (18 tests | 1 failed) 43521ms",
+        "AssertionError: expected [Function] to throw error matching /abort/i but got 'cleanup incomplete; see C:\\Users\\Star…'"
+      ]
+    },
+    {
+      "key": "71-final-fields",
+      "command": "node --import tsx docs/verification/2026-12/M9-DIALECT-01/compare-archive.mjs",
+      "exit": 0,
+      "localLog": "71-final-fields.json",
+      "sha256": "da7de95977b4297550f5652b5ea56faf75ed3be45d9999fa6e8fc5aed45d55c6"
+    },
+    {
+      "key": "72-final-mutants",
+      "command": "node docs/verification/2026-12/M9-DIALECT-01/probe-mutations.cjs",
+      "exit": 0,
+      "localLog": "72-final-mutants.json",
+      "sha256": "5b040236b14a3907097556beed88a7e38c17db45f4c92a8184ae7563a9bb945d"
+    },
+    {
+      "key": "73-bind-chart-invert",
+      "command": "node check-binding.mjs --repo . --matrix chart-invert.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-chart-invert.log",
+      "sha256": "4549b809682c2373683eeb41d856915539a4e8ad5b28f13efbd8d875012d74dc"
+    },
+    {
+      "key": "73-bind-formula-agent",
+      "command": "node check-binding.mjs --repo . --matrix formula-agent.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-agent.log",
+      "sha256": "cd2b463c33cf0ebeff1f14ed4b7f05a672170e3f4e51f71c07fc1ef09b092c4f"
+    },
+    {
+      "key": "73-bind-formula-chart",
+      "command": "node check-binding.mjs --repo . --matrix formula-chart.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-chart.log",
+      "sha256": "0de995c6e62f1728e333100301973d9a18d02ab3cf812a23205757b1c485a6e5"
+    },
+    {
+      "key": "73-bind-formula-cross-period",
+      "command": "node check-binding.mjs --repo . --matrix formula-cross-period.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-cross-period.log",
+      "sha256": "9e8cfc31b09ec20a97f02e963734002285c2ab8204896fafc87a2fdd57bec4c1"
+    },
+    {
+      "key": "73-bind-formula-dialect",
+      "command": "node check-binding.mjs --repo . --matrix formula-dialect.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-dialect.log",
+      "sha256": "12a185b9b75deec6bc108a7fea792a60f63774506372113f66f243909e9a152c"
+    },
+    {
+      "key": "73-bind-formula-engine",
+      "command": "node check-binding.mjs --repo . --matrix formula-engine.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-engine.log",
+      "sha256": "a44aa6a620d13a937e89411ed3dc8c93fd0a3df2e9581488d133c4d87684e1cf"
+    },
+    {
+      "key": "73-bind-formula-figures",
+      "command": "node check-binding.mjs --repo . --matrix formula-figures.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-figures.log",
+      "sha256": "177994cf202da1a7dbd8f6b3f34774dac9b9c54d074daa2859777cbab42813a1"
+    },
+    {
+      "key": "73-bind-formula-library",
+      "command": "node check-binding.mjs --repo . --matrix formula-library.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-library.log",
+      "sha256": "177994cf202da1a7dbd8f6b3f34774dac9b9c54d074daa2859777cbab42813a1"
+    },
+    {
+      "key": "73-bind-formula-market-context",
+      "command": "node check-binding.mjs --repo . --matrix formula-market-context.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-market-context.log",
+      "sha256": "c8c5ea43af5505af74fbb488e580612a27e8c7a886c06687708fb43ff7fa3798"
+    },
+    {
+      "key": "73-bind-formula-parameters",
+      "command": "node check-binding.mjs --repo . --matrix formula-parameters.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-parameters.log",
+      "sha256": "7bace99f17586797f4adccbe1e8f7f2eb02bef9c73abbd13976f5ef0bd9a3ee2"
+    },
+    {
+      "key": "73-bind-formula-resume",
+      "command": "node check-binding.mjs --repo . --matrix formula-resume.yaml --strict --include-untracked",
+      "exit": 3,
+      "localLog": "73-bind-formula-resume.log",
+      "sha256": "14b6155a9e8569550e53b0584b9faf59c2d11a0d7aaea49d0bda5d19a27dab3c"
+    },
+    {
+      "key": "73-bind-formula-ui",
+      "command": "node check-binding.mjs --repo . --matrix formula-ui.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-ui.log",
+      "sha256": "739cb0a4f9c7fc8e3fa953a71b4a7bccc15bf8d8f41344ba8e5a4633fcc0228e"
+    },
+    {
+      "key": "73-bind-formula-workbench-entry",
+      "command": "node check-binding.mjs --repo . --matrix formula-workbench-entry.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-formula-workbench-entry.log",
+      "sha256": "5aacf2cb25b7099f985cad21dec58b15f8a69dfc334611cb2fbe1a784d4b9c00"
+    },
+    {
+      "key": "73-bind-kdj-subchart",
+      "command": "node check-binding.mjs --repo . --matrix kdj-subchart.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-kdj-subchart.log",
+      "sha256": "6d420825b0b568570826bf7c35e4117d2cc17b89dc11a226a342fc43891d0990"
+    },
+    {
+      "key": "73-bind-random-training-mode",
+      "command": "node check-binding.mjs --repo . --matrix random-training-mode.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-random-training-mode.log",
+      "sha256": "f23325adf347cb0aa4c60d66d0342750e0f6c08647c2141c92adfce48f2993cc"
+    },
+    {
+      "key": "73-bind-replay-period",
+      "command": "node check-binding.mjs --repo . --matrix replay-period.yaml --strict --include-untracked",
+      "exit": 0,
+      "localLog": "73-bind-replay-period.log",
+      "sha256": "79b82dcf496a77b93275ed1976774798971d78022d06e4629df8fd450da65246"
+    },
+    {
+      "key": "77-candidate-desktop",
+      "command": "npm run test:desktop",
+      "exit": 1,
+      "localLog": "77-candidate-desktop.log",
+      "sha256": "efa5b31bb359c064f359a16efdbad31da2a2c6fdee7471c376c56195cd09114c",
+      "failures": [
+        "FAIL  desktop/test/port-tree-kill.test.ts > PORT-COEXIST-V127-NODE: killTrainerTree 真实边界（真实两级进程树＋真实 taskkill） > PORT-COEXIST-V127-NODE: taskkill terminates a real two-level node process tree including the grandchild"
+      ],
+      "testSummaries": [
+        "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯",
+        "Test Files  1 failed | 34 passed (35)",
+        "Tests  1 failed | 370 passed (371)"
+      ]
+    },
+    {
+      "key": "60-final-npm-test",
+      "command": "npm test",
+      "exit": 1,
+      "localLog": "60-final-npm-test.log",
+      "sha256": "e4a2bbe203e99b53a0296b5e86ebaa2d13c4c56216501e4a40c7dd9ee6dcd5bc",
+      "scope": "earlier run begun before the final two disclosure repairs; not evidence that the candidate passed"
+    }
+  ],
+  "artifactsSha256": {
+    "archived-fields.json": "da7de95977b4297550f5652b5ea56faf75ed3be45d9999fa6e8fc5aed45d55c6",
+    "compare-archive.mjs": "bffbbce670fcf4d226736a3aaf0ed1606ad2e6ea09eb8bdd49453dd7219e429a",
+    "dialect-editor-compact.png": "d9d4573b792b8297ce4c5eac47d94e278708564f382819754e65919fbab5e2fd",
+    "dialect-editor-light.png": "85d80fc0353a91fdf837d16ab342c6eb15b6293c6e65d7a50f9cb2c6f94d596a",
+    "dialect-week-chart.png": "6b30444f0fdc18fcd6136e83b55302498809b7b374ba5f38d98e89e871a5ce9e",
+    "dialect-week-preview.png": "6a2aa6534ee94f71acae08ffc1f7cfdeed636293370306ddd1f8561946b4a4fd",
+    "matrix.yaml": "5b396cb79db039a8f907e51779c351399c11a463a96549d096d2509bcd203bea",
+    "mutation-probes.json": "5b040236b14a3907097556beed88a7e38c17db45f4c92a8184ae7563a9bb945d",
+    "next-comparison.md": "8fb55805efcb0d88279519a9f46469140b3bf98bf352664c27579dc5812caa0a",
+    "probe-mutations.cjs": "84fd82b3adfad091cc777c3b97164a2b53aa0ed6e3f0e0f90c3383bc8ee0c8be",
+    "review.md": "88d4ff66209b03d97f048f89c88bb34038ba49aabb5ee979139b40f72cf93a75"
+  },
+  "earlierFullServer": {
+    "key": "32-full-server",
+    "exit": -1073740791,
+    "sha256": "fb5a3b9c4705e1923db14f72d9919843b7ddd038caf8a5c8572dae9dd3e4b6ec",
+    "issue": "Windows runtime-isolation: cancellation process tree not confirmed; native process exited without a full test total."
+  },
+  "constraints": [
+    "No Windows installation or user sign-off.",
+    "First pane max absolute lot differences vs print: 1 (weekly), 1.01 (monthly).",
+    "No source-complete comparison for the two local reference formulas (names withheld, M9-NATIVE-PARITY-01 2026-12-04).",
+    "Two pre-existing masked-calendar grouping decisions remain open. No constituent membership map added."
+  ]
+}

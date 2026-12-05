@@ -1,0 +1,208 @@
+{
+  "symbol": "sz301313",
+  "dates": [
+    "2026-10-16",
+    "2026-11-16",
+    "2026-11-30"
+  ],
+  "columnsTested": "three individual raw daily bars; no price or signal comparison",
+  "priceBarSha256": "7ac435ef1fc206fbd197345c5d83c763541f3115b912a96d39a746d3ad1e0bf1",
+  "hasLocalPriceBarOn20261201": false,
+  "previewAndChartPairs": 24,
+  "effectiveFrom": null,
+  "publishedAt": null,
+  "checks": [
+    {
+      "bar": "2026-10-16",
+      "catalog": "rank",
+      "mode": "training",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-10-16",
+      "catalog": "rank",
+      "mode": "standalone",
+      "ok": true,
+      "firstMissing": null,
+      "label": "文教休闲"
+    },
+    {
+      "bar": "2026-10-16",
+      "catalog": "rank",
+      "mode": "masked",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-10-16",
+      "catalog": "rank",
+      "mode": "replay",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-10-16",
+      "catalog": "local",
+      "mode": "training",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-10-16",
+      "catalog": "local",
+      "mode": "standalone",
+      "ok": true,
+      "firstMissing": null,
+      "label": "软件服务"
+    },
+    {
+      "bar": "2026-10-16",
+      "catalog": "local",
+      "mode": "masked",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-10-16",
+      "catalog": "local",
+      "mode": "replay",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-16",
+      "catalog": "rank",
+      "mode": "training",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-16",
+      "catalog": "rank",
+      "mode": "standalone",
+      "ok": true,
+      "firstMissing": null,
+      "label": "文教休闲"
+    },
+    {
+      "bar": "2026-11-16",
+      "catalog": "rank",
+      "mode": "masked",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-16",
+      "catalog": "rank",
+      "mode": "replay",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-16",
+      "catalog": "local",
+      "mode": "training",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-16",
+      "catalog": "local",
+      "mode": "standalone",
+      "ok": true,
+      "firstMissing": null,
+      "label": "软件服务"
+    },
+    {
+      "bar": "2026-11-16",
+      "catalog": "local",
+      "mode": "masked",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-16",
+      "catalog": "local",
+      "mode": "replay",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-30",
+      "catalog": "rank",
+      "mode": "training",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-30",
+      "catalog": "rank",
+      "mode": "standalone",
+      "ok": true,
+      "firstMissing": null,
+      "label": "文教休闲"
+    },
+    {
+      "bar": "2026-11-30",
+      "catalog": "rank",
+      "mode": "masked",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-30",
+      "catalog": "rank",
+      "mode": "replay",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-30",
+      "catalog": "local",
+      "mode": "training",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-30",
+      "catalog": "local",
+      "mode": "standalone",
+      "ok": true,
+      "firstMissing": null,
+      "label": "软件服务"
+    },
+    {
+      "bar": "2026-11-30",
+      "catalog": "local",
+      "mode": "masked",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    },
+    {
+      "bar": "2026-11-30",
+      "catalog": "local",
+      "mode": "replay",
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "label": null
+    }
+  ]
+}

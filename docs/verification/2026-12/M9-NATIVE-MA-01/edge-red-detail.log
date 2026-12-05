@@ -1,0 +1,37 @@
+
+Running 1 test using 1 worker
+
+(node:48308) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 e2e\formula-export-compare.spec.ts:53:1 › 带参均线按三根试算保留暖机空值，昨均量按终端精度打印 (20.1s)
+
+
+  1) e2e\formula-export-compare.spec.ts:53:1 › 带参均线按三根试算保留暖机空值，昨均量按终端精度打印 ──────────────────────────
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: '训练默认设置' }).getByRole('region', { name: '公式指标' }).getByRole('region', { name: '本地导出对照' }).getByRole('region', { name: '逐柱结果' })
+    Expected substring: "4 / 4"
+    Received string:    "具名线逐柱核对 · M9MACHECK3 / 4 根一致首个差异数值差异1 格定位数值差异空值差异0 格条件日期差异未对照600519 · 日线 · 前复权 · 从 2025-03-03 起算 · 参数：N=3 · 2 位，允许 ±0.005。两侧均有数值 3 格，均为空 5 格。无名条件列未对照。 颜色、图标与像素未检验。2025-03-06 · 第 4 根输出通达信打印值草稿重算值核对PAVG12.0012.00打印精度内PREVOL100000.02100000.02666666667数值差异导出样本窗口：第 1–4 根向前向后草稿副图第 4 根 · 2025-03-06开 13.00高 14.00低 12.00收 13.00量 10000000 股参考 MACDDIF 0.409DEA 0.127MACD 0.563草稿PAVG（12.000）PREVOL（100000.027）"
+    Timeout: 15000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: '训练默认设置' }).getByRole('region', { name: '公式指标' }).getByRole('region', { name: '本地导出对照' }).getByRole('region', { name: '逐柱结果' }) with timeout 15000ms
+      - waiting for getByRole('dialog', { name: '训练默认设置' }).getByRole('region', { name: '公式指标' }).getByRole('region', { name: '本地导出对照' }).getByRole('region', { name: '逐柱结果' })
+        32 × locator resolved to <section class="report" aria-label="逐柱结果" data-v-26ec4f4a="">…</section>
+           - unexpected value "具名线逐柱核对 · M9MACHECK3 / 4 根一致首个差异数值差异1 格定位数值差异空值差异0 格条件日期差异未对照600519 · 日线 · 前复权 · 从 2025-03-03 起算 · 参数：N=3 · 2 位，允许 ±0.005。两侧均有数值 3 格，均为空 5 格。无名条件列未对照。 颜色、图标与像素未检验。2025-03-06 · 第 4 根输出通达信打印值草稿重算值核对PAVG12.0012.00打印精度内PREVOL100000.02100000.02666666667数值差异导出样本窗口：第 1–4 根向前向后草稿副图第 4 根 · 2025-03-06开 13.00高 14.00低 12.00收 13.00量 10000000 股参考 MACDDIF 0.409DEA 0.127MACD 0.563草稿PAVG（12.000）PREVOL（100000.027）"
+
+
+      66 |   await p.getByLabel('原生参数').fill('N=5');await confirm.check();await run.click();await expect(p).toContainText('原生参数与草稿试算值不一致');await expect(result).toHaveCount(0)
+      67 |   await p.getByLabel('原生参数').fill('N=3');await confirm.check();await run.click()
+    > 68 |   await expect(result).toContainText('4 / 4');await expect(result).toContainText('两侧均有数值 3 格，均为空 5 格');await expect(result.getByRole('button',{name:'首个差异',exact:true})).toBeDisabled()
+         |                        ^
+      69 |   const readings=result.getByRole('table',{name:'原表与草稿读数'});await expect(readings.getByRole('row',{name:/PREVOL/})).toContainText('100000.0234375');await expect(readings).toContainText('2025-03-06');
+      70 |   await result.screenshot({path:evidencePath('native-ma-parameter-fixture.png')})
+      71 | })
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-export-compare.spec.ts:68:24
+
+    Error Context: .runs\run-c070c367-e043-4341-bd98-6a9d52771341\artifacts\test-results\formula-export-compare-带参均线按三根试算保留暖机空值，昨均量按终端精度打印\error-context.md
+
+  1 failed
+    e2e\formula-export-compare.spec.ts:53:1 › 带参均线按三根试算保留暖机空值，昨均量按终端精度打印 ───────────────────────────

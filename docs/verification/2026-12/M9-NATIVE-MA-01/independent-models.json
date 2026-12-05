@@ -1,0 +1,113 @@
+{
+  "\u516d\u9f99\u8fde\u5c71.MA1": {
+    "double-reverse": {
+      "printedDifferencesByHalf": [
+        0,
+        0
+      ],
+      "outsideHalf": 0
+    },
+    "float32-final-only": {
+      "printedDifferencesByHalf": [
+        0,
+        0
+      ],
+      "outsideHalf": 0
+    },
+    "float32-oldest-first": {
+      "printedDifferencesByHalf": [
+        0,
+        0
+      ],
+      "outsideHalf": 0
+    },
+    "float32-newest-sum-only": {
+      "printedDifferencesByHalf": [
+        0,
+        0
+      ],
+      "outsideHalf": 0
+    },
+    "float32-newest-first": {
+      "printedDifferencesByHalf": [
+        0,
+        0
+      ],
+      "outsideHalf": 0
+    }
+  },
+  "\u516d\u9f99\u8fde\u5c71.MA2": {
+    "double-reverse": {
+      "printedDifferencesByHalf": [
+        13,
+        13
+      ],
+      "outsideHalf": 8
+    },
+    "float32-final-only": {
+      "printedDifferencesByHalf": [
+        11,
+        8
+      ],
+      "outsideHalf": 18
+    },
+    "float32-oldest-first": {
+      "printedDifferencesByHalf": [
+        8,
+        7
+      ],
+      "outsideHalf": 15
+    },
+    "float32-newest-sum-only": {
+      "printedDifferencesByHalf": [
+        3,
+        3
+      ],
+      "outsideHalf": 4
+    },
+    "float32-newest-first": {
+      "printedDifferencesByHalf": [
+        0,
+        0
+      ],
+      "outsideHalf": 0
+    }
+  },
+  "\u6210\u4ea4\u91cf\u526f\u56fe.\u6628MA5": {
+    "double-reverse": {
+      "printedDifferencesByHalf": [
+        22,
+        37
+      ],
+      "outsideHalf": 59
+    },
+    "float32-final-only": {
+      "printedDifferencesByHalf": [
+        27,
+        35
+      ],
+      "outsideHalf": 61
+    },
+    "float32-oldest-first": {
+      "printedDifferencesByHalf": [
+        28,
+        36
+      ],
+      "outsideHalf": 62
+    },
+    "float32-newest-sum-only": {
+      "printedDifferencesByHalf": [
+        11,
+        20
+      ],
+      "outsideHalf": 27
+    },
+    "float32-newest-first": {
+      "printedDifferencesByHalf": [
+        0,
+        0
+      ],
+      "outsideHalf": 0
+    }
+  }
+}

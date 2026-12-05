@@ -1,0 +1,13 @@
+{
+  "runId": "run-341ff882-46ad-4f27-ab02-4db57fa86166",
+  "stats": {
+    "startTime": "2026-12-01T13:56:39.826Z",
+    "duration": 18218.720999999998,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "reportSHA256": "374a32da14a68af98b6d0e3dcd51658fbc2de62015dc26c86b8ed07c8c9264c9",
+  "snapshotSHA256": "f3cbd67123cc9bf355c6fafb6f58aa0967855b9e37757d241379ffa71bfbb871"
+}

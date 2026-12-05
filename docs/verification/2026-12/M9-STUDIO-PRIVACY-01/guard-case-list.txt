@@ -1,0 +1,17 @@
+Listing tests:
+  formula-studio.spec.ts:40:1 › 编辑中文原式并定位本地语法错误
+  formula-studio.spec.ts:64:1 › 同轴试算与保存分开，缺时钟只清草稿
+  formula-studio.spec.ts:113:1 › 工作台的旧方言挂图保留原双精度均值，试算不改已保存指标
+  formula-studio.spec.ts:124:1 › 拒绝中间一根错轴的试算，行情不变
+  formula-studio.spec.ts:131:1 › 隐藏时间的工作台只显示观察柱序
+  formula-studio.spec.ts:141:1 › 深浅主题源码都有可读对比，滚动多行原式不丢行列
+  formula-studio.spec.ts:157:1 › 存量盲训公开时点为空时不把行情日期印回工作台
+  formula-studio.spec.ts:181:5 › 本机三份未改原式在工作台给出本步结果或确切缺项
+  formula-studio.spec.ts:186:5 › 工作台验证器拒绝关闭页和隐藏读数
+  formula-studio.spec.ts:197:1 › 无快照的存量训练可看已加载量价但不向求值器试算
+  formula-studio.spec.ts:208:1 › 存量盲训没有遮蔽日历时不求值包括辅助式的草稿
+  formula-studio.spec.ts:224:1 › 非法参数声明不把可解析的源码报为语法失败
+  formula-studio.spec.ts:231:1 › 创业板品种号在工作台与挂图一致，错市场不冒充
+  formula-studio.spec.ts:253:1 › 同市场错证券不落图，行情仍是本次训练
+  formula-studio.spec.ts:269:1 › 同时引用新旧辅助式在工作台可看见两种依据
+Total: 15 tests in 1 file

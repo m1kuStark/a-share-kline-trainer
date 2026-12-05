@@ -3,7 +3,8 @@ import type { DayBar } from './dayfile.js'
 export type Timeframe = '1D' | '1W' | '1M'
 
 export interface KlineBar extends DayBar {
-  date: string
+  /** Last included trading day; the week/month chart key is still `date`. */
+  periodEndDate?: string
 }
 
 function monthKey(date: string): string {
@@ -17,7 +18,7 @@ function mondayKey(date: string): string {
   return day.toISOString().slice(0, 10)
 }
 
-export function aggregateBars(bars: DayBar[], timeframe: Timeframe): KlineBar[] {
+export function aggregateBars(bars: DayBar[], timeframe: Timeframe, includePeriodEnd = false): KlineBar[] {
   if (timeframe === '1D') return bars.map(bar => ({ ...bar }))
 
   const groups = new Map<string, DayBar[]>()
@@ -30,6 +31,7 @@ export function aggregateBars(bars: DayBar[], timeframe: Timeframe): KlineBar[] 
 
   return [...groups.entries()].map(([date, group]) => ({
     date,
+    ...(includePeriodEnd ? { periodEndDate: group[group.length - 1].date } : {}),
     open: group[0].open,
     high: Math.max(...group.map(bar => bar.high)),
     low: Math.min(...group.map(bar => bar.low)),

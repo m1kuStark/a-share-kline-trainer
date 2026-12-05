@@ -5,7 +5,7 @@
   "id": "CHART-SPACE-02",
   "title": "成交标注迁移、笔记与紧凑纵轴",
   "owner": "integrator",
-  "state": "review",
+  "state": "closed",
   "milestone": "M6",
   "base_commit": "f589b12d741567b45b242d98ff760379a578564a",
   "summary": "成交标注迁移、笔记与紧凑纵轴",

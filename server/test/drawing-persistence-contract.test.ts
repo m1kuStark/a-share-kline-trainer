@@ -26,8 +26,7 @@ describe('DRAWING-PERSISTENCE 修复轮契约', () => {
     const source = await readChart()
     const feed = blockOf(source, 'function feedData(', '// REC-CHART 图表捕获')
     // 周期面判定：上一喂入周期与当前不同（含挂载首喂 null）才重建图表面
-    expect(feed).toMatch(/const surfaceRebuild = fedTimeframe !== props\.timeframe/)
-    expect(feed).toMatch(/fedTimeframe = props\.timeframe/)
+    expect(feed).toMatch(/const timeframe = props\.timeframe\n  const surfaceRebuild = fedTimeframe !== timeframe\n  fedTimeframe = timeframe/)
     // 重置只发生在 surfaceRebuild 守卫内：推进（同周期新K线）绝不清撤销史
     const guard = feed.slice(feed.indexOf('const surfaceRebuild'))
     expect(guard).toMatch(/if \(surfaceRebuild\) \{\n {4}restoredDrawings = false\n {4}drawingHistory\.reset\(\[\]\)\n {2}\}/)

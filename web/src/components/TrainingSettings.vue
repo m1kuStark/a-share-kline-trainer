@@ -276,6 +276,7 @@ onUnmounted(() => {
 function onDocumentKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
   event.preventDefault()
+  event.stopPropagation()
   close()
 }
 function applyView(view: TrainingSettingsView): void {
@@ -1290,6 +1291,8 @@ function close(): void {
 .settings-save:disabled { opacity: .5; cursor: not-allowed; }
 .settings-mask { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 32, 0.45); }
 .settings-panel { width: min(760px, calc(100vw - 40px)); height: min(680px, calc(100dvh - 44px)); min-height: min(560px, calc(100dvh - 44px)); overflow: hidden; display: flex; flex-direction: column; padding: 18px 20px; border-radius: 10px; background: var(--surface-background, #fff); border: 1px solid var(--surface-border, #dfe5eb); color: var(--text-primary, #1c2733); box-shadow: 0 18px 48px rgba(15, 23, 32, 0.25); outline: none; }
+/* Only an open offline comparison expands the settings dialog; other tabs keep their existing size. */
+.settings-panel:has(:deep(.export-body)) { box-sizing:border-box; width:min(1150px,calc(100vw - 32px)); height:min(900px,calc(100dvh - 32px)); }
 .settings-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; }
 .settings-head h2 { margin: 0; font-size: 17px; }
 .settings-note { margin: 0 0 14px; font-size: var(--font-size-sm); color: var(--text-secondary, #51637a); }

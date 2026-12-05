@@ -1,0 +1,30 @@
+{
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "kind": "local tooling and tests",
+  "files": [
+    {
+      "path": "scripts/runtime.ts",
+      "sha256": "a0cc27ad70941b02882cea7718664e3287ff32f79cec736bbf806e17e203a9fa"
+    },
+    {
+      "path": "scripts/runtime/snapshot.ts",
+      "sha256": "d81794a85a310d24dc5e7446064d3fe6fc154175fda18270675d9334097ef920"
+    },
+    {
+      "path": "scripts/runtime/run.ts",
+      "sha256": "b89cdc47e3cfbc4809b0cfb5335bd00bd37a8827c9ec296a405994868ba37c51"
+    },
+    {
+      "path": "server/test/journey-snapshot.test.ts",
+      "sha256": "5a6b82d6592a73d33c278a0360405cf6b7af794e2337fd8667000d578c2c12a9"
+    },
+    {
+      "path": "e2e/data-update.spec.ts",
+      "sha256": "50f41e67f3357c971402b0bcaf04b993be8342b9e1523b8ba8b9d4f58e9c163b"
+    },
+    {
+      "path": "scripts/README.md",
+      "sha256": "949b5fba5dd501379d5fcf9ced374d983d5e74408d573ade0e01457b90e6efdf"
+    }
+  ]
+}

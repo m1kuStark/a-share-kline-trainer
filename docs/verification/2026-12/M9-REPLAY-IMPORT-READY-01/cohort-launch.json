@@ -1,0 +1,19 @@
+{
+  "task": "M9-REPLAY-IMPORT-READY-01",
+  "coordinator": "m9-complete-29792b36-aeb1-4a82-864c-89487b58a745",
+  "hostPID": 2832,
+  "launchUTC": "2026-12-02T23:35:42.545Z",
+  "command": "node scripts/journey-parallel.mjs --shards 3",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "prelaunchSourceCount": 394,
+  "prelaunchSourceSHA256": "7c21893c99233111bb6d04dbdd66908b3830c5b833ef8af9711321104a3639c1",
+  "priorCoordinator": "m9-complete-c64444e1-bc33-47bd-9339-f26e3851c9db",
+  "changedFingerprintedPaths": [
+    "e2e/README.md",
+    "e2e/replay-phase-gap.spec.ts"
+  ],
+  "focusedReceiptSHA256": "2de545e56f5f3299395a94f82b13af3be045cdf84d5a2289386c04d0373dbe4f",
+  "launcherSHA256": "36a0a44190660654b58040ddb7ca5ba036191231baa3de26be34f754893992aa",
+  "fingerprinterSHA256": "f7a373abcbde4f5e0fcedcacf52e805415f0cc2850c0b3666f588fec7d36e39f",
+  "completionDocument": ".runs/m9-complete-29792b36-aeb1-4a82-864c-89487b58a745/outcome.json"
+}

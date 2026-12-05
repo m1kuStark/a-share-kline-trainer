@@ -1,0 +1,15 @@
+test_conflicting_T_mapping_is_not_overwritten (test_local_sources.SourceScopeCases) ... ok
+test_equivalent_utc_observation_is_normalized_to_shanghai (test_local_sources.SourceScopeCases) ... ok
+test_if_both_price_files_lack_same_trading_day_it_is_not_adjacency_proof (test_local_sources.SourceScopeCases) ... ok
+test_new_observation_rejects_non_time_and_naive_or_reversed_stamps (test_local_sources.SourceScopeCases) ... ok
+test_old_csv_all_scales_must_agree_even_if_weekly_row_does (test_local_sources.SourceScopeCases) ... ok
+test_old_md_positive_in_second_board_blocks_exclusive_endpoint (test_local_sources.SourceScopeCases) ... ok
+test_old_observation_requires_its_own_rank_archive (test_local_sources.SourceScopeCases) ... ok
+test_old_stamp_offset_cannot_be_silently_discarded (test_local_sources.SourceScopeCases) ... ok
+test_real_shape_positive_control_with_two_verified_observations_only (test_local_sources.SourceScopeCases) ... ok
+test_unparsed_zip_member_is_not_reported_as_no_evidence (test_local_sources.SourceScopeCases) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.018s
+
+OK

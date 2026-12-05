@@ -1,0 +1,34 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-native-ma.test.ts (5 tests | 1 failed | 4 skipped) 9ms
+   × TMA-AXIS ignores phantom warmup slots and emits one value for each disclosed bar 8ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-native-ma.test.ts > TMA-AXIS ignores phantom warmup slots and emits one value for each disclosed bar
+Error: MA 周期必须是正整数
+ ❯ web/src/formula-engine/interpreter/functions/math.ts:35:51
+     33|     const n = periods[i];
+     34|     if (Number.isNaN(n)) return NaN;
+     35|     if (!Number.isSafeInteger(n) || n <= 0) throw new Error('MA 周期必须是正…
+       |                                                   ^
+     36|     // A one-sample average is an identity, including unrounded disclo…
+     37|     if (n === 1) return data[i];
+ ❯ tdxMA web/src/formula-engine/interpreter/functions/math.ts:32:15
+ ❯ Interpreter.visitFunctionCall web/src/formula-engine/interpreter/Interpreter.ts:455:63
+ ❯ Interpreter.visitExpression web/src/formula-engine/interpreter/Interpreter.ts:232:21
+ ❯ Interpreter.visitOutputDeclaration web/src/formula-engine/interpreter/Interpreter.ts:208:24
+ ❯ Interpreter.visitStatement web/src/formula-engine/interpreter/Interpreter.ts:116:14
+ ❯ Interpreter.visitProgram web/src/formula-engine/interpreter/Interpreter.ts:102:12
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:170:17
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:139:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  11:40:54
+   Duration  454ms (transform 237ms, setup 0ms, import 288ms, tests 9ms, environment 0ms)
+

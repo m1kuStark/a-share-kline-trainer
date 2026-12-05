@@ -1,0 +1,24 @@
+{
+  "checkedAt": "2026-12-02T09:25:25.432706+00:00",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "branch": "task/M9-ACCEPT-HOLD",
+  "openingDirtyPaths": 554,
+  "unchangedPreexistingOutsideTurn": 552,
+  "unexpectedDelta": [],
+  "scopedFiles": {
+    "docs/user/diagnostics.md": "f75e06c603dc4a4ffc1c5f9429a76475b0f842290df789b6d33719e7721b9ad9",
+    "docs/work-items/README.md": "c89fe1129ad601b9b6b282f0b6efdb19625b22c7cb87ebf5714bb5ae4504582a",
+    "docs/work-items/tasks/M9-STUDIO-PRIVACY-01.md": "17aaeebe2f13fb08aadf45ee43e976aaf700bee7d0f42b1fc718e721edb1eb80",
+    "e2e/README.md": "38dac43715a4cfccc609fb4749841ae195b995c66c5c837f04eba4885721ae02",
+    "e2e/formula-studio.spec.ts": "62410fb405914ba85eb692fb397ff6ea1a3ec94801b5801d4787b76b2cad31b4",
+    "e2e/support/studio-witness.ts": "953d7852c290e440c4253ea0fdeb1a2a983ea794618777c16698938bf7be5e84",
+    "server/src/diagnostics/api.ts": "0c7d2da1f76cdce3c853d31fdb3c5d60bd40243a0ab2e8e038bb486280cf8546",
+    "server/test/formula-library-api.test.ts": "dbe24971b1b972ee4963c0254b5961cc6aa49d890a9921ff0ee355e482124abf"
+  },
+  "scopedCodeSha256": "0e907ed58d65207c2384d44ab9b2c08ee38184baf440d16aef4ad6a0fb7116da",
+  "unchangedPrivateInputs": true,
+  "inputsChecked": 4,
+  "stateRevision": 341,
+  "activeTask": "M9-DATA-REPORT-01",
+  "scopeExit": 0
+}

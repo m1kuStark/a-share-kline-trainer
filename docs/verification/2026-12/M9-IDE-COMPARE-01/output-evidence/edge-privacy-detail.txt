@@ -1,0 +1,11 @@
+
+Running 4 tests using 1 worker
+
+(node:68848) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 e2e\formula-export-compare.spec.ts:29:1 › 原生导出在 Edge 中三线与条件日期对齐并能定位单点负控 (7.3s)
+  ok 2 e2e\formula-export-compare.spec.ts:32:1 › 独立原件流程不会把合成私件输入写进成功或失败报告 (5.6s)
+  ok 3 e2e\formula-export-compare.spec.ts:110:1 › 刚超出打印半个末位的草稿不可显示为数值对齐 (4.4s)
+  ok 4 e2e\formula-export-compare.spec.ts:114:1 › 只有条件日期错位时不混入具名列标题，首差仍能定位 (3.8s)
+
+  4 passed (22.3s)

@@ -4,7 +4,7 @@
 {
   "id": "CHART-RULER-DESIGN-01",
   "title": "两点价格尺与区间统计并存：保留原入口并定义提案",
-  "state": "review",
+  "state": "closed",
   "milestone": "M6",
   "owner": "integrator",
   "base_commit": "fdd4441adf8f39141492adef1a1dd051b43ca85f",

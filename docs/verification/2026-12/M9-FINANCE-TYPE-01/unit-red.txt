@@ -1,0 +1,139 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ × server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > returns the official board and four independent predicates on every bar 12ms
+   → 920002: expected [ [ 4, 4, 4 ], [ +0, +0, +0 ], …(3) ] to deeply equal [ [ 2, 2, 2 ], [ +0, +0, +0 ], …(3) ]
+ × server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > rejects ambiguous or unverified instrument identities in both execution and inspection 1ms
+   → expected undefined to be an instance of Error
+ ✓ server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > retains the legacy convention for explicit and unversioned formulas 2ms
+ × server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > uses the callee dialect for both its value and dependency item 2ms
+   → KK must be numeric
+ × server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > keeps the exchange in a disclosed step but denies identity in masked and replay modes 1ms
+   → expected undefined to be an instance of Error
+ × server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > keeps two same-code markets distinct through the actual context and evaluate routes 440ms
+   → expected { Object (code, name, ...) } to match object { code: '000001', market: 'sz', …(1) }
+(3 matching properties omitted from actual)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > returns the official board and four independent predicates on every bar
+AssertionError: 920002: expected [ [ 4, 4, 4 ], [ +0, +0, +0 ], …(3) ] to deeply equal [ [ 2, 2, 2 ], [ +0, +0, +0 ], …(3) ]
+
+- Expected
++ Received
+
+  [
+    [
+-     2,
+-     2,
+-     2,
++     4,
++     4,
++     4,
+    ],
+    [
+      0,
+      0,
+      0,
+-   ],
+-   [
+-     1,
+-     1,
+-     1,
+    ],
+    [
+      0,
+      0,
+      0,
+    ],
+    [
+      0,
+      0,
+      0,
++   ],
++   [
++     1,
++     1,
++     1,
+    ],
+  ]
+
+ ❯ server/test/formula-finance-type.test.ts:36:37
+     34|       ['601318','sh',1],['603986','sh',1],['605499','sh',1],['001200',…
+     35|       for (const opt of [options(code,market), options(code)]) {
+     36|         expect(read(spec,opt),code).toEqual([expected,...[1,2,3,4].map…
+       |                                     ^
+     37|         expect(engine.inspectDependencies(spec,opt).items).toEqual([ex…
+     38|       }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > rejects ambiguous or unverified instrument identities in both execution and inspection
+AssertionError: expected undefined to be an instance of Error
+ ❯ denied server/test/formula-finance-type.test.ts:24:17
+     22|   let error:unknown
+     23|   try {read(src,opt)} catch(e) {error=e}
+     24|   expect(error).toBeInstanceOf(Error)
+       |                 ^
+     25|   const report = engine.inspectDependencies(src,opt,error,bars.at(-1))
+     26|   expect(report.firstMissing).toBe('FINANCE(3)')
+ ❯ server/test/formula-finance-type.test.ts:48:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > uses the callee dialect for both its value and dependency item
+Error: KK must be numeric
+ ❯ Interpreter.expectNumberArray web/src/formula-engine/interpreter/Interpreter.ts:1341:13
+    1339|   private expectNumberArray(value: EvaluatedValue, label: string): num…
+    1340|     if (!this.isNumberArray(value)) {
+    1341|       throw new Error(`${label} must be numeric`);
+       |             ^
+    1342|     }
+    1343|     return value;
+ ❯ Interpreter.visitOutputDeclaration web/src/formula-engine/interpreter/Interpreter.ts:214:31
+ ❯ Interpreter.visitStatement web/src/formula-engine/interpreter/Interpreter.ts:116:14
+ ❯ Interpreter.visitProgram web/src/formula-engine/interpreter/Interpreter.ts:102:12
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:170:17
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:139:17
+ ❯ read server/test/formula-finance-type.test.ts:19:73
+ ❯ server/test/formula-finance-type.test.ts:61:14
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > keeps the exchange in a disclosed step but denies identity in masked and replay modes
+AssertionError: expected undefined to be an instance of Error
+ ❯ denied server/test/formula-finance-type.test.ts:24:17
+     22|   let error:unknown
+     23|   try {read(src,opt)} catch(e) {error=e}
+     24|   expect(error).toBeInstanceOf(Error)
+       |                 ^
+     25|   const report = engine.inspectDependencies(src,opt,error,bars.at(-1))
+     26|   expect(report.firstMissing).toBe('FINANCE(3)')
+ ❯ server/test/formula-finance-type.test.ts:69:58
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  server/test/formula-finance-type.test.ts > FINANCE(3) instrument and dialect contract > keeps two same-code markets distinct through the actual context and evaluate routes
+AssertionError: expected { Object (code, name, ...) } to match object { code: '000001', market: 'sz', …(1) }
+(3 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "code": "000001",
+-   "market": "sz",
+    "name": "SZBANK",
+  }
+
+ ❯ server/test/formula-finance-type.test.ts:82:37
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 1 passed (6)
+   Start at  12:57:28
+   Duration  1.38s (transform 503ms, setup 0ms, import 735ms, tests 459ms, environment 0ms)
+

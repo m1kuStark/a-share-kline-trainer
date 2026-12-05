@@ -1,0 +1,56 @@
+{
+  "basis": "240 synthetic bars; identical inputs; no TDX client output",
+  "out": [
+    {
+      "relative": "左峰诅咒线主图公式_单行粘贴版.txt",
+      "extract": null,
+      "sha256": "cec564a9c0d6ee8dcc78a57ce743316377c880bef3fa57e122c59109e173b8c3",
+      "length": 33315,
+      "error": "公式「左峰诅咒线主图公式_单行粘贴版.txt」求值失败：缺少证券上下文（随机训练/盲训/只读回放），NAMELIKE/CODELIKE/HYBLOCK 等上下文函数不可用",
+      "previewError": "运行错误：HYBLOCK 需要 StockContext.industry 提供所属行业名（当前上下文无行业数据）"
+    },
+    {
+      "relative": "my_xg/浪型背离副图_单行粘贴版.txt",
+      "extract": null,
+      "sha256": "595c54a483d3aba7fbd040cefbfaac5f850157022aa7f0052aed184884fb8450",
+      "length": 4954,
+      "lines": 10,
+      "hidden": 7,
+      "events": {
+        "STICKLINE": 97,
+        "DRAWTEXT": 9
+      },
+      "croppedEvents": 102,
+      "future": [
+        "BACKSET"
+      ],
+      "warnings": [
+        "DRAWNUMBER：5 个图元的坐标或数值未就绪，未绘制"
+      ],
+      "last120Match": true
+    },
+    {
+      "relative": "本机公式B.md",
+      "extract": null,
+      "sha256": "b2d5bc3a54b2dee819b02fa5a2ab42030e2147f940ce29a1edd2e87ac14b6a4f",
+      "length": 6604,
+      "error": "公式「本机公式B.md」求值失败：Parser error at line 37, column 90: Expected expression",
+      "previewError": "语法错误（第 37 行第 90 列）：缺少表达式"
+    },
+    {
+      "relative": "本机公式B.md",
+      "extract": "through-K3",
+      "sha256": "8d71461471494a7f6c4f23b0650de32977f7325bfd0123f51bb149a9fb35ca07",
+      "length": 1051,
+      "lines": 3,
+      "hidden": 0,
+      "events": {
+        "DRAWTEXT": 2
+      },
+      "croppedEvents": 1,
+      "future": [],
+      "warnings": [],
+      "last120Match": true
+    }
+  ]
+}

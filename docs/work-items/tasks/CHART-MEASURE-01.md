@@ -5,7 +5,7 @@
     "id":  "CHART-MEASURE-01",
     "title":  "Shift左键两点快捷测量",
     "owner":  "integrator",
-    "state":  "review",
+    "state":  "closed",
     "milestone":  "M3",
     "summary":  "Shift两点测量五字段已实现并经 PR #7 评审；2026-11-07 维护者合入时补镜像态真实价口径（像素价位反镜像回真实域）与镜像 e2e，用户验收未记录。",
     "next_action":  "本批整批验收通过后随 CHART-ANALYSIS-01 一并合入 main；不扩展修复其他模块。",

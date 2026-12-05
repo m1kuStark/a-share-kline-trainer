@@ -10,6 +10,7 @@ import { applyThemeClass, theme, toggleTheme } from './theme'
 import { cancelDataWatchers, checkDataStatus, dataRefreshError, dataStatus, dataUpdating, onDataActive, refreshDataNow, startStatusTicker, stopStatusTicker } from './dataStatus'
 import { attentionHint } from './dataSourcePresentation'
 import { closeTrainingSettings, openTrainingSettings, trainingSettingsOpen } from './settingsPanel'
+import { closeFormulaStudio, dismissFormulaStudio, formulaStudioInitialId, formulaStudioOpen, openFormulaStudio } from './formulaStudioPanel'
 // MIG-INLINE-01 内置迁移向导开关（首启询问/设置页入口共用）
 const migrationWizardOpen = ref(false)
 function onMigrationCompleted(): void {
@@ -17,13 +18,14 @@ function onMigrationCompleted(): void {
   void checkDataStatus({ force: true })
 }
 import type { DesktopUpdatesApi } from './updateFlow'
-import { ChartCandlestick, History as HistoryIcon, Moon, Power, Settings, Sun, Trophy, Video } from 'lucide-vue-next'
+import { ChartCandlestick, History as HistoryIcon, Moon, Power, Settings, Sigma, Sun, Trophy, Video } from 'lucide-vue-next'
 import Launcher from './views/Launcher.vue'
 import Training from './views/Training.vue'
 import SessionReplay from './views/SessionReplay.vue'
 import History from './views/History.vue'
 import Rankings from './views/Rankings.vue'
 import TrainingSettings from './components/TrainingSettings.vue'
+import FormulaStudio from './components/FormulaStudio.vue'
 import MigrationInlineWizard from './components/MigrationInlineWizard.vue'
 import RecordingLibrary from './components/RecordingLibrary.vue'
 import { configureRecordingNamespace, listRecordingLibrary, importRecording as saveImportedRecording, loadLibraryRecording, removeLibraryRecordings, clearRecordingSource } from './recording/recordingRepository'
@@ -650,19 +652,17 @@ onUnmounted(() => {
   if (exitPollTimer !== undefined) clearTimeout(exitPollTimer)
 })
 
-// ===== 训练默认设置入口（返修 F3）：打开期间 rail 与 workspace 整体 inert（焦点+指针双隔离），
-// 关闭（含 Esc/遮罩/取消）后焦点返还设置按钮；Training/录像保持挂载。 =====
+// ===== 设置模态壳；背景 inert，关闭后还焦点，Training/录像保持挂载。 =====
 const settingsButton = ref<HTMLElement | null>(null)
-/** 设置弹层打开时直入的分栏（UPD-NOTIFY-01 更新提示跳转传 'about'；手动入口保持默认分栏） */
 const requestedSettingsSection = ref<'defaults' | 'about'>('defaults')
 async function returnFocusToSettingsTrigger(): Promise<void> {
   await nextTick() // 等 inert 解除后再还焦点，否则 inert 容器内的元素不可聚焦
+  if (trainingSettingsOpen.value) return
   settingsButton.value?.focus()
 }
 function onSettingsToggle(): void {
   if (trainingSettingsOpen.value) {
-    closeTrainingSettings()
-    void returnFocusToSettingsTrigger()
+    onSettingsClose()
   } else {
     requestedSettingsSection.value = 'defaults'
     openTrainingSettings()
@@ -672,6 +672,23 @@ function onSettingsClose(): void {
   closeTrainingSettings()
   requestedSettingsSection.value = 'defaults'
   void returnFocusToSettingsTrigger()
+}
+
+// ===== M9-IDE-02 公式工作台：侧边栏专用入口，整页覆盖在当前视图之上（侧边栏仍可用）。 =====
+// 工作台不改 view，训练页因此保持挂载；切到其它侧边栏页面前先收起工作台。
+const formulaRailButton = ref<HTMLElement | null>(null)
+const formulaChartContext = computed(() => view.value === 'training' && snapshot.value ? (trainingRef.value?.formulaPreviewContext ?? null) : undefined)
+function onFormulaRailClick(): void {
+  if (formulaStudioOpen.value) onFormulaStudioClose()
+  else openFormulaStudio()
+}
+function onFormulaStudioClose(): void {
+  closeFormulaStudio()
+  void nextTick(() => formulaRailButton.value?.focus())
+}
+function railNavigate(action: () => unknown): void {
+  dismissFormulaStudio()
+  void action()
 }
 
 // ===== UPD-NOTIFY-01（v1.3.0）首页更新提示：主进程 boot 自动检查发现新版 → 事件通知 =====
@@ -715,16 +732,17 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
     <aside class="rail" aria-label="主导航" :inert="trainingSettingsOpen">
       <div class="brand-mark">K</div>
       <nav>
-        <button class="rail-item" :class="{ active: view === 'training' || view === 'launcher' }" :aria-current="view === 'training' || view === 'launcher' ? 'page' : undefined" title="训练" @click="returnToTraining"><ChartCandlestick aria-hidden="true" /><span>训练</span></button>
-        <button class="rail-item" :class="{ active: view === 'rankings' }" :aria-current="view === 'rankings' ? 'page' : undefined" title="历史排行" aria-label="历史排行" @click="showRankings"><Trophy aria-hidden="true" /><span>排行</span></button>
-        <button class="rail-item" :class="{ active: view === 'history' }" :aria-current="view === 'history' ? 'page' : undefined" title="历史训练" aria-label="历史训练" @click="showHistory"><HistoryIcon aria-hidden="true" /><span>历史</span></button>
-        <button class="rail-item" :class="{ active: view === 'library' || view === 'replay' }" :aria-current="view === 'library' || view === 'replay' ? 'page' : undefined" title="训练录像" aria-label="训练录像" :disabled="libraryBusy" @click="showLibrary"><Video aria-hidden="true" /><span>录像</span></button>
+        <button class="rail-item" :class="{ active: !formulaStudioOpen && (view === 'training' || view === 'launcher') }" :aria-current="!formulaStudioOpen && (view === 'training' || view === 'launcher') ? 'page' : undefined" title="训练" @click="railNavigate(returnToTraining)"><ChartCandlestick aria-hidden="true" /><span>训练</span></button>
+        <button class="rail-item" :class="{ active: !formulaStudioOpen && view === 'rankings' }" :aria-current="!formulaStudioOpen && view === 'rankings' ? 'page' : undefined" title="历史排行" aria-label="历史排行" @click="railNavigate(showRankings)"><Trophy aria-hidden="true" /><span>排行</span></button>
+        <button class="rail-item" :class="{ active: !formulaStudioOpen && view === 'history' }" :aria-current="!formulaStudioOpen && view === 'history' ? 'page' : undefined" title="历史训练" aria-label="历史训练" @click="railNavigate(showHistory)"><HistoryIcon aria-hidden="true" /><span>历史</span></button>
+        <button class="rail-item" :class="{ active: !formulaStudioOpen && (view === 'library' || view === 'replay') }" :aria-current="!formulaStudioOpen && (view === 'library' || view === 'replay') ? 'page' : undefined" title="训练录像" aria-label="训练录像" :disabled="libraryBusy" @click="railNavigate(showLibrary)"><Video aria-hidden="true" /><span>录像</span></button>
+        <button ref="formulaRailButton" class="rail-item" :class="{ active: formulaStudioOpen }" :aria-current="formulaStudioOpen ? 'page' : undefined" :aria-pressed="formulaStudioOpen ? 'true' : 'false'" title="公式工作台（写法与指标切换）" aria-label="公式工作台" @click="onFormulaRailClick"><Sigma aria-hidden="true" /><span>公式</span></button>
       </nav>
       <button class="rail-item" title="保存并退出训练器" aria-label="保存并退出训练器" :disabled="wizardBusy || wizardApplying || exitFlow !== 'closed'" @click="openExitFlow"><Power aria-hidden="true" /><span>退出</span></button>
       <button ref="settingsButton" class="rail-item rail-bottom" :class="{ active: trainingSettingsOpen }" title="训练默认设置" aria-label="训练默认设置" @click="onSettingsToggle"><Settings aria-hidden="true" /><span>设置</span></button>
     </aside>
 
-    <main class="workspace" :inert="trainingSettingsOpen">
+    <main class="workspace" :inert="trainingSettingsOpen || formulaStudioOpen">
       <header class="topbar" @keydown.space.stop>
         <div class="product-heading">
           <div class="product-name">A股 K线训练器</div>
@@ -816,8 +834,10 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
       <div v-else class="boot-loading">正在连接本地服务…</div>
     </main>
 
-    <!-- 训练默认设置（TRAIN-01/返修F3）：弹层挂 app-shell 根（main 之外），打开期间 rail/workspace
-         inert 隔离背景焦点与原生激活；Training 保持挂载录制不中断；关闭还焦点设置入口 -->
+    <!-- M9-IDE-02 公式工作台：整页覆盖而非悬浮小窗；不改 view，训练页保持挂载，侧边栏仍可用。 -->
+    <FormulaStudio v-if="formulaStudioOpen" :chart-context="formulaChartContext" :initial-formula-id="formulaStudioInitialId" :export-allowed="view === 'launcher' && snapshot === null" @close="onFormulaStudioClose" />
+
+    <!-- 共用设置模态壳挂在 main 之外，避免卸载训练；背景 inert，关闭后还焦点到设置按钮。 -->
     <TrainingSettings v-if="trainingSettingsOpen" :initial-section="requestedSettingsSection" :seeded-update-notice="requestedSettingsSection === 'about' ? updateNotice : null" @tdx-connected="onTdxConnected" @open-migration="migrationWizardOpen = true" @close="onSettingsClose" />
     <MigrationInlineWizard :open="migrationWizardOpen" @close="migrationWizardOpen = false" @completed="onMigrationCompleted" />
 

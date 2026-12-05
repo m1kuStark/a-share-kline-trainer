@@ -23,6 +23,8 @@
 
 运行结果在`.runs/run-*/artifacts`，manifest记录版本/路径，snapshot.json记录实际样本内容。工具退出后保留诊断；正式证据复制到verification再清理该run。不要盲删运行中的目录，不按端口杀未知进程。完整候选命令保留单测、构建、M2和全量浏览器闸门，M1另按数据变更范围运行。
 
+本 M9 候选树的 Windows 本机预览、Journey 在未指定 `TDX_ROOT` 时只读 `D:\MySoftWares\TDX`；显式 `TDX_ROOT`（包括自备夹具）优先，不会回退到别的目录。Journey 遇到缺源即报错；交互预览保留原有未连接状态。Journey 先冻结样本，浏览按钮回归只选择当次副本，不弹系统目录框、不保存个人配置。手动预览仍可换目录；安装包和要求显式 `--tdx-root` 的验收门禁不受此约定影响。
+
 源码入口：[运行层](runtime.ts)、[Git层](worktree.ts)、[候选验证](verify-candidate.ts)、[文档工具](docs.ts)。配置不覆盖用户全局设置、真实TDX或个人训练数据库。
 
 用户提供的一键诊断工具原包与展开源码见[诊断工具](../tools/diagnostics/README.md)；实际生成的用户报告需脱敏并留在本地。

@@ -1,0 +1,5 @@
+PASS exact baseline IDs; zero execution attempts
+PASS actual prior incomplete 360-ID cohort rejected for missing identity
+PASS duplicate identity rejected even when count matches
+PASS substituted project rejected even with same IDs and count
+PASS executed attempts cannot masquerade as collection

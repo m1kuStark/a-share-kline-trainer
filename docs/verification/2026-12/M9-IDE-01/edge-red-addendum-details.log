@@ -1,0 +1,121 @@
+
+Running 2 tests using 1 worker
+
+(node:81572) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 e2e\formula-studio.spec.ts:95:1 › 深浅主题源码都有可读对比，滚动多行原式不丢行列 (10.8s)
+(node:16024) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  2 e2e\formula-studio.spec.ts:111:1 › 存量盲训公开时点为空时不把行情日期印回工作台 (9.7s)
+
+
+  1) e2e\formula-studio.spec.ts:95:1 › 深浅主题源码都有可读对比，滚动多行原式不丢行列 ─────────────────────────────────────
+
+    Error: expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 4.5
+    Received:    2.2214100888993076
+
+      102 |       const bg=lum(getComputedStyle(el).backgroundColor)
+      103 |       return ['function','field','number','comment'].map(k=>{const fg=lum(getComputedStyle(el.querySelector('.tok-'+k)!).color);return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)})
+    > 104 |     });expect(Math.min(...contrast)).toBeGreaterThanOrEqual(4.5)
+          |                                      ^
+      105 |     await d.getByRole('button',{name:'校验',exact:true}).click();await d.getByRole('button',{name:'定位到第 82 行第 10 列'}).click()
+      106 |     await expect(src).toBeFocused();expect(await src.evaluate((e:HTMLTextAreaElement)=>[e.scrollTop>0,e.value.slice(e.selectionStart,e.selectionEnd)])).toEqual([true,'@']);await expect(src).toHaveValue(raw)
+      107 |     await d.getByRole('button',{name:'关闭',exact:true}).click()
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-studio.spec.ts:104:38
+
+    Error Context: .runs\run-fffbd371-880a-470b-b396-62b4d2c5b220\artifacts\test-results\formula-studio-深浅主题源码都有可读对比，滚动多行原式不丢行列\error-context.md
+
+  2) e2e\formula-studio.spec.ts:111:1 › 存量盲训公开时点为空时不把行情日期印回工作台 ─────────────────────────────────────
+
+    Error: expect(received).not.toMatch(expected)
+
+    Expected pattern: not /\d{4}-\d{2}-\d{2}|600519|贵州茅台/
+    Received string:      "公式管理
+    ✕
+    本机公式库
+    训练步工作台
+    
+    在当前行情上试算草稿。只有点保存，才会改变已启用的指标。
+    
+    公式列表（3）
+    新建
+    MA_BULL_MAIN
+    内置
+    已停用
+    主图叠加
+    QINIU_B1_SUB
+    内置
+    已停用
+    副图指标
+    WEEK_MACD_SUB
+    内置
+    已停用
+    副图指标
+    01
+    公式编辑
+    公式名（跨公式引用需纯英文）
+    显示位置
+    主图叠加
+    副图指标
+    公式口径
+    训练器原口径（成交量：股）
+    通达信 A 股 v1（成交量：手）
+    保留旧公式的成交量、周期码和日期；切换口径后可先预览，再决定是否保存。
+    说明（可选）
+    公式源码
+    1
+    收:CLOSE;
+    公式参数 （可选）
+    
+    缺省值用于挂图；试算值只影响本次预览。
+    
+    添加参数
+    校验
+    预览
+    保存新公式
+    在图表启用（主图叠加/副图窗格；内置示例默认停用，勾选后渲染）
+    启用
+    02
+    本步行情
+    日K · 已披露 1040 根
+    日K预览
+    本步行情；计算 1040 根，显示 120 根 · 2024-07-09 → 2025-01-02
+    
+    草稿副图
+    
+    第 1040 根 · 2025-01-02
+    开 1524.00
+    高 1524.49
+    低 1480.00
+    收 1488.00
+    量 5002870 股
+    参考 MACD
+    DIF 0.879
+    DEA 3.133
+    MACD -4.509
+    草稿
+    收（1488.000）
+    语法
+    已通过
+    本步数据
+    试算可用
+    图上输出
+    草稿 · 1 个输出 / 0 个图元
+    
+    ✓ 校验通过"
+
+      113 |   await page.goto('/');await expect.poll(()=>page.evaluate(()=>(window as any).__trainerChart?.bars()?.length??0)).toBeGreaterThan(0)
+      114 |   const d=await open(page);await d.getByLabel('公式源码').fill('收:CLOSE;');await d.getByRole('button',{name:'预览',exact:true}).click()
+    > 115 |   await expect(d.getByLabel('公式预览',{exact:true})).toBeVisible();expect(await d.innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}|600519|贵州茅台/)
+          |                                                                                                 ^
+      116 | })
+      117 |
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-studio.spec.ts:115:97
+
+    Error Context: .runs\run-fffbd371-880a-470b-b396-62b4d2c5b220\artifacts\test-results\formula-studio-存量盲训公开时点为空时不把行情日期印回工作台\error-context.md
+
+  2 failed
+    e2e\formula-studio.spec.ts:95:1 › 深浅主题源码都有可读对比，滚动多行原式不丢行列 ──────────────────────────────────────
+    e2e\formula-studio.spec.ts:111:1 › 存量盲训公开时点为空时不把行情日期印回工作台 ──────────────────────────────────────

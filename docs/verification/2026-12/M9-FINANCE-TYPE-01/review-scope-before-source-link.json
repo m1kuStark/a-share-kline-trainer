@@ -1,0 +1,55 @@
+{
+  "base": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "anchor": "byte snapshots, not git diff HEAD",
+  "files": {
+    "web/src/formula-engine/marketContext.ts": {
+      "beforeSha256": "d035f71eb82eb6c6531af594b428ac5dc02688e3ef0f1435511ed3df4aeea24b",
+      "afterSha256": "cbf7d63d56046c76c00eef0d4b27af76f5f26502045d20cc0f45d85405b6eb79"
+    },
+    "web/src/formula-engine/capabilities.ts": {
+      "beforeSha256": "be718e55c6a197437beaf398d7ca9285a3177b5874e26e93fcaa5f2ce08da5b1",
+      "afterSha256": "02abae379eb1c630feb2d9f58257a50ac5e332f166695b189dd86fe850f0bdcf"
+    },
+    "web/src/formula-engine/interpreter/Interpreter.ts": {
+      "beforeSha256": "2c80bc3877d2de512c5da8e77815661b830f8b254404a61ce1fd46673daad937",
+      "afterSha256": "32aa850a083ade066da634f48be70feacf6d00f79e023cef8ad27cfc5a116d12"
+    },
+    "server/src/formulas/data.ts": {
+      "beforeSha256": "1182f67275b622c44b4756ef42a33f48bd10803fe33f941dd4d66e0c20f91aa7",
+      "afterSha256": "e7cae4cbacd72f462accec9958614295571199500f3ccb9cf4ee0dad392f9574"
+    },
+    "server/src/api.ts": {
+      "beforeSha256": "de3e7ad2ae36a3ac9f7633b650e10f2bb1fa8c6ba0284cdc282d3c5c0e6247ab",
+      "afterSha256": "aa37a2845d95786f48ffd05fa55a39196b8494adaa4d456621b798e8ed69416f"
+    },
+    "web/src/api.ts": {
+      "beforeSha256": "d8d91197424463ae09a7b96d32de3b7cf56238678cc4cce9d1be89ab6e576914",
+      "afterSha256": "36e5319bebab1093591045697fefab62042e397bcd8dc0a2e8718707d8c0ee59"
+    },
+    "web/src/formulaIndicators.ts": {
+      "beforeSha256": "4c64c32dff229f9e1198f5106a860b496ea27c0cb52461ba9a0f32e08e062799",
+      "afterSha256": "fddc40e61d6c510f8a35a49ed3073a8b324374b21828e20833d5e355e97ad9fd"
+    },
+    "web/src/views/Training.vue": {
+      "beforeSha256": "842a5a811c8330e973d2b7e22438a7c34ba393267d6c63880786ffa31f6ba443",
+      "afterSha256": "b2f38002b456a5f6e4f827bd7125ab0e3cf58a950bc321e3e778abd771262457"
+    },
+    "server/test/formula-finance-type.test.ts": {
+      "beforeSha256": null,
+      "afterSha256": "d04b52054292e7fafb28a8aa0a35a9bb8b51ede65b272d57932292f56820d872"
+    },
+    "e2e/formula-studio.spec.ts": {
+      "beforeSha256": "d5400c303991f92ca85436e46a03047f9957fd48cd30043e4c987bdcf4b286f9",
+      "afterSha256": "6461980609fa57c32c98fa83a0ea7569ce3c940f8f7d49865ac7bbf8c092cd84"
+    },
+    "docs/specs/formulas.md": {
+      "beforeSha256": "821e5caf40e1027a515993150e5f11869a45a067afa97b20e86c7498359cdbe1",
+      "afterSha256": "1a70b5af195ac27deadb65237264a6cf432cfcdbe05a28807f2f49050c8d0de7"
+    },
+    "docs/engineering/formula-agent-api.md": {
+      "beforeSha256": "1ff308ee860f77a4674979810f455876d2ae279184e9edf710b7b37687b08c8c",
+      "afterSha256": "a726f0a6bfe9628707785def8cfa4d6386b460acdaeb8aff2511ca4c5866c75b"
+    }
+  },
+  "scopedDiffSha256": "31d10f2bc7b786f362f0d431cef155391aa22a648833e9b2ddc37fd5050ef9d0"
+}

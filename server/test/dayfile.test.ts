@@ -38,6 +38,18 @@ describe('TDX .day parser', () => {
     ])
   })
 
+  it('decodes every bit of unsigned share counts without lot rounding', () => {
+    const counts = [0, 0x7fffffff, 0x80000000, 2_990_129_163, 0xffffffff]
+    const records = counts.map((shares, i) => {
+      const bytes = record(20260901 + i, 1, 2, 0.5, 1.5, 1234.5, 0)
+      bytes.writeUInt32LE(shares, 24)
+      return bytes
+    })
+    const bars = parseDayBuffer(Buffer.concat(records))
+    expect(bars.map(bar => bar.volume)).toEqual(counts)
+    expect(bars.every(bar => bar.amount === 1234.5 && bar.close === 1.5)).toBe(true)
+  })
+
   it('rejects files whose length is not divisible by 32', () => {
     expect(() => parseDayBuffer(Buffer.alloc(31))).toThrow(/32-byte records/)
   })

@@ -1,0 +1,22 @@
+{
+  "status": {
+    "exit": 1,
+    "errors": 1,
+    "firstError": "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+  },
+  "impact": {
+    "exit": 1,
+    "errors": 450,
+    "firstError": "ERROR task:M9-FINANCE-TYPE-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-DATA-REPORT-01/M2-e2e-report.md"
+  },
+  "check": {
+    "exit": 1,
+    "errors": 1,
+    "firstError": "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+  },
+  "status-check": {
+    "exit": 1,
+    "errors": 1,
+    "firstError": "ERROR docs/work-items/tasks/CHART-ANALYSIS-01.md: state-drift：任务卡 CHART-ANALYSIS-01=review，统一状态=closed；先完成对账，不自动猜测。"
+  }
+}

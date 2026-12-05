@@ -1,0 +1,33 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-export-compare.test.ts (9 tests | 1 failed | 8 skipped) 11ms
+   × counts finite comparisons separately from equal empty masks and checks trigger dates, not just totals 10ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-export-compare.test.ts > counts finite comparisons separately from equal empty masks and checks trigger dates, not just totals
+AssertionError: expected +0 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 0
+
+ ❯ server/test/formula-export-compare.test.ts:50:84
+     48|   const good=run();expect(good.finitePairs).toBe(3);expect(good.emptyP…
+     49|   const swapped=table('10.20','','0.00').replace('10.00\t\t0.00','10.0…
+     50|   expect(r.conditions).toEqual({native:1,calculated:1});expect(r.count…
+       |                                                                                    ^
+     51| })
+     52| it('does not manufacture precision for a number whose printed quantum …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  10:14:02
+   Duration  419ms (transform 224ms, setup 0ms, import 268ms, tests 11ms, environment 0ms)
+

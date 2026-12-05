@@ -9,8 +9,8 @@ import { buildArchiveFileName, describeRecordingForArchive } from '../recording/
 import KlineChart from '../components/KlineChart.vue'
 import ToolGlyph from '../components/ToolGlyph.vue'
 import {
-  abandonTraining, advanceTraining, cancelTrainingOrder, fetchTrainingBars, orderTriggerDirection, placeTrainingOrder, revealRandomTraining, retrainTraining, settleTraining, tradeTraining, fetchDrawings, saveDrawings,
-  type Bar, type OrderView, type RandomRevealTraining, type Tier, type Timeframe, type TrainingSnapshot,
+  abandonTraining, advanceTraining, formulaDisclosureOf, cancelTrainingOrder, fetchTrainingBars, fetchFormulas, fetchFormulaContext, orderTriggerDirection, placeTrainingOrder, revealRandomTraining, retrainTraining, settleTraining, tradeTraining, fetchDrawings, saveDrawings,
+  type Bar, type FormulaPreviewContext, type FormulaObservation, type OrderView, type RandomRevealTraining, type Tier, type Timeframe, type TrainingSnapshot,
 } from '../api'
 import { DRAW_TOOLS } from '../drawTools'
 import { SerialDrawingSaver, type Drawing } from '../drawingState'
@@ -19,17 +19,22 @@ import type { DrawingPriceBasis } from '../drawingPriceBasis'
 import { nextTimeframe, MAX_VISIBLE_BARS } from '../chartNavigation'
 import { appMaSettings, maWarmup } from '../maSettings'
 import { DEFAULT_FAVORITE_TOOLS, loadFavoriteTools, moveFavoriteTool, saveFavoriteTools } from '../toolFavorites'
+import { loadDrawToolbarMode, saveDrawToolbarMode, type DrawToolbarMode } from '../drawToolbarMode'
 import {
   KEYBOARD_SHORTCUTS_CHANGED_EVENT, loadKeyboardShortcuts, matchesActionShortcut,
   saveKeyboardShortcuts, shortcutId, type KeyboardShortcutPreferences, type ShortcutAction,
 } from '../keyboardShortcuts'
-import { fetchKeyboardShortcuts, appKdjSubchart, appVolSubchart, appMacdSubchart, setKdjSubchart, setVolSubchart, setMacdSubchart, appOdoMotion } from '../appSettings'
+import { fetchKeyboardShortcuts, appOdoMotion } from '../appSettings'
 import { trainingSettingsOpen } from '../settingsPanel'
+import { formulaLibrary as formulas } from '../formulaLibraryChanges'
+import { chartPaneSelection, reconcileChartPaneFormulas, selectedFormulaIds } from '../chartIndicators'
+import { formulaStudioOpen } from '../formulaStudioPanel'
 import { previousDailyClose } from '../phasePrice'
 import { createRollCounter, formatEquity, formatReturnPct, rollDisplayEquity } from '../odometer'
 import { dataOutcomeSeq, dataRefreshError, dataRefreshMessage, dataRefreshOutcome, dataStatus, dataUpdating, refreshDataNow } from '../dataStatus'
 import { Undo2, Redo2, Trash2, ChevronDown, ChevronUp, Settings2, Check, RotateCcw, GripVertical, Plus, Minus, ArrowLeft, ArrowRight, Info, StepForward, RefreshCw, SkipForward, Eye, EyeOff, Pencil, Pin, PinOff, MoveDiagonal2 } from 'lucide-vue-next'
 import { withWeekday } from '../dateLabels'
+import { evaluateFormulaChart, formulaCalendarPolicy, formulaChartStatus, type FormulaChartRender, type FormulaStockContext } from '../formulaIndicators'
 
 const props = defineProps<{ snapshot: TrainingSnapshot; recordingOptions?: { enabled: boolean; params?: Record<string, unknown> } }>()
 const emit = defineEmits<{ ended: []; 'open-history': []; retrained: [TrainingSnapshot] }>()
@@ -40,7 +45,9 @@ const bars = ref<Bar[]>([])
 // or monthly viewing choice must not make the shared recording lose daily detail.
 const dailyForRecording = shallowRef<{ date: string | null; bars: Bar[] } | null>(null)
 const hasMoreBars = ref(true)
+// The selected tab may lead the data. Chart, drawings and formulas keep using the displayed axis until load commits.
 const tf = ref<Timeframe>('1D')
+const displayedTimeframe = ref<Timeframe>('1D')
 const chartCostPrice = ref<number | null>(null)
 const drawingPriceBasis = ref<DrawingPriceBasis | null>(null)
 const loading = ref(false)
@@ -86,11 +93,79 @@ const toolHover = ref<{ label: string; description: string; x: number; y: number
 const toolbarPosition = ref<{ x: number; y: number } | null>(loadToolbarPosition())
 const toolbarPinned = ref(loadToolbarPinned())
 const toolbarSize = ref<{ width: number; height: number } | null>(loadToolbarSize())
+// 2026-12-05 用户拍板：默认竖长条（只列常用工具、可拖动），展开按钮打开完整矩形面板。
+const toolbarMode = ref<DrawToolbarMode>(loadDrawToolbarMode(localStorage))
+function setToolbarMode(mode: DrawToolbarMode): void {
+  toolbarMode.value = mode
+  saveDrawToolbarMode(localStorage, mode)
+  toolHover.value = null
+  if (mode === 'panel') { toolbarVisible.value = true; customizingTools.value = false; nextTick(() => ensureToolbarPosition()) }
+  else { customizingTools.value = false; nextTick(() => ensureStripPosition()) }
+}
+const STRIP_POSITION_KEY = 'trainer.drawToolbarStripPosition.v1'
+function loadStripPosition(): { x: number; y: number } | null {
+  try {
+    const raw = localStorage.getItem(STRIP_POSITION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object') return null
+    const { x, y } = parsed as { x?: unknown; y?: unknown }
+    return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
+  } catch { return null }
+}
+const stripPosition = ref<{ x: number; y: number } | null>(loadStripPosition())
+function saveStripPosition(): void {
+  if (!stripPosition.value) return
+  try { localStorage.setItem(STRIP_POSITION_KEY, JSON.stringify(stripPosition.value)) } catch { /* 存储不可用时仅本会话生效 */ }
+}
+function stripElement(): HTMLElement | null { return document.querySelector('.draw-toolbar-strip') }
+function clampStripPoint(x: number, y: number): { x: number; y: number } {
+  const element = stripElement()
+  const width = element?.offsetWidth ?? 44, height = element?.offsetHeight ?? 320
+  return {
+    x: Math.round(Math.max(8, Math.min(x, window.innerWidth - width - 8))),
+    y: Math.round(Math.max(8, Math.min(y, window.innerHeight - height - 8))),
+  }
+}
+const stripStyle = computed(() => stripPosition.value ? { left: `${stripPosition.value.x}px`, top: `${stripPosition.value.y}px` } : {})
+let stripDrag: { pointerId: number; startX: number; startY: number; originX: number; originY: number } | null = null
+function onStripDragStart(event: PointerEvent): void {
+  if (event.button !== 0) return
+  const element = stripElement()
+  if (!element) return
+  const rect = element.getBoundingClientRect()
+  stripDrag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: rect.left, originY: rect.top }
+  ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+}
+function onStripDragMove(event: PointerEvent): void {
+  if (!stripDrag || event.pointerId !== stripDrag.pointerId) return
+  stripPosition.value = clampStripPoint(stripDrag.originX + event.clientX - stripDrag.startX, stripDrag.originY + event.clientY - stripDrag.startY)
+}
+function onStripDragEnd(event: PointerEvent): void {
+  if (!stripDrag || event.pointerId !== stripDrag.pointerId) return
+  ;(event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId)
+  stripDrag = null
+  saveStripPosition()
+}
+function ensureStripPosition(): void {
+  if (toolbarMode.value !== 'strip') return
+  const element = stripElement()
+  const panel = document.querySelector('.chart-panel')?.getBoundingClientRect()
+  const height = element?.offsetHeight ?? 320
+  // 默认贴图表左侧并让开窗格左上角的指标切换按钮列，垂直居中
+  const x = Math.max(8, (panel?.left ?? 8) + 154)
+  const y = Math.round((panel?.top ?? 60) + Math.max(0, ((panel?.height ?? window.innerHeight) - height) / 2))
+  stripPosition.value = clampStripPoint(stripPosition.value?.x ?? x, stripPosition.value?.y ?? y)
+}
+// 价格尺：入口从图表顶栏挪到工具栏（KlineChart 内部状态，外部按计数触发）。
+const rulerRequest = ref(0)
+const rulerActive = ref(false)
+function togglePriceRuler(): void { rulerRequest.value += 1 }
 // UI-TOOLBAR-03 审查修复：折叠态只横向调宽。折叠前记录展开高度（非持久化），避免用折叠高度(~70px)污染下一次展开高度。
 const toolbarExpandedHeight = ref<number | null>(null)
 // UI-TOOLBAR-03：列数随面板宽度自适应——默认宽 284px 仍为 UI-TOOLBAR-02 冻结的 6 列，
 // 收窄到 240px 为 5 列、拉宽到 560px 为 12 列；每列宽约 40px+，保证按钮命中区仍 ≥32×32。
-const toolbarToolColumns = computed(() => Math.max(5, Math.min(12, Math.floor(((toolbarSize.value?.width ?? 284) - 18) / 44))))
+const toolbarToolColumns = computed(() => Math.max(5, Math.min(12, Math.floor(((toolbarSize.value?.width ?? 320) - 18) / 44))))
 const toolbarStyle = computed(() => {
   const style: Record<string, string> = { '--toolbar-tool-columns': String(toolbarToolColumns.value) }
   if (toolbarPosition.value) { style.left = `${toolbarPosition.value.x}px`; style.top = `${toolbarPosition.value.y}px`; style.right = 'auto' }
@@ -246,11 +321,13 @@ function showToolHover(tool: { label: string; description: string }, event: Mous
 function hideToolHover(): void { toolHover.value = null }
 function ensureToolbarPosition(): void {
   if (!toolbarVisible.value) return
-  // UI-TOOLBAR-02：默认停靠主图左下（用户 2026-11-10 反馈笔记本常放左下、不遮挡交易区）——可拖动到任意位置；小屏由 clamp 收进视口
+  // UI-TOOLBAR-02：默认停靠主图左下（用户 2026-11-10 反馈笔记本常放左下、不遮挡交易区）——可拖动到任意位置；小屏由 clamp 收进视口。
+  // 2026-12-05 UI/UX 重构：M9-IDE-02 给每个窗格左上角加了指标切换按钮（最宽 136px），默认位置右移 142px 让出按钮列，
+  // 否则悬浮面板会压住 MACD/KDJ 窗格的切换按钮；仍在左侧、不遮挡右侧交易区。
   const chartPanel = document.querySelector('.chart-panel')?.getBoundingClientRect()
   const element = toolbarElement()
   const panelHeight = element?.offsetHeight ?? 420
-  const defaultX = Math.max(8, (chartPanel?.left ?? 8) + 12)
+  const defaultX = Math.max(8, (chartPanel?.left ?? 8) + 154)
   const defaultY = window.innerHeight - panelHeight - 12
   toolbarPosition.value = toolbarPosition.value ? clampToolbarPoint(toolbarPosition.value.x, toolbarPosition.value.y) : clampToolbarPoint(defaultX, defaultY)
 }
@@ -265,6 +342,7 @@ function onViewportResize(): void {
     }
   }
   ensureToolbarPosition()
+  ensureStripPosition()
 }
 // UI-TOOLBAR-02：面板高度随折叠/展开/自定义内容变化时重新钳制，避免左下停靠在高内容下越出视口
 watch([toolbarVisible, toolbarCollapsed, otherToolsExpanded, customizingTools], () => { nextTick(() => ensureToolbarPosition()) })
@@ -274,7 +352,7 @@ watch(toolbarCollapsed, collapsed => {
   if (collapsed) { if (element) toolbarExpandedHeight.value = element.offsetHeight; return }
   toolbarExpandedHeight.value = null
 })
-onMounted(() => { nextTick(() => ensureToolbarPosition()); window.addEventListener('resize', onViewportResize) })
+onMounted(() => { nextTick(() => { ensureToolbarPosition(); ensureStripPosition() }); window.addEventListener('resize', onViewportResize) })
 onUnmounted(() => { window.removeEventListener('resize', onViewportResize) })
 const favoriteToolNames = ref(loadFavoriteTools(localStorage))
 // UI-TOOLBAR-03：常用工具数量变化会改变面板内容高度（自动高度时），仍需重新钳制在视口内
@@ -320,7 +398,7 @@ function canonicalRecordingChart(): ChartCapture | null {
   const capture = chartRef.value?.captureState()
   const daily = dailyForRecording.value
   if (!capture || !daily || daily.date !== snapshot.value.training.currentDate) return null
-  const source = tf.value === '1D' ? capture.bars : daily.bars
+  const source = capture.timeframe === '1D' ? capture.bars : daily.bars
   if (!source.length) return null
   const timestamp = (date: string) => Date.parse(`${date}T00:00:00Z`)
   return { ...capture, timeframe: '1D', bars: source,
@@ -346,7 +424,7 @@ async function loadDrawings(): Promise<void> {
     const recovered = outbox.read()
     const normalized = (recovered ?? remote).map(item => ({ ...item, timeframe: item.timeframe ?? '1D' as const }))
     allDrawings.value = normalized
-    initialDrawings.value = normalized.filter(item => item.timeframe === tf.value)
+    initialDrawings.value = normalized.filter(item => item.timeframe === displayedTimeframe.value)
     legacyDrawingNotice.value = initialDrawings.value.some(item => item.paneId === 'candle_pane' && !item.priceBasis)
       ? '旧画线缺少创建时的复权基准，已保留原价；历史偏移未自动修正。' : ''
     drawingSaveStatus.value = '已保存'
@@ -359,9 +437,9 @@ async function loadDrawings(): Promise<void> {
   }
 }
 function onDrawingsChange(items: Drawing[]): void {
-  const next = items.map(item => ({ ...item, timeframe: item.timeframe ?? tf.value }))
+  const next = items.map(item => ({ ...item, timeframe: item.timeframe ?? displayedTimeframe.value }))
   const existing = allDrawings.value ?? []
-  const otherPeriods = existing.filter(item => (item.timeframe ?? '1D') !== tf.value)
+  const otherPeriods = existing.filter(item => (item.timeframe ?? '1D') !== displayedTimeframe.value)
   allDrawings.value = [...otherPeriods, ...next]
   initialDrawings.value = next
   pendingDrawings = allDrawings.value
@@ -467,6 +545,96 @@ function onToolbarKeydown(event: KeyboardEvent): void {
 }
 
 const training = computed(() => snapshot.value.training)
+
+// ===== M9-04C 公式图表挂载：浏览器侧对图表当前已加载 bars 求值；主图/副图渲染由 KlineChart 负责 =====
+const formulaBars = shallowRef<{ timeframe: Timeframe; bars: Bar[]; date: string | null; phase: string; blindStep?: string } | null>(null)
+const formulaLines = ref<FormulaChartRender[]>([])
+// Absent = pending/unavailable; a keyed null = the response contradicted the disclosed training identity.
+const formulaStockContext = shallowRef<{ key: string; data: FormulaStockContext | null } | null>(null)
+const formulaError = ref('')
+let formulaLibraryVersion = 0
+let formulaContextVersion = 0
+const formulaConfigVersion = ref(0)
+const formulaCalendar = computed(() => formulaCalendarPolicy(training.value, displayedTimeframe.value))
+const formulaStatusText = computed(() => formulaError.value || (hasEnabledFormula.value && formulaCalendar.value.blocked) || formulaChartStatus(formulaLines.value))
+const formulaObservation = computed<FormulaObservation | null>(() => {
+  const info = training.value
+  if (!info || info.random || info.blind || !info.currentDate) return null
+  return { trainingId: info.id, currentDate: info.currentDate, currentPhase: info.currentPhase }
+})
+function observationKey(at: FormulaObservation): string {
+  return `${at.trainingId}/${at.currentDate}/${at.currentPhase}`
+}
+const formulaObservationKey = computed(() => formulaObservation.value ? observationKey(formulaObservation.value) : null)
+// 图表只看当前窗格选择：主图一条公式＋副图三个槽位；停用只影响公式库的启停，不阻止手动切换查看。
+const activeFormulaIds = computed(() => selectedFormulaIds(chartPaneSelection.value))
+const hasEnabledFormula = computed(() => activeFormulaIds.value.length > 0)
+
+function evaluateChartFormulas(): void {
+  const loaded = formulaBars.value
+  if (formulaCalendar.value.blocked || !loaded) {
+    formulaLines.value = []
+    return
+  }
+  const context = formulaStockContext.value?.key === formulaObservationKey.value ? formulaStockContext.value : null
+  formulaLines.value = evaluateFormulaChart({
+    publishedLabelOnly: formulaCalendar.value.publishedLabelOnly,
+    bars: loaded.bars,
+    timeframe: loaded.timeframe,
+    formulas: formulas.value,
+    selectedFormulaIds: activeFormulaIds.value,
+    contextMode: training.value?.status === 'running' && (training.value.blind || training.value.random) ? 'masked' : 'training',
+    stockContext: context?.data ?? null,
+    rejectedStockIdentity: context?.data === null,
+  })
+}
+async function refreshFormulaStockContext(): Promise<void> {
+  const version = ++formulaContextVersion
+  const key = formulaObservationKey.value
+  const at = formulaObservation.value
+  formulaStockContext.value = null
+  if (!key || !at || !hasEnabledFormula.value) return
+  try {
+    const payload = await fetchFormulaContext(at.trainingId)
+    if (version !== formulaContextVersion || key !== formulaObservationKey.value || !hasEnabledFormula.value ||
+        !payload.observation || observationKey(payload.observation) !== key) return
+    const stock = training.value
+    if (!stock.code || !stock.market || payload.code !== stock.code || payload.market !== stock.market) {
+      formulaStockContext.value = { key, data: null }
+      return
+    }
+    formulaStockContext.value = { key, data: {
+      code: payload.code,
+      market: payload.market,
+      name: payload.name,
+      industry: payload.industry
+        ? { name: payload.industry.name, ...(payload.industry.blockCode ? { blockCode: payload.industry.blockCode } : {}), ...(payload.industry.indexCode ? { indexCode: payload.industry.indexCode } : {}) }
+        : null,
+      industryIndexBars: payload.industryIndexBars ?? undefined,
+    } }
+  } catch {
+    // A transient context error degrades only formulas that need it. Never reinstate an earlier observation.
+  }
+}
+async function refreshFormulas(): Promise<void> {
+  const version = ++formulaLibraryVersion
+  try {
+    await fetchFormulas()
+    if (version === formulaLibraryVersion) formulaError.value = ''
+  } catch (error) {
+    if (version === formulaLibraryVersion) formulaError.value = '公式读取失败：' + (error instanceof Error ? error.message : '未知错误')
+  }
+}
+function onFormulaBarsExtended(list: Bar[]): void {
+  if (formulaBars.value) formulaBars.value = { ...formulaBars.value, bars: list }
+}
+onMounted(() => { void refreshFormulas() })
+onUnmounted(() => { formulaLibraryVersion += 1; formulaContextVersion += 1 })
+watch(formulas, () => { reconcileChartPaneFormulas(formulas.value); formulaConfigVersion.value += 1 })
+// The launcher can already have enabled formulas in the page cache at mount.
+watch([formulaObservationKey, hasEnabledFormula], () => { void refreshFormulaStockContext() }, { immediate: true })
+watch([formulaCalendar, formulaBars, formulas, formulaStockContext, formulaObservationKey, activeFormulaIds], evaluateChartFormulas)
+
 // 周/月观察也使用本轮已截断的日线前收，避免聚合周期改变阶段线涨跌颜色。
 const previousClose = computed(() => previousDailyClose(dailyForRecording.value?.bars ?? [], training.value.currentPhase ?? 'close'))
 const account = computed(() => snapshot.value.account)
@@ -671,7 +839,7 @@ function viewportDateText(date: string | null): string | null {
     else if (/^\d{4}-\d{2}$/.test(date)) presented = new Date(Date.parse(`${date}-01T00:00:00Z`) + shift * 86_400_000).toISOString().slice(0, 7)
   }
   // CHART-WEEKDAY-01：状态条「可见至/末根」日K日期追加星期（周/月键不加；遮蔽态只呈现星号）
-  return tf.value === '1D' ? withWeekday(presented) : presented
+  return displayedTimeframe.value === '1D' ? withWeekday(presented) : presented
 }
 const statusText = computed(() => {
   if (multiSelectMode.value) return '多选模式'
@@ -698,7 +866,12 @@ async function load(): Promise<void> {
     dailyForRecording.value = { date: canonical.training.currentDate, bars: canonical.bars }
     snapshot.value = { training: payload.training, account: payload.account, trades: payload.trades, orders: payload.orders ?? [] }
     drawingPriceBasis.value = payload.drawingPriceBasis ?? null
+    if (displayedTimeframe.value !== timeframe) {
+      displayedTimeframe.value = timeframe
+      if (allDrawings.value) initialDrawings.value = allDrawings.value.filter(item => (item.timeframe ?? '1D') === timeframe)
+    }
     bars.value = payload.bars
+    formulaBars.value = { timeframe, bars: payload.bars, date: payload.training.currentDate, phase: payload.training.currentPhase, blindStep: payload.training.blindStep }
     chartCostPrice.value = payload.chartCostPrice ?? null
     hasMoreBars.value = payload.hasMore
     await nextTick()
@@ -716,8 +889,9 @@ async function load(): Promise<void> {
 }
 
 // 动态历史加载：视窗移动到已加载窗口之前时，向服务端分批取更早的 K 线（每批 300 根）
-async function fetchEarlier(before: string, count: number): Promise<{ bars: Bar[]; hasMore: boolean }> {
-  const payload = await fetchTrainingBars(training.value.id, tf.value, { before, count })
+async function fetchEarlier(before: string, count: number, timeframe: Timeframe): Promise<{ bars: Bar[]; hasMore: boolean }> {
+  // Both the period and cursor belong to the chart's installed data window.
+  const payload = await fetchTrainingBars(training.value.id, timeframe, { before, count })
   return { bars: payload.bars, hasMore: payload.hasMore }
 }
 
@@ -988,7 +1162,18 @@ async function prepareForLibrary(): Promise<boolean> {
   await recording.flush()
   return !recording.error.value && !recording.status.value.error
 }
-defineExpose({ prepareForLibrary })
+// Bind the workbench to the installed (not merely selected) period and disclosed prefix.
+const formulaPreviewContext = computed<FormulaPreviewContext | null>(() => {
+  const loaded = formulaBars.value, info = training.value
+  if (loading.value || !loaded?.bars.length || loaded.date !== info.currentDate || loaded.phase !== info.currentPhase ||
+      loaded.blindStep !== info.blindStep || (info.currentDate === null && !(info.blind && info.status === 'running' && info.blindStep))) return null
+  const meta=info.snapshot
+  const hasFrozenHistory=meta?.creationVerification==='snapshot' && meta.state==='ok' && !!meta.id && !!meta.contentSha256
+  return { trainingId: info.id, timeframe: loaded.timeframe, bars: loaded.bars, hasFrozenHistory, hideDates: info.random?.hideTime === true || (info.blind && info.currentDate === null),
+    observation: { ...formulaDisclosureOf(info), count: loaded.bars.length,
+      firstDate: loaded.bars[0].date, lastDate: loaded.bars[loaded.bars.length - 1].date } }
+})
+defineExpose({ prepareForLibrary, formulaPreviewContext })
 function setTrainingUrl(): void {
   const url = new URL(location.href)
   url.searchParams.set('training', String(drawingTrainingId))
@@ -1004,9 +1189,9 @@ function isShortcut(action: ShortcutAction, event: KeyboardEvent, allowRepeat = 
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  // 弹层打开或已处理本次按键时，不能触发训练买卖、推进或画线。
+  if (event.defaultPrevented || trainingSettingsOpen.value || formulaStudioOpen.value) return
   if (event.code) pressedShortcutKeys.add(event.code)
-  // 设置弹层打开期间完全隔离训练热键：不能从设置触发买卖/推进/画线
-  if (trainingSettingsOpen.value) return
   if (preparingRecording.value || endAction.value || settledView.value || finishingSession.value || revealDialogOpen.value) return
   if (customizingTools.value) {
     if (event.key === 'Escape') { event.preventDefault(); toggleToolCustomization() }
@@ -1112,18 +1297,10 @@ watch(tf, (value, previous) => {
   const op = recording.begin('chart.timeframe', { from: previous, to: value })
   // Chart data will be captured only after the matching load finishes.
   loading.value = true
-  if (allDrawings.value) initialDrawings.value = allDrawings.value.filter(item => (item.timeframe ?? '1D') === value)
   recording.finish(op, 'accepted')
   void load()
 })
 
-// M6-04 副图指标开关（VOL/MACD/KDJ）：与周期按钮同行同区的应用偏好（localStorage 独立键，
-// 默认全开）；切换立即增删对应副图窗格并跨重启保持；不属于录像布局，回放按当前开关渲染。
-const indicatorToggles = [
-  { name: 'VOL', label: '成交量', enabled: appVolSubchart, toggle: setVolSubchart },
-  { name: 'MACD', label: 'MACD', enabled: appMacdSubchart, toggle: setMacdSubchart },
-  { name: 'KDJ', label: 'KDJ', enabled: appKdjSubchart, toggle: setKdjSubchart },
-] as const
 void load()
 </script>
 
@@ -1155,11 +1332,8 @@ void load()
         <div class="timeframe-tabs" role="tablist" aria-label="K线周期">
           <button v-for="item in (['1D', '1W', '1M'] as Timeframe[])" :key="item" role="tab" :aria-selected="tf === item" :class="{ selected: tf === item }" @click="tf = item">{{ item === '1D' ? '日K' : item === '1W' ? '周K' : '月K' }}</button>
         </div>
-        <!-- M6-04 副图指标开关：与周期按钮同区（股票信息行），aria-pressed 语义保留；off＝虚线灰 -->
-        <div class="indicator-toggles" role="group" aria-label="副图指标开关">
-          <button v-for="item in indicatorToggles" :key="item.name" class="indicator-toggle" :class="{ off: !item.enabled.value }" :aria-pressed="item.enabled.value ? 'true' : 'false'" :title="item.enabled.value ? `${item.label}副图：显示中（点击隐藏）` : `${item.label}副图：已隐藏（点击显示）`" @click="item.toggle(!item.enabled.value)">{{ item.name }}</button>
-          <!-- CHART-INVERT-01 多空反转：并入副图开关组（用户 2026-10-28 验收整改——样式与间距对齐 KDJ、
-               主图零水印）；纯视图开关，默认关不持久化 -->
+        <!-- CHART-INVERT-01 多空反转：纯视图开关，默认关不持久化；副图窗格由主图/副图左上角切换器管理。 -->
+        <div class="indicator-toggles" role="group" aria-label="图表视图开关">
           <button
             class="indicator-toggle"
             :class="{ off: !priceMirror }"
@@ -1189,7 +1363,10 @@ void load()
         <button class="ghost-button compact-icon-button" title="刷新图表" aria-label="刷新图表" :disabled="loading" @click="load"><RefreshCw :size="14" /></button>
         <button class="ghost-button compact-icon-button" title="回到最新K线" aria-label="回到最新K线" :disabled="loading" @click="chartRef?.resetView()"><SkipForward :size="14" /></button>
         <button class="advance-button" :disabled="loading || legacyRawLocked || snapshotBlocked || training.status !== 'running'" title="推进下一日（空格）" @click="advance"><StepForward :size="14" />推进下一日</button>
-        <template v-if="training.status === 'running'"><button class="ghost-button" :disabled="legacyRawLocked" @click="requestEnd('settle')">提前结算</button><button class="ghost-button danger" @click="requestEnd('abandon')">放弃训练</button></template>
+        <template v-if="training.status === 'running'">
+          <button class="ghost-button" :disabled="loading || preparingRecording || legacyRawLocked" @click="requestEnd('settle')">提前结算</button>
+          <button class="ghost-button danger" :disabled="loading || preparingRecording" @click="requestEnd('abandon')">放弃训练</button>
+        </template>
         <button v-else class="ghost-button" @click="backToLauncher">返回首页</button>
       </div>
     </header>
@@ -1208,8 +1385,8 @@ void load()
       <span id="chart-quote-slot" class="status-quote-slot"></span>
       <span v-if="!miniFeedback" class="shortcut-hint" title="空格：推进下一日；[ / ]：日周月周期；Home：回到最新；↑ / ↓：缩放；Shift+← / →：平移视图；Del：删除选中画线；B / S：买入卖出；Ctrl+Z / Ctrl+Y：撤销重做。输入、弹窗和画线取点期间部分快捷键暂停。">空格 下一日 · [ ] 周期 · Home 最新 · ↑↓ 缩放 · Shift←→ 平移 · Del 删线</span>
       <span v-if="loading" class="loading-dot">处理中</span>
-      <span v-if="chartViewport.visibleDate" class="viewport-date chart-date-status">{{ tf === '1D' ? '可见至' : tf === '1W' ? '右端周K' : '右端月K' }} {{ viewportDateText(chartViewport.visibleDate) }}</span>
-      <span v-if="chartViewport.latestDate && chartViewport.latestDate !== chartViewport.visibleDate" class="viewport-date latest-date">{{ tf === '1D' ? '末根' : tf === '1W' ? '最新周K' : '最新月K' }} {{ viewportDateText(chartViewport.latestDate) }}</span>
+      <span v-if="chartViewport.visibleDate" class="viewport-date chart-date-status">{{ displayedTimeframe === '1D' ? '可见至' : displayedTimeframe === '1W' ? '右端周K' : '右端月K' }} {{ viewportDateText(chartViewport.visibleDate) }}</span>
+      <span v-if="chartViewport.latestDate && chartViewport.latestDate !== chartViewport.visibleDate" class="viewport-date latest-date">{{ displayedTimeframe === '1D' ? '末根' : displayedTimeframe === '1W' ? '最新周K' : '最新月K' }} {{ viewportDateText(chartViewport.latestDate) }}</span>
       <span class="view-count" title="当前同屏K线根数 / 同屏上限">{{ visibleCount }} / {{ MAX_VISIBLE_BARS }} 根</span>
     </section>
 
@@ -1217,22 +1394,27 @@ void load()
 
     <section class="training-grid" :inert="preparingRecording">
       <div class="chart-panel">
+        <p v-if="formulaStatusText" class="formula-chart-status" role="status">{{ formulaStatusText }}</p>
         <KlineChart
           ref="chartRef" :bars="bars" :trades="snapshot.trades" :orders="snapshot.orders"
           :cost-price="account.costPrice" :chart-cost-price="chartCostPrice"
           :current-price="training.currentPhase === 'open' ? training.currentOpen : training.currentClose"
           :previous-close="previousClose"
           :drawing-price-basis="drawingPriceBasis"
-          :timeframe="tf" :has-more-bars="hasMoreBars" :fetch-earlier="fetchEarlier"
+          :timeframe="displayedTimeframe" :has-more-bars="hasMoreBars" :fetch-earlier="fetchEarlier"
           :draw-tool="drawTool" :multi-select="multiSelectMode"
           :magnet="magnet" :saved-drawings="initialDrawings" :all-drawings="allDrawings" :training-id="training.id"
           :hide-dates="axisDateHidden" :date-shift-days="axisDateShiftDays"
           :price-mirror="priceMirror"
+          :formula-lines="formulaLines" :formula-config-version="formulaConfigVersion" :pane-selection="chartPaneSelection"
+          :ruler-request="rulerRequest"
+          @bars-extended="onFormulaBarsExtended"
           @chart-capture="recording.capture" @operation="recording.operation" @capture-error="recording.fail"
           @visible-count="visibleCount = $event"
           @viewport-dates="chartViewport = $event"
           @tool-change="drawTool = $event"
           @drawings-change="onDrawingsChange" @history-change="historyState = $event" @panel-change="textPanelOpen = $event"
+          @ruler-change="rulerActive = $event"
         />
       </div>
 
@@ -1318,7 +1500,13 @@ void load()
         <p v-if="orderError" class="error-text" role="alert">{{ orderError }}</p>
 
         </div>
-        <div v-show="toolbarVisible" class="draw-toolbar is-floating" :class="{ 'is-collapsed': toolbarCollapsed, 'has-other-tools': otherToolsExpanded || customizingTools, 'is-customizing': customizingTools, 'is-pinned': toolbarPinned, 'has-custom-size': !!toolbarSize && !toolbarCollapsed }" :style="toolbarStyle" @keydown="onToolbarKeydown">
+        <div v-if="toolbarMode === 'strip' && toolbarVisible" class="draw-toolbar-strip" :style="stripStyle" role="toolbar" aria-label="划线工具条（常用工具）">
+          <span class="strip-drag-handle" title="拖动移动工具条" aria-hidden="true" @pointerdown="onStripDragStart" @pointermove="onStripDragMove" @pointerup="onStripDragEnd" @pointercancel="onStripDragEnd"><GripVertical :size="13" /></span>
+          <button v-for="tool in favoriteTools" :key="tool.name" class="strip-tool" :class="{ active: drawTool === tool.name }" :title="tool.label" :aria-label="tool.label" :disabled="initialDrawings === null || textPanelOpen" @mousedown.prevent @click="drawTool = drawTool === tool.name ? null : tool.name"><ToolGlyph :tool="tool" /></button>
+          <button class="strip-tool" :class="{ active: rulerActive }" :aria-pressed="rulerActive" title="价格尺：左击主图任意两点；区间统计请按住右键拖动" aria-label="价格尺" :disabled="!!drawTool || multiSelectMode" @click="togglePriceRuler">尺</button>
+          <button class="strip-expand" title="展开全部划线工具与常用工具自定义" aria-label="展开全部划线工具" @click="setToolbarMode('panel')"><ChevronDown :size="14" /></button>
+        </div>
+        <div v-show="toolbarVisible && toolbarMode === 'panel'" class="draw-toolbar is-floating" :class="{ 'is-collapsed': toolbarCollapsed, 'has-other-tools': otherToolsExpanded || customizingTools, 'is-customizing': customizingTools, 'is-pinned': toolbarPinned, 'has-custom-size': !!toolbarSize && !toolbarCollapsed }" :style="toolbarStyle" @keydown="onToolbarKeydown">
           <div class="drawing-toolbar-heading" @pointerdown="onToolbarDragStart" @pointermove="onToolbarDragMove" @pointerup="onToolbarDragEnd" @pointercancel="onToolbarDragEnd">
             <span class="toolbar-drag-handle" :title="toolbarPinned ? '固定中，拖动已锁定' : '拖动移动工具面板'" aria-hidden="true"><GripVertical :size="13" /></span>
             <button class="tool-collapse" :disabled="customizingTools" :title="toolbarCollapsed ? '展开画线工具条' : '折叠画线工具条'" :aria-label="toolbarCollapsed ? '展开画线工具条' : '折叠画线工具条'" :aria-expanded="!toolbarCollapsed" @click="toolbarCollapsed = !toolbarCollapsed"><ChevronDown v-if="toolbarCollapsed" :size="14"/><ChevronUp v-else :size="14"/></button>
@@ -1326,6 +1514,7 @@ void load()
             <button v-if="customizingTools" class="tool-reset" title="恢复默认常用工具" aria-label="恢复默认常用工具" @click="updateFavoriteTools([...DEFAULT_FAVORITE_TOOLS])"><RotateCcw :size="13"/></button>
             <button class="tool-customize-toggle" :class="{ active: customizingTools }" :aria-pressed="customizingTools" :disabled="textPanelOpen" @click="toggleToolCustomization"><Check v-if="customizingTools" :size="13"/><Settings2 v-else :size="13"/>{{ customizingTools ? '完成自定义' : '自定义常用' }}</button>
             <button class="tool-pin" :class="{ active: toolbarPinned }" :aria-pressed="toolbarPinned" :title="toolbarPinned ? '取消固定工具面板（恢复拖动）' : '固定工具面板（锁定位置，禁止拖动）'" :aria-label="toolbarPinned ? '取消固定工具面板' : '固定工具面板'" @click="toggleToolbarPin"><PinOff v-if="toolbarPinned" :size="13"/><Pin v-else :size="13"/></button>
+            <button class="tool-strip-toggle" title="收起为竖长条（只留常用工具）" aria-label="收起为竖长条" @click="setToolbarMode('strip')"><ChevronDown :size="13"/></button>
           </div>
           <template v-if="!toolbarCollapsed">
             <div class="toolbar-tool-lists">
@@ -1453,11 +1642,11 @@ void load()
 /* CHART-INVERT-01 多空反转开关已并入副图开关组复用全局 .indicator-toggle（用户 2026-10-28
    验收整改：与 KDJ 同色同间距）；本页不再持有独立开关样式 */
 /* Keep the account, trade controls and drawing tools visible together at short desktop heights. */
-.trade-panel { padding: 16px; }
-.equity-block { padding: 16px 0; }
-.account-stats { gap: 12px 10px; padding: 14px 0; }
-.panel-divider { margin-bottom: 12px; }
-.weight-grid { margin-top: 12px; }
+.trade-panel { padding: 12px; }
+.equity-block { padding: 10px 0; }
+.account-stats { gap: 8px 10px; padding: 10px 0; }
+.panel-divider { margin-bottom: 8px; }
+.weight-grid { margin-top: 8px; }
 @media (max-height: 780px) {
   .trade-panel { padding: 10px 12px; }
   .equity-block { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; padding: 8px 0; }
@@ -1485,12 +1674,20 @@ void load()
 .title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* RF-05 密码输入式遮蔽标题：等宽星号弱化长度侧信道 */
 .masked-title { font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+/* 2026-12-05：竖长条划线工具（默认形态）——只列常用工具，可拖动；展开按钮打开完整矩形面板 */
+.draw-toolbar-strip { position: fixed; z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 5px; border-radius: 10px; background: var(--material-float-bg, #fff); border: 1px solid var(--hairline, rgba(15, 23, 42, .08)); box-shadow: var(--shadow-float, 0 12px 32px rgba(15, 23, 42, .18)); -webkit-backdrop-filter: blur(var(--material-blur, 0px)) saturate(var(--material-saturate, 100%)); backdrop-filter: blur(var(--material-blur, 0px)) saturate(var(--material-saturate, 100%)); }
+.draw-toolbar-strip .strip-drag-handle { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 16px; color: var(--text-muted, #7b8794); cursor: grab; touch-action: none; }
+.draw-toolbar-strip .strip-tool { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; padding: 0; border: 1px solid #d7dfe7; border-radius: 6px; background: #fafcfd; color: #5c7187; font-size: var(--font-size-xs); }
+.draw-toolbar-strip .strip-tool.active { border-color: var(--color-accent, #2b8b99); color: var(--color-accent, #2b8b99); }
+.draw-toolbar-strip .strip-tool:disabled { opacity: .45; }
+.draw-toolbar-strip .strip-expand { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; padding: 0; border: 1px dashed #c3cedb; border-radius: 6px; background: transparent; color: #5c7187; }
+:global(body.dark .draw-toolbar-strip .strip-tool) { background: var(--control-background); border-color: var(--surface-border); color: var(--text-secondary); }
 /* UIUX-B2：random-mode-badge 样式并入全局单一定义（styles.css） */
 .recording-strip { position: relative; display: flex; align-items: center; gap: 8px; font-size: var(--font-size-xs); white-space: nowrap; }
 .recording-strip label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .recording-strip .ghost-button { padding: 2px 7px; font-size: var(--font-size-xs); }
 .recording-feedback { position: absolute; right: 0; top: 28px; z-index: 30; max-width: min(360px, 70vw); padding: 8px; white-space: normal; overflow-wrap: anywhere; background: var(--surface-background, #fff); border: 1px solid var(--surface-border, #dfe5eb); border-radius: 4px; }
-.shortcut-hint { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-2xs); }
+.shortcut-hint { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-xs); }
 .keep-recording { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: var(--font-size-lg); }
 .legacy-raw-banner { margin: 8px 16px 0; padding: 8px 12px; border: 1px solid #e0b44c; border-radius: 6px; background: #fdf6e3; color: #7a5b12; font-size: var(--font-size-sm); line-height: 1.5; }
 .snapshot-banner { border-color: #b58a2b; }
@@ -1526,4 +1723,5 @@ void load()
 .order-item-status.rejected { color: #b3413a; }
 :global(body.dark .order-item-status.filled){ color: var(--color-down-panel); }
 :global(body.dark .order-item-status.rejected){ color: var(--color-up-panel); }
+.formula-chart-status { margin: 2px 10px 4px; font-size: var(--font-size-xs); color: var(--text-secondary, #51637a); overflow-wrap: anywhere; }
 </style>

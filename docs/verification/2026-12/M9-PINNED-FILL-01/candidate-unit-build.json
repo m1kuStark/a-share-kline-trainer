@@ -1,0 +1,13 @@
+{
+  "runFolder": "pinned-unit-71a0008c-c995-4e81-b464-f121c5df05d0",
+  "buildExit": 0,
+  "testExit": 0,
+  "buildSHA256": "2d311c20ebe222c30823bff4028f6b8e8733c6c5b64423de46b96e8dfb20ff76",
+  "testSHA256": "230119f19b50bfb61eb6eff219b321bf6fb4be244d30ced3bd37ae051c17141b",
+  "summary": [
+    "Test Files  219 passed (219)",
+    "Tests  2892 passed (2892)",
+    "Test Files  35 passed (35)",
+    "Tests  371 passed (371)"
+  ]
+}

@@ -1,0 +1,84 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-language.test.ts (3 tests | 3 failed) 10ms
+   × LANG-LAYOUT LF and CRLF are trivia between tokens but do not end a statement 5ms
+   × LANG-EMPTY semicolons between statements produce neither outputs nor drawing events 0ms
+   × LANG-ERROR malformed syntax points to the original token even after a comment or blank lines 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-LAYOUT LF and CRLF are trivia between tokens but do not end a statement
+ParserError: Parser error at line 1, column 2: Expected ; after expression statement
+ ❯ Parser.error web/src/formula-engine/parser/Parser.ts:629:12
+    627|   private error(message: string): ParserError {
+    628|     const token = this.peek();
+    629|     return new ParserError(message, token.line, token.column);
+       |            ^
+    630|   }
+    631| }
+ ❯ Parser.consume web/src/formula-engine/parser/Parser.ts:621:16
+ ❯ Parser.parseStatement web/src/formula-engine/parser/Parser.ts:96:10
+ ❯ Parser.parse web/src/formula-engine/parser/Parser.ts:63:28
+ ❯ FormulaEngine.parse web/src/formula-engine/FormulaEngine.ts:91:24
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:128:22
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:113:17
+ ❯ values server/test/formula-language.test.ts:12:42
+ ❯ server/test/formula-language.test.ts:17:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-EMPTY semicolons between statements produce neither outputs nor drawing events
+ParserError: Parser error at line 1, column 1: Expected expression
+ ❯ Parser.error web/src/formula-engine/parser/Parser.ts:629:12
+    627|   private error(message: string): ParserError {
+    628|     const token = this.peek();
+    629|     return new ParserError(message, token.line, token.column);
+       |            ^
+    630|   }
+    631| }
+ ❯ Parser.parsePrimary web/src/formula-engine/parser/Parser.ts:421:16
+ ❯ Parser.parseUnary web/src/formula-engine/parser/Parser.ts:351:17
+ ❯ Parser.parseMultiplication web/src/formula-engine/parser/Parser.ts:316:21
+ ❯ Parser.parseAddition web/src/formula-engine/parser/Parser.ts:292:21
+ ❯ Parser.parseComparison web/src/formula-engine/parser/Parser.ts:262:21
+ ❯ Parser.parseLogicalAnd web/src/formula-engine/parser/Parser.ts:240:21
+ ❯ Parser.parseLogicalOr web/src/formula-engine/parser/Parser.ts:218:21
+ ❯ Parser.parseExpression web/src/formula-engine/parser/Parser.ts:210:17
+ ❯ Parser.parseStatement web/src/formula-engine/parser/Parser.ts:88:29
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-ERROR malformed syntax points to the original token even after a comment or blank lines
+AssertionError: expected { ok: false, error: { …(4) }, …(1) } to match object { ok: false, error: { …(3) } }
+(2 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "error": {
+      "column": 3,
+      "kind": "parser",
+-     "line": 4,
++     "line": 1,
+    },
+    "ok": false,
+  }
+
+ ❯ server/test/formula-language.test.ts:34:59
+     32|     [['X:C;','  @'],2,3,'lexer'],
+     33|     [['X:C', ''],2,1,'parser'],
+     34|   ] as const) expect(validateSource(api,lines.join(eol))).toMatchObjec…
+       |                                                           ^
+     35| })
+     36|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed (3)
+   Start at  16:34:03
+   Duration  442ms (transform 208ms, setup 0ms, import 247ms, tests 10ms, environment 0ms)
+

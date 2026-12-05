@@ -1,0 +1,274 @@
+{
+  "task": "M9-WORKBENCH-01",
+  "baseCommit": "0989c7684ddb66be7db19272e0fac6d38e851479",
+  "environment": {
+    "os": "Windows",
+    "node": "v24.15.0",
+    "edge": "158.0.4370.45",
+    "tdxThrough": "2026-09-16",
+    "fixtureSha256": "6258729b56a7ed0091c17c2de64250bf8c4ff59623920cf39fa3790e32a8d699",
+    "isolatedDatabase": true
+  },
+  "sourceFilesSha256": {
+    "server/test/formula-page-library.test.ts": "b7999a1d90cb6aea097f7ed6c3dc0fe54def3cfb51a3063a9cdcd91a8fcb7ab4",
+    "web/src/App.vue": "131a9d0426935cca2b09dce809b81a1b5cb2ee0533f1b231ba99f6e7ec59ba28",
+    "web/src/api.ts": "ccf60fe7871c3f42d9f67d677cefd97f1ca1e9a7500d3252c35853c6bad7da27",
+    "web/src/components/FormulaSettings.vue": "9c55d312cf2e41b78e7efb72185d846e88d0bd4f1cf6368b49a96254c25d0705",
+    "web/src/components/KlineChart.vue": "70250cacef4bb1b580849c491e293c4a5113ecc00c93acba4f7c308f0aff427b",
+    "web/src/components/TrainingSettings.vue": "1f0d1aae53ff185014a365321ae3059a72e22b2d684ab1b785e632896f355c8d",
+    "web/src/views/Training.vue": "3c80c192398f978179bf4f0298af4354208ee471a0704716feddb3679ebd1050",
+    "web/src/formulaLibraryChanges.ts": "2ba768ba8f9d2de0d8cf94ea048d603087f38b1fbb8dabe4291a063beda38ce0",
+    "e2e/formula-workbench-entry.spec.ts": "c89cbe300a28b781eab73df9413894d3306d9b0c9ed9caac637683851a038de1"
+  },
+  "checks": [
+    {
+      "command": "npm run journey -- e2e/formula-workbench-entry.spec.ts e2e/formula-manager.spec.ts e2e/formula-enable.spec.ts e2e/formula-parameters.spec.ts e2e/formula-chart.spec.ts e2e/formula-resume.spec.ts e2e/uiux-settings.spec.ts e2e/chart-pan-zoom.spec.ts --retries=0",
+      "exitCode": 0,
+      "log": "38-review3-green-edge",
+      "run": "run-5d0de15d-c7b2-4b24-9611-a562a2734e0b",
+      "recordedHead": "0989c7684ddb66be7db19272e0fac6d38e851479",
+      "passed": 37,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "browserResultsSha256": "4f2395bc8db99ef2807d295691ecea3c9f6d069f767d5f5bbad36555fd1a9b72"
+    },
+    {
+      "command": "node node_modules/vitest/vitest.mjs run --config server/vitest.config.ts server/test/frontend-contract.test.ts server/test/formula-page-library.test.ts server/test/formula-chart.test.ts server/test/formula-parameters-product.test.ts server/test/formula-library-api.test.ts server/test/formula-resume-clock.test.ts",
+      "exitCode": 0,
+      "log": "39-review3-contracts",
+      "files": 6,
+      "passed": 66
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0,
+      "log": "40-review3-build"
+    },
+    {
+      "command": "node <ai-harness>/scripts/check-binding.mjs --repo <M9-worktree> --matrix <ai-harness>/matrix/formula-workbench-entry.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "log": "41-final-matrix",
+      "covered": 10,
+      "open": 0,
+      "red": 0
+    },
+    {
+      "command": "npm run docs:impact -- --base 0989c7684ddb66be7db19272e0fac6d38e851479 --task M9-WORKBENCH-01",
+      "exitCode": 0,
+      "log": "42-final-docs-impact"
+    },
+    {
+      "command": "npm run docs:status",
+      "exitCode": 1,
+      "log": "43-final-docs-status",
+      "reason": "CHART-ANALYSIS-01 state drift (branch card review / shared state closed)"
+    },
+    {
+      "command": "npm run docs:check",
+      "exitCode": 1,
+      "log": "44-final-docs-check",
+      "reason": "Same baseline CHART-ANALYSIS-01 state drift"
+    },
+    {
+      "command": "npm run docs:status -- --check",
+      "exitCode": 1,
+      "log": "45-final-docs-status-check",
+      "reason": "Same baseline CHART-ANALYSIS-01 state drift"
+    }
+  ],
+  "screenshotSha256": {
+    "formula-workbench-toolbar-light.png": "0afd10c8e33c25b1594e1202b48bd5ca16887e7b08d05325941091b3289022ea",
+    "formula-workbench-direct-dark.png": "a7b706c0eecc01a96cf30e8181cfad74d30241079c3370482c97ef3081cf343d"
+  },
+  "historicalSourceFilesSha256": {
+    "web/src/App.vue": "131a9d0426935cca2b09dce809b81a1b5cb2ee0533f1b231ba99f6e7ec59ba28",
+    "web/src/views/Training.vue": "c418e0f9b19605be0602f3b6d724698cae6aa67eb8d1b19a815dd9cebba95e77",
+    "web/src/components/TrainingSettings.vue": "27d741ade21f24d10642f7758caf50c093c4e9b5003d4153940736d8bce8a8b1",
+    "web/src/components/FormulaSettings.vue": "968a278d044916e9778fa989987f8d04acf8920a1c39eeed631820ec5bf81598",
+    "web/src/formulaLibraryChanges.ts": "374af3f59b1b10c4b84b6bd846f569dc0cf1e8bd57a5b760d4db049286224682",
+    "e2e/formula-workbench-entry.spec.ts": "cab2e115aa5289ce9b0bd6f2ef1b2b48d8ffe8454e12b543c7939778caf48ed3"
+  },
+  "sourceFilesGitBlobIds": {
+    "server/test/formula-page-library.test.ts": "8ffb6a666080066de36b27d34de1674709cd8fc7",
+    "web/src/App.vue": "390bceba9a02cdd1bc5dca07646b722bd27441ce",
+    "web/src/api.ts": "e6a4afd4b63aa0e4884ae4631fc3f1c3be3feca8",
+    "web/src/components/FormulaSettings.vue": "38d33cef9b37f9a1feb6c780eb699ae4c393f7f4",
+    "web/src/components/KlineChart.vue": "84401cd2f28cf779568293deb9f797eedda031ef",
+    "web/src/components/TrainingSettings.vue": "b40a64dc35a8845dc0de73c60685d1256b41d0fe",
+    "web/src/views/Training.vue": "ae30a2ba940e4915fe62fd9e2f08e550844a8192",
+    "web/src/formulaLibraryChanges.ts": "7d03d4694748ed22a1fa9e59bdc7d8c5f2a2bb37",
+    "e2e/formula-workbench-entry.spec.ts": "4cc61180bdbf6049d92eb5878e17975a910fc20e"
+  },
+  "earlierChecks": [
+    {
+      "command": "npm run journey -- e2e/formula-workbench-entry.spec.ts --retries=0",
+      "exitCode": 1,
+      "run": "run-593f2fbe-0fe5-4c60-a168-93939e22eab3",
+      "phase": "fixture missing, no test executed"
+    },
+    {
+      "command": "npm run journey -- e2e/formula-workbench-entry.spec.ts --retries=0",
+      "exitCode": 1,
+      "run": "run-db2c11a0-ea2f-4063-9c6b-bbaad1334bdb",
+      "phase": "RED, test preparation issues"
+    },
+    {
+      "command": "npm run journey -- e2e/formula-workbench-entry.spec.ts --retries=0",
+      "exitCode": 1,
+      "run": "run-444ea0e0-8c66-46b1-ada6-03ba676ab0c8",
+      "phase": "RED, save and missing direct entry observed; viewport preparation separate"
+    },
+    {
+      "command": "npm run journey -- e2e/formula-workbench-entry.spec.ts --retries=0",
+      "exitCode": 0,
+      "run": "run-884694b7-c56b-43ff-acdb-bdf73fc4a330",
+      "passed": 3
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run journey -- e2e/formula-workbench-entry.spec.ts e2e/formula-manager.spec.ts e2e/formula-enable.spec.ts e2e/formula-parameters.spec.ts e2e/formula-chart.spec.ts e2e/formula-resume.spec.ts e2e/uiux-settings.spec.ts e2e/chart-pan-zoom.spec.ts --retries=0",
+      "exitCode": 0,
+      "run": "run-9beb351c-7a59-4725-be9c-879e52ddd322",
+      "passed": 32,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "browserResultsSha256": "178f136ebe582d9dfdb69372ffa4e36a94173645312e83c88caf88019457384d"
+    },
+    {
+      "command": "npm run docs:impact -- --base 0989c7684ddb66be7db19272e0fac6d38e851479 --task M9-WORKBENCH-01",
+      "exitCode": 0
+    },
+    {
+      "command": "npm run docs:check",
+      "exitCode": 1
+    },
+    {
+      "command": "npm run docs:status -- --check",
+      "exitCode": 1
+    },
+    {
+      "command": "npx --no-install vitest run --config vitest.config.ts server/test/frontend-contract.test.ts server/test/formula-page-library.test.ts server/test/formula-chart.test.ts",
+      "exitCode": 1,
+      "phase": "wrong config, no test executed"
+    },
+    {
+      "command": "npx --no-install vitest run --config server/vitest.config.ts server/test/frontend-contract.test.ts server/test/formula-page-library.test.ts server/test/formula-chart.test.ts",
+      "exitCode": 0,
+      "passed": 47
+    }
+  ],
+  "localLogsDirectory": ".control/tmp/M9-WORKBENCH-01-20261201 (workspace root)",
+  "redReceipts": [
+    {
+      "exitCode": 1,
+      "observed": "Escape failed to close the modal over a text draft; confirmed save with unavailable GET kept chart value 17 instead of 23. Held-save selector timeout was preparation, not a product RED.",
+      "log": "15-review-red-edge",
+      "run": "run-6cd4776f-c98b-48e7-8964-8982038b03c8"
+    },
+    {
+      "exitCode": 1,
+      "observed": "Earlier list omitted confirmed update / restored confirmed delete.",
+      "log": "16-review-red-unit"
+    },
+    {
+      "exitCode": 1,
+      "observed": "Document Escape lost horizontalStraightLine when the save button went inert.",
+      "log": "17-review-red-late",
+      "run": "run-c913c987-9919-48ee-8c0c-cea323aaa0e5"
+    },
+    {
+      "exitCode": 1,
+      "observed": "No per-ID write ordering; held update repopulated removed formula and same-ID requests overlapped.",
+      "log": "23-review2-red-unit"
+    },
+    {
+      "exitCode": 1,
+      "observed": "Identical list response rebuilt formula pane and lost user-resized height.",
+      "log": "24-review2-red-edge",
+      "run": "run-10792540-02ee-4981-bdcb-5640d89c86b4"
+    },
+    {
+      "exitCode": 1,
+      "observed": "Held POST response restored a formula deleted on reopen.",
+      "log": "25-review2-red-creation"
+    },
+    {
+      "log": "37-review3-red-edge",
+      "exitCode": 1,
+      "run": "run-2fde16c7-cc06-4028-9dab-7a8650aeefd5",
+      "observed": "All three target failures: reopened old row was enabled while server still had old source; first classic training made no context request and produced no formula value; mouse opening and closing removed the unsaved annotation."
+    }
+  ],
+  "semanticSpotChecks": [
+    "Republish an unchanged list -> 只读打开公式管理不重建已调高的公式副图 fails (RED 24).",
+    "Drop confirmed-delete protection -> does not restore a confirmed deleted formula from an earlier library response fails (RED 16).",
+    "Let pending same-ID writes run in parallel -> serializes update and delete of the same formula when the first receipt is held fails (RED 23).",
+    "Re-enable an unsettled row on reopen, omit the immediate context watch, or remove the pointer-capture guard -> independent real-page assertions fail (RED 37)."
+  ],
+  "limitations": [
+    "Local M9 worktree scoped verification; not full M9/regression baseline, Windows installer, or user acceptance.",
+    "Command and file paths are shown relative to the worktree or the workspace log directory; no private training database was used."
+  ],
+  "checksBeforeThirdReview": [
+    {
+      "command": "npm run journey -- e2e/formula-workbench-entry.spec.ts e2e/formula-manager.spec.ts e2e/formula-enable.spec.ts e2e/formula-parameters.spec.ts e2e/formula-chart.spec.ts e2e/formula-resume.spec.ts e2e/uiux-settings.spec.ts e2e/chart-pan-zoom.spec.ts --retries=0",
+      "exitCode": 0,
+      "log": "27-review2-green-edge",
+      "run": "run-c5e5dafa-71d6-4135-a2e8-188f1567a335",
+      "recordedHead": "0989c7684ddb66be7db19272e0fac6d38e851479",
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "browserResultsSha256": "6c095198a95499d7b2ae9ce2158077805a9c817dad63cd383f3c4aef2d5c810e"
+    },
+    {
+      "command": "node node_modules/vitest/vitest.mjs run --config server/vitest.config.ts server/test/frontend-contract.test.ts server/test/formula-page-library.test.ts server/test/formula-chart.test.ts server/test/formula-parameters-product.test.ts server/test/formula-library-api.test.ts server/test/formula-resume-clock.test.ts",
+      "exitCode": 0,
+      "log": "29-final-contracts",
+      "files": 6,
+      "passed": 66
+    },
+    {
+      "command": "npm run build",
+      "exitCode": 0,
+      "log": "28-review2-build"
+    },
+    {
+      "command": "node <ai-harness>/scripts/check-binding.mjs --repo <M9-worktree> --matrix <ai-harness>/matrix/formula-workbench-entry.yaml --strict --include-untracked",
+      "exitCode": 0,
+      "log": "30-final-matrix",
+      "covered": 7,
+      "open": 0,
+      "red": 0
+    },
+    {
+      "command": "npm run docs:impact -- --base 0989c7684ddb66be7db19272e0fac6d38e851479 --task M9-WORKBENCH-01",
+      "exitCode": 0,
+      "log": "32-docs-impact"
+    },
+    {
+      "command": "npm run docs:status",
+      "exitCode": 1,
+      "log": "33-docs-status-generate",
+      "reason": "CHART-ANALYSIS-01 state drift (branch card review / shared state closed)"
+    },
+    {
+      "command": "npm run docs:check",
+      "exitCode": 1,
+      "log": "34-docs-check",
+      "reason": "Same baseline CHART-ANALYSIS-01 state drift"
+    },
+    {
+      "command": "npm run docs:status -- --check",
+      "exitCode": 1,
+      "log": "35-docs-status-check",
+      "reason": "Same baseline CHART-ANALYSIS-01 state drift"
+    }
+  ]
+}

@@ -1,0 +1,197 @@
+{
+  "input": {
+    "symbol": "600519",
+    "priceBasis": "archived forward-adjusted daily OHLCV",
+    "sha256": "a6fc78d023e6ca250f911eed9a6e6ee7cb581564bfa9cd7b95d0b7ea804c8c74",
+    "bars": 520,
+    "first": "2001-08-27",
+    "last": "2003-11-05"
+  },
+  "samples": [
+    {
+      "name": "本机公式B",
+      "sha256": "750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139",
+      "parse": true,
+      "ok": false,
+      "firstMissing": "HYBLOCK",
+      "complete": true,
+      "items": [
+        {
+          "field": "DRAWNUMBER_FIX",
+          "state": "unsupported",
+          "kind": "drawing"
+        },
+        {
+          "field": "DRAWTEXT_FIX",
+          "state": "unsupported",
+          "kind": "drawing"
+        },
+        {
+          "field": "DYBLOCK",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "FGBLOCK",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "FINANCE(18)",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "FINANCE(20)",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "FINANCE(21)",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "FINANCE(32)",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "FINANCE(33)",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "FINANCE(34)",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "FINANCE(40)",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "FINANCE(41)",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "FINANCE(42)",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "GNBLOCK",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "HY_INDEXC",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "HY_INDEXH",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "HY_INDEXL",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "HY_INDEXO",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "HYBLOCK",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "INBLOCK",
+          "state": "unsupported",
+          "kind": "data"
+        }
+      ]
+    },
+    {
+      "name": "本机公式C",
+      "sha256": "ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075",
+      "parse": true,
+      "ok": false,
+      "firstMissing": "FROMOPEN",
+      "complete": true,
+      "items": [
+        {
+          "field": "CODELIKE",
+          "state": "available",
+          "kind": "data"
+        },
+        {
+          "field": "DRAWTEXT_FIX",
+          "state": "unsupported",
+          "kind": "drawing"
+        },
+        {
+          "field": "DTPRICE",
+          "state": "unsupported",
+          "kind": "data"
+        },
+        {
+          "field": "DYBLOCK",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "FGBLOCK",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "FROMOPEN",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "GNBLOCK",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "HYBLOCK",
+          "state": "unavailable",
+          "kind": "data"
+        },
+        {
+          "field": "NAMELIKE",
+          "state": "available",
+          "kind": "data"
+        },
+        {
+          "field": "ZTPRICE",
+          "state": "unsupported",
+          "kind": "data"
+        }
+      ]
+    },
+    {
+      "name": "本机公式A",
+      "sha256": "ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09",
+      "parse": true,
+      "ok": true,
+      "firstMissing": null,
+      "complete": true,
+      "items": [],
+      "firstBar": [
+        1,
+        1,
+        1
+      ],
+      "events": 22
+    }
+  ]
+}

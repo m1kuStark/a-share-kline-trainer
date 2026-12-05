@@ -1,0 +1,289 @@
+{
+  "scope": "One fresh three-shard isolated Edge cohort. Same test/project IDs as the verified baseline, one attempt each. Not TDX parity or user acceptance.",
+  "coordinator": "m9-complete-c64444e1-bc33-47bd-9339-f26e3851c9db",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "sourceCount": 394,
+  "sourceSHA256": "8e890412c09372fa3cf62ab53f84dad843cd5a1a74d229aa6341f53e08d4c236",
+  "sourceUnchanged": true,
+  "startedUTC": "2026-12-02T22:10:43.6011822+00:00",
+  "endedUTC": "2026-12-02T22:37:48.2067467+00:00",
+  "nativeExit": 1,
+  "coordinatorReceiptSHA256": "3d9e76d1930f6dd0759527046f99698913cef7db0b3de123065bb59add4e1655",
+  "coordinatorLogSHA256": "9598cb35c04abdbff40e494fb9e3a11719504d57710fe64e8c526bce2d832170",
+  "tdxSnapshotSHA256": "ef84ea1698bd8d74c1e0c2527e267efd30349c111b48f0948e69719b57c2d777",
+  "migrationZipSHA256": "704cfa03f2a13bdcab70e7e32ffd475760ab92f4a3b6eb46fbcccc63fd8d05a5",
+  "uniqueTestProjectIds": 361,
+  "identicalToBaselineInventory": true,
+  "attemptsPerTest": 1,
+  "sortedKeysSHA256": "dc1ad8e79abe1757beaf363dd738ea85d6d5e86f4bc4c52afeaa8f8df6af60c7",
+  "totals": {
+    "passed": 360,
+    "failed": 1,
+    "skipped": 0,
+    "flaky": 0
+  },
+  "shards": [
+    {
+      "shard": 1,
+      "id": "run-a044d738-c86e-4eb4-af5d-bd9ae32ab517",
+      "port": 5751,
+      "databasePath": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\run-a044d738-c86e-4eb4-af5d-bd9ae32ab517\\trainer.sqlite",
+      "runnerStatus": "PASS",
+      "globalErrors": 0,
+      "manifestSHA256": "f3e33ab393f32fa235d3a80a0487fc3fa209766b415c3b71381a95b1d47806d1",
+      "reportSHA256": "90d79ec384ab776c74450271cef666f2934eeaa4319ce77bf637165410709a6f",
+      "journeyLogSHA256": "79a58f4e65ef06fcd683b4de139b7e845de02c84eb474d2711a6f2ec9b24a97d",
+      "counts": {
+        "passed": 123,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0
+      }
+    },
+    {
+      "shard": 2,
+      "id": "run-606f3920-c8fe-4ea5-a19f-2a931e0232f0",
+      "port": 5750,
+      "databasePath": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\run-606f3920-c8fe-4ea5-a19f-2a931e0232f0\\trainer.sqlite",
+      "runnerStatus": "PASS",
+      "globalErrors": 0,
+      "manifestSHA256": "2aeb5df31268f1e92f21c358b5a18ef19530c9522bca73fe5210313001a0ad3a",
+      "reportSHA256": "1d1ecb86c8d8c0b5662a00b3e14962698b84e21cfeba90947aa09ae5f5312628",
+      "journeyLogSHA256": "4673d4acb49e1163b9a44a41de758acb198dea32d1f64629f86364308fd62739",
+      "counts": {
+        "passed": 118,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0
+      }
+    },
+    {
+      "shard": 3,
+      "id": "run-f434133a-0c7c-488c-aa04-a1ccf4d591a5",
+      "port": 5749,
+      "databasePath": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\run-f434133a-0c7c-488c-aa04-a1ccf4d591a5\\trainer.sqlite",
+      "runnerStatus": "FAIL",
+      "globalErrors": 0,
+      "manifestSHA256": "74a1d7e5450e2618d2027ccb45d693235a2789723e70aeab0c52ade55e4827d5",
+      "reportSHA256": "bc87e525577dae393d7addc78c7221ed2f559557e0432c1e173aea8c165d8656",
+      "journeyLogSHA256": "a15ae1ac844cefb40fa7e3cbe62cd27ff89293c97eb805ece801ed03ce2e6e21",
+      "counts": {
+        "passed": 119,
+        "failed": 1,
+        "skipped": 0,
+        "flaky": 0
+      }
+    }
+  ],
+  "formulaFiles": {
+    "formula-capabilities.spec.ts": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-chart.spec.ts": {
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-dialect.spec.ts": {
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-enable.spec.ts": {
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-export-compare.spec.ts": {
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-figures.spec.ts": {
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-language.spec.ts": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-manager.spec.ts": {
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-parameters.spec.ts": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-resume.spec.ts": {
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-studio.spec.ts": {
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "formula-workbench-entry.spec.ts": {
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  },
+  "kdj": {
+    "passed": 6,
+    "failed": 0,
+    "skipped": 0,
+    "flaky": 0
+  },
+  "migration": {
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "flaky": 0
+  },
+  "priorNotPassed": [
+    {
+      "shard": 1,
+      "testId": "9e7f78fb9870223d9a23-6336b65a499219dd1316",
+      "file": "backup-restore.spec.ts",
+      "title": "独立数据库和全新浏览器可恢复训练事实并导入带画线录像",
+      "previous": "failed",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "78cef64e41820e81d44b-2c92ed3c8b32940e880a",
+      "file": "chart-space-note-races.spec.ts",
+      "title": "keeps edits when the selected note GET arrives late",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "78cef64e41820e81d44b-9dfd22dd94a5ff5d8034",
+      "file": "chart-space-note-races.spec.ts",
+      "title": "keeps edits when the selected note GET falls back to cache late",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "78cef64e41820e81d44b-a80116f246fd6ce33f7a",
+      "file": "chart-space-note-races.spec.ts",
+      "title": "applies a late successful note PUT only to the submitted trade",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "78cef64e41820e81d44b-db23a42edd3317f7bc33",
+      "file": "chart-space-note-races.spec.ts",
+      "title": "keeps a late failed note PUT out of the newly selected trade",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "78cef64e41820e81d44b-7c948b44022651f10035",
+      "file": "chart-space-note-races.spec.ts",
+      "title": "reports a current note save error and releases only its pin after retry",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "29424edb93d3acabe0a6-d9fca8c89183885a058a",
+      "file": "chart-space-visibility.spec.ts",
+      "title": "random time masks marker names and trade rows without losing selection or price projection",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "29424edb93d3acabe0a6-b111a2311151cb5507a5",
+      "file": "chart-space-visibility.spec.ts",
+      "title": "chart actions clear the candle legend at 1024 without reserving a new chart row",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "29424edb93d3acabe0a6-487df30486de17e778b9",
+      "file": "chart-space-visibility.spec.ts",
+      "title": "hides a partially offscreen candle badge but retains every execution in the ledger",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "1f99a7255588ce61511e-33504340411677817fc6",
+      "file": "chart-space.spec.ts",
+      "title": "shares recovered chart space and reopens the selected note at 1440",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 1,
+      "testId": "1f99a7255588ce61511e-aff46e6ed8b67a8dccc8",
+      "file": "chart-space.spec.ts",
+      "title": "shares recovered chart space and reopens the selected note at 1024",
+      "previous": "timedOut",
+      "now": "passed"
+    },
+    {
+      "shard": 2,
+      "testId": "de60e3c79e02fdf8fe2c-04a1afe3a16f90c4aa5a",
+      "file": "migration-v127.spec.ts",
+      "title": "v1.2.7 真实包：隔离起服→播种→导出工具→合并包→新版导入回放全链路",
+      "previous": "skipped",
+      "now": "passed"
+    },
+    {
+      "shard": 3,
+      "testId": "641f584b53f777651e46-6bd6d2599dc8503a708e",
+      "file": "random-panel-stability.spec.ts",
+      "title": "common controls keep vertical positions across the three random dimensions",
+      "previous": "failed",
+      "now": "passed"
+    },
+    {
+      "shard": 3,
+      "testId": "888ecb13edc90e176066-c0fbfff2a32c98a3d178",
+      "file": "trade-marker-details.spec.ts",
+      "title": "DETAILS-replay-no-future：离线回放可查看，退至成交日前立即隐藏且无业务写请求",
+      "previous": "timedOut",
+      "now": "passed"
+    }
+  ],
+  "notPassed": [
+    {
+      "shard": 3,
+      "testId": "85f01bc34ac0d9df32ec-131d50017610a64e38d8",
+      "project": "",
+      "file": "replay-phase-gap.spec.ts",
+      "title": "phase-gap Edge: blind pause-to-close recording can seek back to opening facts without a visible date",
+      "status": "failed",
+      "nativeStatus": "failed"
+    }
+  ]
+}

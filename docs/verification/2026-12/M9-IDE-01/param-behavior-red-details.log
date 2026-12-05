@@ -1,0 +1,37 @@
+
+Running 1 test using 1 worker
+
+(node:74680) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 e2e\formula-studio.spec.ts:192:1 › 非法参数声明不把可解析的源码报为语法失败 (17.6s)
+
+
+  1) e2e\formula-studio.spec.ts:192:1 › 非法参数声明不把可解析的源码报为语法失败 ───────────────────────────────────────
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  getByRole('dialog', { name: '公式管理' }).getByLabel('工作台诊断').locator('dt + dd').first()
+    Expected: "未判定"
+    Received: "未通过"
+    Timeout:  4000ms
+
+    Call log:
+      - Expect "toHaveText" getByRole('dialog', { name: '公式管理' }).getByLabel('工作台诊断').locator('dt + dd').first() with timeout 4000ms
+      - waiting for getByRole('dialog', { name: '公式管理' }).getByLabel('工作台诊断').locator('dt + dd').first()
+        12 × locator resolved to <dd data-v-fde8eaa9="">未通过</dd>
+           - unexpected value "未通过"
+
+
+      193 |   await start(page);const d=await open(page), diag=d.getByLabel('工作台诊断'),source=d.getByLabel('公式源码');await source.fill('收:CLOSE;');await d.getByRole('button',{name:'校验',exact:true}).click();await expect(d.locator('.formula-status')).toContainText('校验通过')
+      194 |   await d.getByRole('button',{name:'添加参数',exact:true}).click();await d.getByLabel('参数名称 1').fill('N');await d.getByLabel('最小值 1').fill('5');await d.getByLabel('最大值 1').fill('2');await d.getByLabel('缺省值 1').fill('3'); await d.getByRole('button',{name:'校验',exact:true}).click()
+    > 195 |   await expect(d.locator('.formula-status')).toContainText('最小值不能大于最大值');await expect(diag.locator('dt').first()).toHaveText('语法');await expect(diag.locator('dt + dd').first()).toHaveText('未判定',{timeout:4000});await expect(d.locator('.formula-status')).toContainText('参数声明');await expect(d.getByRole('button',{name:/定位到第/})).toHaveCount(0)
+          |                                                                                                                                                                                  ^
+      196 |   await d.getByLabel('最大值 1').fill('8');await d.getByLabel('缺省值 1').fill('6');await d.getByRole('button',{name:'预览',exact:true}).click();await expect(diag).toContainText('已通过');await expect(d.getByLabel('公式预览',{exact:true})).toBeVisible()
+      197 | })
+      198 |
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-studio.spec.ts:195:178
+
+    Error Context: .runs\run-16aa5ca8-3b93-48e7-bda0-975790da5ede\artifacts\test-results\formula-studio-非法参数声明不把可解析的源码报为语法失败\error-context.md
+
+  1 failed
+    e2e\formula-studio.spec.ts:192:1 › 非法参数声明不把可解析的源码报为语法失败 ────────────────────────────────────────

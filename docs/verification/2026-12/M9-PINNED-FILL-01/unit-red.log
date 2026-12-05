@@ -1,0 +1,38 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/trade-marker-details.test.ts (13 tests | 1 failed | 12 skipped) 7ms
+     × re-keys a clipped pinned group on period change so selection can move between the currently disclosed siblings 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/trade-marker-details.test.ts > trade marker details state machine > re-keys a clipped pinned group on period change so selection can move between the currently disclosed siblings
+AssertionError: expected { source: 'open', pinned: true, …(2) } to match object { pinned: true, …(2) }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "markerKey": "buy:17",
++   "markerKey": "buy:11",
+    "pinned": true,
+    "selectedSeq": 17,
+  }
+
+ ❯ server/test/trade-marker-details.test.ts:127:19
+    125|     let state = reduceDetails(reduceDetails(null, {type:'activate', ma…
+    126|     state = reduceDetails(state, {type:'sync', markers:[], trades, tim…
+    127|     expect(state).toMatchObject({pinned:true, markerKey:markerKeyOf(da…
+       |                   ^
+    128|     state = reduceDetails(state, {type:'select', marker:daily, seq:sib…
+    129|     expect(state?.selectedSeq).toBe(sibling.seq)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 12 skipped (13)
+   Start at  04:31:12
+   Duration  220ms (transform 36ms, setup 0ms, import 49ms, tests 7ms, environment 0ms)
+

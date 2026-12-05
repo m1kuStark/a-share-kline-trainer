@@ -1,0 +1,66 @@
+{
+  "fullRun": {
+    "runId": "run-dfd2114e-d533-470f-99b5-fcd98b9131e4",
+    "commit": "d7cf295990f27df273f2514382bb40a838c9db1c",
+    "artifacts": "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\run-dfd2114e-d533-470f-99b5-fcd98b9131e4\\artifacts",
+    "dbIsRunLocal": true,
+    "tdxSnapshotIsRunLocal": true,
+    "testResults": {
+      "expected": 41,
+      "unexpected": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    "attempts": 41,
+    "witnessEnabled": true,
+    "canaryEnabled": true,
+    "requestsRecorded": 1344,
+    "selectDirectoryRequests": 0,
+    "serverLogSha256": "0aad8cf449c05edaeef643f114fa8b859c496992182f5b95ad1c2082a244769a",
+    "runAssets": {
+      "webDir": {
+        "files": 6,
+        "filesAndBytesSha256": "30c95365b34f15f66b58d5b490f7cd6951c751a01a3dd0d9f0a381c79820b361"
+      },
+      "serverDir": {
+        "files": 244,
+        "filesAndBytesSha256": "87df0a90352c74076362b2161ddaa2958dac522187d6926e108b8c772703e7f5"
+      }
+    }
+  },
+  "earlierRun": {
+    "runId": "run-fa04b405-7809-4123-9843-96460f948c58",
+    "results": {
+      "expected": 40,
+      "unexpected": 1,
+      "skipped": 0,
+      "flaky": 0
+    }
+  },
+  "production": {
+    "runId": "run-84ccd1a5-b3b3-4b48-b004-5e9ed52ce51d",
+    "commit": "d7cf295990f27df273f2514382bb40a838c9db1c",
+    "assetIdentity": {
+      "webDir": {
+        "files": 6,
+        "filesAndBytesSha256": "b3565ec5a2bab85f0d45d0a83a65e31f04f80edee29dff87fa3e0b351939d2c6"
+      },
+      "serverDir": {
+        "files": 244,
+        "filesAndBytesSha256": "87df0a90352c74076362b2161ddaa2958dac522187d6926e108b8c772703e7f5"
+      }
+    }
+  },
+  "finalTestAndProductFilesUnchangedSinceRunStart": true,
+  "fileDigests": {
+    "web/src/nativeExportComparison.ts": "f49666f0f00d3565d3e72fa8fffb18e2910f77944fe9fd74dd0471d0629b09d1",
+    "web/src/components/FormulaExportCompare.vue": "87ce52c52c87e2f5ea24f4bc02aef1dfe4642835848817209bd68c711ab20c5e",
+    "e2e/formula-export-compare.spec.ts": "440f589ab08f11b5399e45bf27aee6c25ee5b34529c9a97fe9259b9eeedb81a0",
+    "server/test/formula-export-compare.test.ts": "6033aed9ab760b13d96e9fa1d2068d6f5445daa9a249ca7d6c75b0a161b63019"
+  },
+  "publicEvidenceImageDigests": {
+    "native-match.png": "aac4b65763aa0a7437d5f4dfbc9f6a00e1634e32cab82ca74dfcbb5d1e891989",
+    "column-evidence-light.png": "13421f1652b9eab1911d69a2556cd0c0d1f10868ae9cdab63d78d515fa59728b",
+    "column-evidence-dark.png": "f7f55a07ccaa264063d34da99e555cac636607a2c2abe5b0b68fe03301195f2b"
+  }
+}

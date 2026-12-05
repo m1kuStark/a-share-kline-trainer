@@ -1,0 +1,124 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-language.test.ts (8 tests | 5 failed) 17ms
+   × LANG-BIND user indicators compose by output and positional arguments without rewriting their definitions 4ms
+   × LANG-GUARD invalid references fail explicitly and do not poison subsequent evaluations 1ms
+   × LANG-CATALOG builtins and helpers share reference syntax and arguments stay visible to static checks 2ms
+   × LANG-DECOR recognized postfix style tokens decorate outputs and drawings but not operands 1ms
+   × LANG-PERIOD bar counts use only the current disclosed prefix with or without parentheses 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-BIND user indicators compose by output and positional arguments without rewriting their definitions
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ server/test/formula-language.test.ts:47:24
+     45|     const preview=evaluateOnBars(api,options), [plot]=evaluateFormulaC…
+     46|     const expected=[[2,6.5,3.5],[7,13,9],[6,6,6]]
+     47|     expect(preview.ok).toBe(true); if(!preview.ok) throw Error(preview…
+       |                        ^
+     48|     expect(preview.outputs.map(o=>o.data)).toEqual(expected); expect(p…
+     49|     expect(engine.evaluate(`R:"${name}.值#DAY";`,bars,{auxiliaryFormula…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-GUARD invalid references fail explicitly and do not poison subsequent evaluations
+AssertionError: expected [Function] to throw error matching /未注册/ but got 'Parser error at line 1, column 12: 跨周…'
+
+- Expected:
+/未注册/
+
++ Received:
+"Parser error at line 1, column 12: 跨周期引用 Missing.X 缺 #周期后缀（DAY/WEEK/MONTH）"
+
+ ❯ server/test/formula-language.test.ts:57:68
+     55|   const opts={auxiliaryFormulas:{Alpha:helper,Loop:'X:Loop.X();'}}
+     56|   for(const [src,re] of [ ['Missing.X()',/未注册/],['Alpha.NotALine(2,1)'…
+     57|     expect(()=>engine.evaluate('R:'+src+';',bars.slice(0,1),opts)).toT…
+       |                                                                    ^
+     58|   for(const expr of ['Alpha.值(,1,2)','Alpha.值(2,)','"Alpha.值#WEEK"(1,2…
+     59|     expect(validateSource(api,'R:'+expr+';')).toMatchObject({ok:false,…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-CATALOG builtins and helpers share reference syntax and arguments stay visible to static checks
+AssertionError: expected { type: 'FunctionCall', …(2) } to match object { type: 'PeriodReference', …(3) }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+@@ -11,9 +11,7 @@
+      {
+        "type": "NumberLiteral",
+        "value": 2,
+      },
+    ],
+-   "indicator": "KDJ",
+-   "line": "K",
+-   "type": "PeriodReference",
++   "type": "FunctionCall",
+  }
+
+ ❯ server/test/formula-language.test.ts:65:106
+     63| it('LANG-CATALOG builtins and helpers share reference syntax and argum…
+     64|   const parsed = (family:string,line:string) => (engine.parse(`R:"${fa…
+     65|   for(const [family,line] of [['KDJ','K'],['MACD','DIF'],['Arbitrary',…
+       |                                                                                                          ^
+     66|   // EMA(1) is C; EMA(2) starts at the mean 3.5, then 19/6. K with per…
+     67|   expect(values('K1:KDJ.K(1,1,1);')[0]).toEqual([20,80,40]); const dif…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-DECOR recognized postfix style tokens decorate outputs and drawings but not operands
+ParserError: Parser error at line 1, column 11: Expected ; after output declaration
+ ❯ Parser.error web/src/formula-engine/parser/Parser.ts:613:12
+    611|   private error(message: string): ParserError {
+    612|     const token = this.peek();
+    613|     return new ParserError(message, token.line, token.column);
+       |            ^
+    614|   }
+    615| }
+ ❯ Parser.consume web/src/formula-engine/parser/Parser.ts:605:16
+ ❯ Parser.parseOutputDeclaration web/src/formula-engine/parser/Parser.ts:142:10
+ ❯ Parser.parseStatement web/src/formula-engine/parser/Parser.ts:78:19
+ ❯ Parser.parse web/src/formula-engine/parser/Parser.ts:57:33
+ ❯ FormulaEngine.parse web/src/formula-engine/FormulaEngine.ts:91:24
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:128:22
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:113:17
+ ❯ server/test/formula-language.test.ts:74:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-PERIOD bar counts use only the current disclosed prefix with or without parentheses
+Error: Undefined identifier: CURRBARSCOUNT
+ ❯ Interpreter.visitIdentifier web/src/formula-engine/interpreter/Interpreter.ts:1657:11
+    1655|     }
+    1656|
+    1657|     throw new Error(`Undefined identifier: ${name}`);
+       |           ^
+    1658|   }
+    1659|
+ ❯ Interpreter.visitExpression web/src/formula-engine/interpreter/Interpreter.ts:200:21
+ ❯ Interpreter.visitOutputDeclaration web/src/formula-engine/interpreter/Interpreter.ts:174:24
+ ❯ Interpreter.visitStatement web/src/formula-engine/interpreter/Interpreter.ts:94:14
+ ❯ Interpreter.visitProgram web/src/formula-engine/interpreter/Interpreter.ts:80:12
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:144:17
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:113:17
+ ❯ server/test/formula-language.test.ts:81:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 3 passed (8)
+   Start at  16:38:44
+   Duration  407ms (transform 194ms, setup 0ms, import 228ms, tests 17ms, environment 0ms)
+

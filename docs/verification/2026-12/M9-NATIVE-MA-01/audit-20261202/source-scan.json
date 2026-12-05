@@ -1,0 +1,86 @@
+{
+  "scope": [
+    "web/src",
+    "server/src"
+  ],
+  "files": 219,
+  "sourceDigest": "36cbc512707569bd6db8f2e6e7798b10a3e1d3a1452268e04720ca5638518c39",
+  "patterns": {
+    "sample_identity": "600519|本机公式B|本机公式C|本机公式A\\s*MACD|2025[-/]03[-/]12|2026[-/]01[-/]29|2026[-/]12[-/]01",
+    "sample_shape": "(?<!\\d)(?:420|520)(?!\\d)",
+    "private_file_and_hash": "FormulaSamples|M9_NATIVE|M9_COMPARE_WITNESS|5c468427|750bd635|ab744e1d|ce148938|zx-daily-1936",
+    "sample_values": "189[_,]?534\\.(?:4(?:0|1)?)|18[_,]?953[_,]?440|46[_,]?908\\.81(?:6)?|-0\\.38366699"
+  },
+  "hits": {
+    "sample_identity": [
+      {
+        "path": "web/src/components/FormulaSettings.vue",
+        "line": 50,
+        "token": "600519"
+      },
+      {
+        "path": "web/src/components/FormulaSettings.vue",
+        "line": 244,
+        "token": "600519"
+      },
+      {
+        "path": "web/src/formula-engine/marketContext.ts",
+        "line": 15,
+        "token": "本机公式B"
+      },
+      {
+        "path": "web/src/formula-engine/marketContext.ts",
+        "line": 42,
+        "token": "600519"
+      },
+      {
+        "path": "web/src/views/Launcher.vue",
+        "line": 666,
+        "token": "600519"
+      },
+      {
+        "path": "web/src/views/Launcher.vue",
+        "line": 706,
+        "token": "600519"
+      }
+    ],
+    "sample_shape": [
+      {
+        "path": "web/src/App.vue",
+        "line": 919,
+        "token": "520"
+      },
+      {
+        "path": "web/src/components/RecordingLibrary.vue",
+        "line": 580,
+        "token": "420"
+      },
+      {
+        "path": "web/src/components/TrainingSettings.vue",
+        "line": 1405,
+        "token": "520"
+      },
+      {
+        "path": "web/src/views/Training.vue",
+        "line": 256,
+        "token": "420"
+      }
+    ],
+    "private_file_and_hash": [],
+    "sample_values": []
+  },
+  "keyFiles": {
+    "web/src/formula-engine/interpreter/functions/math.ts": "2c672cadd4e88316324ecef6a2860cf20ec051978c41a0400674a716c41b520d",
+    "web/src/formula-engine/interpreter/Interpreter.ts": "2c80bc3877d2de512c5da8e77815661b830f8b254404a61ce1fd46673daad937",
+    "web/src/formula-engine/interpreter/Context.ts": "42306a71682b8df4e5ac022749cd58335f34842e5c113c7dfac41fed41cf6b75",
+    "web/src/formula-engine/interpreter/functions/kdjReference.ts": "d1cda5521d3e975310e8b677c81f5d4e07ce4f3eb1f6ad04bbaf4d40eae023ae",
+    "web/src/formula-engine/capabilities.ts": "be718e55c6a197437beaf398d7ca9285a3177b5874e26e93fcaa5f2ce08da5b1",
+    "web/src/formula-engine/marketContext.ts": "d035f71eb82eb6c6531af594b428ac5dc02688e3ef0f1435511ed3df4aeea24b",
+    "web/src/nativeExportComparison.ts": "0b9344cf4483ad851f1a1581d38b2011b560e92d8a289c65cd25625d9eab2582",
+    "web/src/components/FormulaSettings.vue": "9e6a6fc9f2a1201ee2336e1600643d951055823c95d88729bb340ae108b72add",
+    "server/src/formulas/data.ts": "1182f67275b622c44b4756ef42a33f48bd10803fe33f941dd4d66e0c20f91aa7",
+    "server/src/tdx/dayfile.ts": "0eea0e225cc35034bb377e8440e663973d7d8cc6a44db825d782a30143b9c893",
+    "scripts/runtime/snapshot.ts": "d81794a85a310d24dc5e7446064d3fe6fc154175fda18270675d9334097ef920",
+    "server/test/formula-engine/marketContext.test.ts": "6dcbdbf2e5e92b432bf9f58a3c381c7435d63d96f2c2cc9e8d3875680c3ed7ba"
+  }
+}

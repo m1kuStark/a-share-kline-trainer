@@ -23,3 +23,11 @@ desktop/release2/
 output-*/
 dist-cn-feed/
 .accept-tmp/
+# Gate run outputs kept next to verification evidence: redirected *.out/*.err, per-card logs/ and gates.jsonl.
+# *.log is already ignored above; reviewed evidence (json, md, png) is not covered by these rules.
+docs/verification/**/*.out
+docs/verification/**/*.err
+docs/verification/**/logs/
+docs/verification/**/gates.jsonl
+# M9-IDE-COMPARE-01 keeps its run receipts in output-evidence/, which the output-*/ rule above would ignore.
+!docs/verification/**/output-evidence/

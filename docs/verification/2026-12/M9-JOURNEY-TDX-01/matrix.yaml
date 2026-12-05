@@ -1,0 +1,37 @@
+schema_version: "harness-matrix-v2"
+module: "m9-journey-tdx-01"
+spec_source: "docs/work-items/tasks/M9-JOURNEY-TDX-01.md"
+index_dirs: ["server/test", "e2e"]
+axes:
+  layer: ["source", "snapshot", "browser"]
+rows:
+  - id: "M9-TDX-PATH"
+    ears: "WHEN 本地运行选择行情源 THE SYSTEM SHALL 优先使用显式路径，Windows 空配置用指定本机目录，其他平台保持已有发现规则"
+    axes: {layer: "source"}
+    oracle: "用户指定的只读路径；显式夹具不追加任何候选，其他平台不带 Windows 盘符"
+    test_ids: ["server/test/journey-snapshot.test.ts::uses the branch Windows source only when no explicit source was supplied"]
+    status: "covered"
+  - id: "M9-TDX-FREEZE"
+    ears: "WHEN 收到显式行情源 THE SYSTEM SHALL 冻结为本 run 的副本；坏源明确失败，不偷偷换成本机目录"
+    axes: {layer: "snapshot"}
+    oracle: "可控样本含截止日后数据，源字节不变；无效来源不产生快照"
+    test_ids: ["server/test/journey-snapshot.test.ts::freezes the explicit run source instead of the environment and never substitutes a missing source"]
+    status: "covered"
+  - id: "M9-TDX-BROWSE"
+    ears: "WHEN 无人值守回归真实点击浏览文件夹 THE SYSTEM SHALL 向选择端点发 POST、仅使用本次冻结副本通过真实目录检查，不打开宿主窗口或保存到个人配置"
+    axes: {layer: "browser"}
+    oracle: "保留原 10 秒 POST 等待、零 refresh/alert；实际 inspect 必须识别并读到选中的独立快照"
+    test_ids: ["e2e/data-update.spec.ts::f) 无可用来源：中性「连接通达信」入口，点击打开接入向导（不触发更新、不用 alert）"]
+    status: "covered"
+  - id: "M9-TDX-CHILD"
+    ears: "WHEN 父进程带另一场预览的保存目录和热切换开关 THE SYSTEM SHALL 让 Journey 的实际服务继续读取自己冻结的根，不读取或改变父配置；交互预览只使用自己 run 的保存选择"
+    axes: {layer: "snapshot"}
+    oracle: "同一夹具造出不同预览与冻结目录，送到实际 loadConfig，比较根、保存目录及热切换标志"
+    test_ids: ["server/test/journey-snapshot.test.ts::keeps the actual journey service on its frozen root even under a hot-switch parent"]
+    status: "covered"
+  - id: "M9-TDX-ENTRY"
+    ears: "WHEN 候选门禁传入未清洗的空白或交互预览没有指定根 THE SYSTEM SHALL 不把空白解析为工作目录，且预览入口按指定本机路径发现并保存到自己的 run"
+    axes: {layer: "source"}
+    oracle: "从 verify 模式实际 createRun 到发现函数；预览实际 runRuntime 到 saved-choice，再以服务配置读取"
+    test_ids: ["server/test/journey-snapshot.test.ts::normalizes a blank verify source before anchoring a manifest", "server/test/journey-snapshot.test.ts::preview probes the same local default and seeds only its own saved choice"]
+    status: "covered"

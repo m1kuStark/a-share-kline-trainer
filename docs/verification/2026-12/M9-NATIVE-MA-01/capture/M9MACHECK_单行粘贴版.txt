@@ -1,0 +1,1 @@
+PAVG:MA(C,N);PREVOL:REF(MA(V,N),1);

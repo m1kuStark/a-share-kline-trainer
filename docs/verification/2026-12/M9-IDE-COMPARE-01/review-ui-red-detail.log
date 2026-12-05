@@ -1,0 +1,65 @@
+
+Running 2 tests using 1 worker
+
+(node:11788) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 e2e\formula-export-compare.spec.ts:41:1 › 另窗开训时无需鼠标或再次比较也撤销已显示的对照 (13.5s)
+(node:25084) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  2 e2e\formula-export-compare.spec.ts:44:1 › 读文件期间在另窗开训不可提交迟到字节 (12.2s)
+
+
+  1) e2e\formula-export-compare.spec.ts:41:1 › 另窗开训时无需鼠标或再次比较也撤销已显示的对照 ─────────────────────────────
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  getByRole('dialog', { name: '训练默认设置' }).getByRole('region', { name: '公式指标' }).getByLabel('导出文件', { exact: true })
+    Expected: 0
+    Received: 1
+    Timeout:  4500ms
+
+    Call log:
+      - Expect "toHaveCount" getByRole('dialog', { name: '训练默认设置' }).getByRole('region', { name: '公式指标' }).getByLabel('导出文件', { exact: true }) with timeout 4500ms
+      - waiting for getByRole('dialog', { name: '训练默认设置' }).getByRole('region', { name: '公式指标' }).getByLabel('导出文件', { exact: true })
+        13 × locator resolved to 1 element
+           - unexpected value "1"
+
+
+      40 | })
+      41 | test('另窗开训时无需鼠标或再次比较也撤销已显示的对照',async({page})=>{
+    > 42 |  const s=await library(page);await draft(s,'练习','X:C;');const p=await open(s);await choose(p,fake());await configure(p,'2025-01-02');await expect(p.getByRole('region',{name:'逐柱结果'})).toBeVisible();const r=await page.request.post('/api/trainings',{data:{code:'600519',tier:'1M',start_date:'2025-01-02',initial_cash:1_000_000}});expect(r.status()).toBe(201);await expect(s.getByLabel('导出文件',{exact:true})).toHaveCount(0,{timeout:4500});await expect(s.getByRole('region',{name:'逐柱结果'})).toHaveCount(0);await expect(s.getByRole('alert')).toContainText('训练进行中')
+         |                                                                                                                                                                                                                                                                                                                                                                                                                     ^
+      43 | })
+      44 | test('读文件期间在另窗开训不可提交迟到字节',async({page})=>{
+      45 |  await page.addInitScript(()=>{const raw=File.prototype.arrayBuffer;File.prototype.arrayBuffer=async function(){if(this.name==='日线.txt'){(window as any).__compareReadHeld=true;await new Promise<void>(r=>{(window as any).__compareReadResume=r})}return raw.call(this)}});const s=await library(page),p=await open(s);await p.getByLabel('导出文件',{exact:true}).setInputFiles({name:'日线.txt',mimeType:'text/plain',buffer:fake()});await expect.poll(()=>page.evaluate(()=>(window as any).__compareReadHeld)).toBe(true);const r=await page.request.post('/api/trainings/random',{data:{dimension:'random_both',window_months:3,initial_cash:1_000_000}});expect(r.status()).toBe(201);await page.evaluate(()=>(window as any).__compareReadResume());await expect(s.getByRole('alert')).toContainText('训练进行中',{timeout:4500});await expect(s.getByLabel('原生证券代码')).toHaveCount(0)
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-export-compare.spec.ts:42:405
+
+    Error Context: .runs\run-9381d0d5-e148-4042-903c-6abdcebd10e5\artifacts\test-results\formula-export-compare-另窗开训时无需鼠标或再次比较也撤销已显示的对照\error-context.md
+
+  2) e2e\formula-export-compare.spec.ts:44:1 › 读文件期间在另窗开训不可提交迟到字节 ──────────────────────────────────
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('dialog', { name: '训练默认设置' }).getByRole('region', { name: '公式指标' }).getByRole('alert')
+    Expected substring: "训练进行中"
+    Timeout: 4500ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" getByRole('dialog', { name: '训练默认设置' }).getByRole('region', { name: '公式指标' }).getByRole('alert') with timeout 4500ms
+      - waiting for getByRole('dialog', { name: '训练默认设置' }).getByRole('region', { name: '公式指标' }).getByRole('alert')
+
+
+      43 | })
+      44 | test('读文件期间在另窗开训不可提交迟到字节',async({page})=>{
+    > 45 |  await page.addInitScript(()=>{const raw=File.prototype.arrayBuffer;File.prototype.arrayBuffer=async function(){if(this.name==='日线.txt'){(window as any).__compareReadHeld=true;await new Promise<void>(r=>{(window as any).__compareReadResume=r})}return raw.call(this)}});const s=await library(page),p=await open(s);await p.getByLabel('导出文件',{exact:true}).setInputFiles({name:'日线.txt',mimeType:'text/plain',buffer:fake()});await expect.poll(()=>page.evaluate(()=>(window as any).__compareReadHeld)).toBe(true);const r=await page.request.post('/api/trainings/random',{data:{dimension:'random_both',window_months:3,initial_cash:1_000_000}});expect(r.status()).toBe(201);await page.evaluate(()=>(window as any).__compareReadResume());await expect(s.getByRole('alert')).toContainText('训练进行中',{timeout:4500});await expect(s.getByLabel('原生证券代码')).toHaveCount(0)
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            ^
+      46 | })
+      47 |
+        at D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\e2e\formula-export-compare.spec.ts:45:764
+
+    Error Context: .runs\run-9381d0d5-e148-4042-903c-6abdcebd10e5\artifacts\test-results\formula-export-compare-读文件期间在另窗开训不可提交迟到字节\error-context.md
+
+  2 failed
+    e2e\formula-export-compare.spec.ts:41:1 › 另窗开训时无需鼠标或再次比较也撤销已显示的对照 ──────────────────────────────
+    e2e\formula-export-compare.spec.ts:44:1 › 读文件期间在另窗开训不可提交迟到字节 ───────────────────────────────────

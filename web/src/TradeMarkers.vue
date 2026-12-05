@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Timeframe, TradeView } from './api'
 import { groupTradeMarkers, tradePeriodTimestamp, type TradeMarkerCluster } from './tradeMarkerLayout'
 import {
+  disclosedTradeGroup,
   markerKeyOf,
   reduceDetails,
   type DetailsEvent,
@@ -42,15 +43,13 @@ function dispatch(event: DetailsEvent): void {
   panel.value = reduceDetails(panel.value, event)
 }
 
-const currentMarker = computed(() => markers.value.find(marker => marker.key === panel.value?.markerKey) ?? null)
-const panelTrades = computed(() => currentMarker.value?.trades ?? [])
-// F3：固定面板的徽标离屏（聚合集合不含该笔）时，选中成交仍从当前 props.trades 取得——
-// 只用受限当前数据渲染，绝不缓存已消失/未来成交；回放后退 trades 收缩时此处为 null，浮层立即移除
-const panelSelected = computed(() =>
-  panelTrades.value.find(item => item.seq === panel.value?.selectedSeq)
-  ?? props.trades.find(item => item.seq === panel.value?.selectedSeq)
-  ?? null,
-)
+const panelGroup = computed(() => {
+  const state = panel.value
+  if (!state) return null
+  const visible = markers.value.find(marker => marker.trades.some(item => item.seq === state.selectedSeq))
+  return visible ?? (state.pinned ? disclosedTradeGroup(props.trades, props.timeframe, state.selectedSeq) : null)
+})
+const panelSelected = computed(() => panelGroup.value?.trades.find(item => item.seq === panel.value?.selectedSeq) ?? null)
 
 function markerLabel(marker: TradeMarkerCluster): string {
   const letter = marker.side === 'buy' ? 'B' : 'S'
@@ -63,7 +62,7 @@ function displayTrade(trade: TradeView): TradeView {
   const label = props.dateLabel(trade.date)
   return label === trade.date ? trade : { ...trade, blindLabel: label }
 }
-const displayRows = computed(() => panelTrades.value.map(displayTrade))
+const displayRows = computed(() => panelGroup.value?.trades.map(displayTrade) ?? [])
 
 function markerTitle(marker: TradeMarkerCluster): string {
   const side = marker.side === 'buy' ? '买入' : '卖出'
@@ -134,7 +133,13 @@ watch(() => [panel.value?.selectedSeq, panel.value?.markerKey], () => emit('loca
 watch(() => props.visible, () => closePanel(false))
 watch(() => props.trainingId, () => closePanel(false))
 function onSelect(seq: number): void {
-  if (currentMarker.value) dispatch({ type: 'select', marker: currentMarker.value, seq })
+  if (panelGroup.value) dispatch({ type: 'select', marker: panelGroup.value, seq })
+}
+
+function releasePin(type: 'unpin' | 'note-saved'): void {
+  dispatch({ type })
+  // Without a drawable badge an unpinned panel has no anchor. Clear its selection, too.
+  if (!panelGroup.value) closePanel(false)
 }
 
 function closePanel(refocusBadge: boolean): void {
@@ -155,8 +160,8 @@ function closePanel(refocusBadge: boolean): void {
 }
 
 // 布局重算（周期切换/平移缩放/成交变化）后重锚定：选中成交消失立即清选择和固定
-watch([markers, () => props.trades], () => {
-  dispatch({ type: 'sync', markers: markers.value, trades: props.trades })
+watch([markers, () => props.trades, () => props.timeframe], () => {
+  dispatch({ type: 'sync', markers: markers.value, trades: props.trades, timeframe: props.timeframe })
 })
 
 const badgeEls = new Map<string, HTMLElement>()
@@ -267,9 +272,9 @@ onBeforeUnmount(() => {
     :can-locate="props.hasBar(tradePeriodTimestamp(panelSelected.date, timeframe))"
     @locate="emit('locate', panelSelected)"
     @select="onSelect"
-    @toggle-pin="dispatch(panel.pinned ? { type: 'unpin' } : { type: 'pin' })"
+    @toggle-pin="panel.pinned ? releasePin('unpin') : dispatch({ type: 'pin' })"
     @pin="dispatch({ type: 'pin' })"
-    @save-note="dispatch({ type: 'note-saved' })"
+    @save-note="releasePin('note-saved')"
     @close="closePanel(true)"
     @pointer-enter="onPanelPointerEnter"
     @pointer-leave="onPanelPointerLeave"

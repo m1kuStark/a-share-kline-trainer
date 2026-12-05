@@ -1,0 +1,16 @@
+[
+  {
+    "stage": "current-A-with-originals",
+    "serverLogSha256": "6567fab94f1bf17faebeaa35d7bebfc8f90fd3b25ac91f89890f3adf861194be",
+    "selectDirectoryRouteHits": 0,
+    "evaluateRouteHits": 27,
+    "snapshotCutoff": "2026-09-16"
+  },
+  {
+    "stage": "current-B",
+    "serverLogSha256": "78ec6389d031ce58bd30acb3980b1eca86f4eddb704e7a6ec5321d585eca80e2",
+    "selectDirectoryRouteHits": 0,
+    "evaluateRouteHits": 4,
+    "snapshotCutoff": "2026-09-16"
+  }
+]

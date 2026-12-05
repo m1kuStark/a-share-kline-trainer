@@ -1,0 +1,7 @@
+// Verify the pasteable text against the actual isolated build; this does not invoke TDX.
+import fs from 'node:fs';import assert from 'node:assert/strict';import {createHash} from 'node:crypto';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
+const manifest=JSON.parse(fs.readFileSync(process.argv[2],'utf8')), modulePath=join(manifest.serverDir,'formulas','engine-bundle','index.mjs');const {FormulaEngine}=await import(pathToFileURL(modulePath));
+const raw=fs.readFileSync(new URL('M9FNCHECK_单行粘贴版.txt',import.meta.url)), multi=fs.readFileSync(new URL('M9FNCHECK.txt',import.meta.url),'utf8'); const text=raw.toString('utf8');assert.ok(!/[\r\n{}？]/.test(text)&&raw[0]!==0xEF);assert.equal(text,multi.replace(/\{[^}]*\}|\s+/g,''));
+const eng=new FormulaEngine(),bar=[{open:1,high:1,low:1,close:1,volume:100,timestamp:Date.UTC(2025,0,2)}],results=[];const sha=b=>createHash('sha256').update(b).digest('hex');
+for(const [market,code,type] of [['sh','600036',1],['bj','920002',2],['sz','300750',3],['sh','688981',4]]){const out=eng.evaluate(text,bar,{dialect:'tdx-a-share-v1',stockContext:{market,code,name:'',industry:null}}).outputs.map(o=>[o.name,o.data[0]]);assert.deepEqual(out.map(([n])=>n),['KIND','MAINOK','BJOK','GEMOK','STAROK']);assert.deepEqual(out.map(([,n])=>n),[type,...[1,2,3,4].map(n=>+(n===type))]);results.push({market,code,outputs:out})}
+console.log(JSON.stringify({source:'local isolated production engine, not a terminal sample',sha256:sha(raw),engineSha256:sha(fs.readFileSync(modulePath)),singleLineNoBOM:true,results},null,2));

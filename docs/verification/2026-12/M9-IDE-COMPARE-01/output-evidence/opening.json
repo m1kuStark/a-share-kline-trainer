@@ -1,0 +1,26 @@
+{
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "branch": "task/M9-ACCEPT-HOLD",
+  "dirtyFiles": 554,
+  "dirtyMap": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-IDE-COMPARE-output\\20261202T053900Z\\before.json",
+  "dirtyMapSha256": "9a5baf0a5c422af3bfd1764d2f794acae47382d8ed9a19ff2ee51e26150a2a76",
+  "scope": [
+    "docs/work-items/tasks/M9-IDE-COMPARE-01.md",
+    "web/src/nativeExportComparison.ts",
+    "web/src/components/FormulaExportCompare.vue",
+    "server/test/formula-export-compare.test.ts",
+    "e2e/formula-export-compare.spec.ts",
+    "web/README.md",
+    "docs/specs/formulas.md",
+    "docs/verification/2026-12/M9-IDE-COMPARE-01/README.md"
+  ],
+  "priorBytes": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-IDE-COMPARE-output\\20261202T053900Z\\old",
+  "rev": 341,
+  "active": "M9-DATA-REPORT-01",
+  "privateSampleDirectoryCount": 1,
+  "privateFiles": 4,
+  "privateInputAggregate": "036547becf02ca3229fb0fbf7274502b643e2302a365788b16eef2c5834e9450",
+  "nativeNewExportsInKnownDirectory": 0,
+  "privateDirectoryObservation": "agreed local directories only; not a search of the user desktop",
+  "updatedUTC": "20261202T053900Z"
+}

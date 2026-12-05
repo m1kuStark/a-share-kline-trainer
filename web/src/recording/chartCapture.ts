@@ -9,7 +9,7 @@ import type { ChartCapture, ChartCaptureView } from './types'
 export const VIEWPORT_CAPTURE_THROTTLE_MS = 150
 
 /** feedData 存入的 KLineData 携带 date/amount 附加字段，捕获时需要完整还原为 Bar */
-export type CaptureSourceBar = KLineData & { date?: string; amount?: number }
+export type CaptureSourceBar = KLineData & { date?: string; amount?: number; periodEndDate?: string }
 
 function fallbackDate(timestamp: number): string {
   return new Date(timestamp).toISOString().slice(0, 10)
@@ -29,11 +29,13 @@ function assertBarValues(
 }
 
 /** loadedData → Bar：保留全部历史（不限可见窗口）与原始 date/amount，逐条新建对象 */
-export function toCaptureBars(data: ReadonlyArray<CaptureSourceBar>): Bar[] {
+export function toCaptureBars(data: ReadonlyArray<CaptureSourceBar>, includePeriodEnd = false): Bar[] {
   return data.map(item => {
     const date = typeof item.date === 'string' ? item.date : fallbackDate(item.timestamp)
     const bar = {
       date,
+      // Only the live barsExtended view opts in; recorded facts keep the existing schema.
+      ...(includePeriodEnd && item.periodEndDate ? { periodEndDate: item.periodEndDate } : {}),
       open: item.open,
       high: item.high,
       low: item.low,

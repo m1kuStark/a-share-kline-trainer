@@ -1,0 +1,8 @@
+
+> a-share-kline-trainer@1.3.9 journey
+> tsx scripts/runtime.ts journey e2e/formula-(dialect|chart|manager|language|enable|resume)\.spec\.ts --retries=0
+
+Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-fa06f747-3451-4e89-b9b5-a311848b75c2\manifest.json
+Isolated server: http://127.0.0.1:9930
+Evidence retained: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-fa06f747-3451-4e89-b9b5-a311848b75c2\artifacts
+Command exited with 1; see D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-fa06f747-3451-4e89-b9b5-a311848b75c2\artifacts\journey.log

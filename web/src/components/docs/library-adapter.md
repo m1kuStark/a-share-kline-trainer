@@ -9,8 +9,10 @@
 | 依赖 | 当前用途与复核点 |
 |---|---|
 | `getDataList` / `convertFromPixel` / `convertToPixel` / `getSize('candle_pane','main')` | CHART-ANALYSIS-01用公开API将拖选端点吸附/钳制到已加载K线，主图bounding限定选区；只读统计含原始date/amount附加字段。10.0.3右键图形事件在mousedown分发，故统计手势必须在host mousedown capture阻止；普通绘图右键继续放行，contextmenu仅处理自有菜单。升级须回归主图/副图边界、图形菜单、单根/反向区间、只读回放及日期遮蔽。 |
-| `getChartStore()._processDataLoad('forward')` | MA-01仅在长周期缺少预热历史时主动触发既有loader。10.0.3以_loading防并发，经callback调用_addData的forward分支，前插不改右侧偏移，指标自动重算；不执行init或滚动补偿。复核主动补载、失败重试、切周期作废旧响应及同名日期/画线保留。 |
+| `getChartStore()._processDataLoad('forward')` | MA-01仅在长周期缺少预热历史时主动触发既有loader。10.0.3以_loading防并发，经callback调用_addData的forward分支，前插不改右侧偏移，指标自动重算；不执行init或滚动补偿。切换周期时 `setPeriod()` 会同步用旧 loader 初始化，随后 `setDataLoader()` 再初始化；每个 loader 绑定装载时的代际和周期，过期 loader 既不发补历史也不喂库，已在途响应同样不能写入新窗口。复核主动补载、失败重试和切周期作废旧响应；不要再做滚动补偿。 |
 | `overrideIndicator({name,paneId,calcParams,styles,visible})` | MA-01通过公开API更新MA参数、颜色和可见性；10.0.3模板regenerateFigures按参数生成图例，calc在完整窗口后输出收盘价等权均值。变更参数触发重算；不重建图表或替换行情。 |
+| `registerIndicator`/`createIndicator`/`overrideIndicator`/`setPaneOptions`（公式指标） | M9-04C：单模板 calc 从 `indicator.extendData.points` 按 timestamp 查表返回 figure `line` 值；`createIndicator({name,paneId:'candle_pane'})` 叠主图、副图首行 `createIndicator(...,false)` 建 pane、后续输出行传首行 paneId 复用窗格；`overrideIndicator({id,extendData})` 更新数据；公式指标名固定 `FORMULA_<id>_<index>`；录像 paneHeights 捕获用 `formulaPaneIdsOf` 跳过公式 pane。升级复核：extendData 透传、override 触发 recalc、paneId 复用、副图最小高度与分隔条拖动。 |
+| `getPaneOptions` / `setPaneOptions` / `getSize('x_axis_pane')` / `styles.separator.size`（密集布局） | 10.0.3 先扣轴/分隔线，再分副图，正常 candle 仅得余高；单设主图 minHeight 无效。组件与 `chartPaneLayout.ts` 分开首选/有效高度并预留主图。原生拖动先同步写 options.height，再异步 layout，松手预算读取实时值。升级复核压缩恢复、两类分隔拖动、全停用和最大化；见[显示规格](../../../../docs/specs/chart/display.md)。 |
 | `_chartStore.getLayoutOptions().barSpaceLimit.min/max` | onMounted 改为 0.1/300；允许窄屏多根和少根放大。实际 840 限制另由 `clampBarSpace` / `enforceVisibleLimit` 执行，范围变化后微任务再校正。 |
 | `yAxis.setAutoCalcTickFlag(false/true)` | 中键前设手动，`restoreYAxisAutoFit` 恢复自动；检查轴拖拽、框选、键盘缩放和复位组合。 |
 | `yAxis.getRange/setRange/valueToRealValue/realValueToDisplayValue` | 已知值域读写接口；getRange 用于只读断言，其余作为历史备用登记，不表示当前主动调用。 |
@@ -19,6 +21,7 @@
 | `getChartStore().getPressedOverlayInfo/setPressedOverlayInfo` 与 overlay `startPressedMove` | 7px 自定义命中补足库未命中的 2~7px 区间，避免拖线变成整图平移；坐标换算后再写 pressed 状态。 |
 | `_chartEvent._event._resetClickTimeout()` | 新工具和每次取点前清双击累计，防 500ms 内第二击被吞或提前完成。 |
 | `getSeparatorPanes()` → `getBounding()/getWidget().getContainer()` | 从实际容器获得原生 7px 命中带和宽度；顶部按 `round((容器高 - separator.size)/2)` 偏移，忽略 height=0，保留原生最小高度与 dragEnabled 行为。 |
+| `SeparatorWidget` 的 `throttle(..., 20)` | 10.0.3 只有前沿、无尾沿补发，可能丢弃鼠标末步；等待布局不能补回。精确回归超过20ms后真实重送终点，保留位移/松手高度断言。升级复核节流与 mouseup，丢步不是固定坐标偏移。 |
 | overlay `forceComplete()`、store `progressOverlayComplete()` | 折线右键结束时移除预览点并转入完成集合；恢复折线走相同完成路径。 |
 | figure `checkEventOn` 的 `DEVIATION=2` | 线/矩形等库命中容差小于本项目 7px，需检查 bubble 选中补齐是否仍必要。 |
 | overlay `createPointFigures` | 注册钩子名不可写成 `createFigures`，否则静默不渲染；检查 [overlays.ts](../../overlays.ts) 与 [drawingOverlays.ts](../../drawingOverlays.ts)。 |
@@ -41,7 +44,7 @@ CHART-MEASURE-01复用公开`convertFromPixel([{y}], {paneId:'candle_pane', abso
 
 `window.__trainerChart` 仅在 `import.meta.env.MODE === 'journey'` 时注入；`DEV` 不能代替这个条件，因为 build 时恒为 false。生产构建必须无钩子。
 
-接口包括数量/模式/轴范围、hitTest/overlayInfo、单选与多选、drawings/geometry/panes、visibleRange/viewportMetrics/bars、costLine 和 pointToPixel。phasePriceMark 只读返回阶段线数量、价格、前收和公开回调生成的线体/轴标签图元，用于检查唯一标记与价位坐标；图元不能代替主代理的实际 Canvas 视觉核查。测试先用真实鼠标/键盘操作，再读结果或投影下一步坐标；禁止借 hook 创建、移动、删除图形。临时矩形、菜单和面板仍须检查 DOM 可见性，状态值不能证明已渲染。运行与产物恢复见 [E2E](../../../../e2e/README.md)。
+接口包括数量/模式/轴范围、hitTest/overlayInfo、单选与多选、drawings/geometry/panes、visibleRange/viewportMetrics/bars、costLine 和 pointToPixel。`earlierPending` 只在 Journey 中读补历史在途计数，目的是等已释放的旧请求实际结算（含丢弃），不能用它调度请求。phasePriceMark 只读返回阶段线数量、价格、前收和公开回调生成的线体/轴标签图元，用于检查唯一标记与价位坐标；图元不能代替主代理的实际 Canvas 视觉核查。测试先用真实鼠标/键盘操作，再读结果或投影下一步坐标；禁止借 hook 创建、移动、删除图形。临时矩形、菜单和面板仍须检查 DOM 可见性，状态值不能证明已渲染。运行与产物恢复见 [E2E](../../../../e2e/README.md)。
 
 ### klinecharts 内置键盘热键（CHART-ZOOM-01）
 

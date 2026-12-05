@@ -1,0 +1,39 @@
+{
+  "source": "read-only journey dayfile, not a native indicator export",
+  "dayFileSha256": "565469ee39b0b3c43dbe1bde2f1dffbe6f227d4f90f7a4f27f09471355312ee6",
+  "datedCloses": [
+    [
+      20241227,
+      1528.97
+    ],
+    [
+      20241230,
+      1525.0
+    ],
+    [
+      20241231,
+      1524.0
+    ],
+    [
+      20250102,
+      1488.0
+    ]
+  ],
+  "windows": {
+    "2": {
+      "legacyDouble": 1506.0,
+      "reverseF32": 1506.0,
+      "divideInDouble": 1506.0
+    },
+    "3": {
+      "legacyDouble": 1512.3333333333333,
+      "reverseF32": 1512.3333740234375,
+      "divideInDouble": 1512.3333333333333
+    },
+    "4": {
+      "legacyDouble": 1516.4925,
+      "reverseF32": 1516.492431640625,
+      "divideInDouble": 1516.492431640625
+    }
+  }
+}

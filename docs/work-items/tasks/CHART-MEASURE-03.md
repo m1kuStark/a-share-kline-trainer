@@ -5,7 +5,7 @@
   "id": "CHART-MEASURE-03",
   "title": "周/月K 区间统计按当前周期数据计算＋Select Box 边界落在 K 线中心",
   "owner": "integrator",
-  "state": "active",
+  "state": "closed",
   "milestone": "V136",
   "base_commit": "ec9d913",
   "summary": "用户 v1.3.5 验收反馈：周/月K 区间统计数值明显错误、不对齐；Select Box 边界应在起止 K 线中心。根因：统计源用日线 loadedData 的索引套到周/月K 显示数据。修复：statisticsBarsSource 以 chart.getDataList()（当前周期）为唯一统计源，镜像态逐项反镜像并还原 high/low 语义；区间测量与右键区间统计共用；边界改为起止 K 线中心。",

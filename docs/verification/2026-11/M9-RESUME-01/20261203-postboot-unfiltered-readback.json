@@ -1,0 +1,162 @@
+{
+  "scope": "Single post-reboot production build and unfiltered npm.cmd test; real exit 1, no retry. Not an installer, browser rerun, native TDX equivalence or user acceptance.",
+  "dateShanghai": "2026-12-03",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "branch": "task/M9-ACCEPT-HOLD",
+  "runDirectory": "m9-source-postboot-7b734229-663e-4ebd-b96b-a42e7b1464c0",
+  "observedRunnerExit": 1,
+  "startedUTC": "2026-12-03T00:36:50.4017100+00:00",
+  "endedUTC": "2026-12-03T00:41:47.7745752+00:00",
+  "commands": [
+    {
+      "command": "npm run build",
+      "exit": 0,
+      "startedUTC": "2026-12-03T00:36:50.4180495+00:00",
+      "endedUTC": "2026-12-03T00:37:03.4896050+00:00",
+      "outputSHA256": "192f8a0f3a0e56a32f40313f03a4133da93bd1ced38afb7ca5a109580d285ac3"
+    },
+    {
+      "command": "npm test",
+      "exit": 1,
+      "startedUTC": "2026-12-03T00:37:03.4939353+00:00",
+      "endedUTC": "2026-12-03T00:41:47.2763714+00:00",
+      "outputSHA256": "23e4ac47cdd677daf756ad093fc4f1350f152f02298e1c31ff9b24c4a647d3d9"
+    }
+  ],
+  "actualVitestCommands": [
+    "> vitest run --config server/vitest.config.ts && npm run test:desktop"
+  ],
+  "server": {
+    "files": {
+      "passed": 218,
+      "failed": 1,
+      "total": 219,
+      "skipped": 0
+    },
+    "tests": {
+      "passed": 2892,
+      "failed": 2,
+      "total": 2894,
+      "skipped": 0
+    },
+    "failed": [
+      {
+        "test": "server/test/release-launcher.test.ts > PORT-01 port fallback and explicit-port failures > auto-falls back to a nearby port when the unconfigured default port is reserved",
+        "error": "Error: 默认端口 8787 与其上方 200 个邻近端口都不可用（系统保留或被占用），无法自动选择端口；请在 trainer.config.json 显式设置一个可用 port 后重新启动 / the default port 8787 and 200 ports above it are all unavailable; set an explicit \"port\" in trainer.config.json"
+      },
+      {
+        "test": "server/test/release-launcher.test.ts > PORT-01 port fallback and explicit-port failures > reuses the fallback port on repeat launch without a configured port (no second writer)",
+        "error": "Error: 默认端口 8787 与其上方 200 个邻近端口都不可用（系统保留或被占用），无法自动选择端口；请在 trainer.config.json 显式设置一个可用 port 后重新启动 / the default port 8787 and 200 ports above it are all unavailable; set an explicit \"port\" in trainer.config.json"
+      }
+    ]
+  },
+  "desktop": {
+    "executed": false,
+    "reason": "Server failed; npm script uses &&. No desktop command or suite summary in the actual log."
+  },
+  "portEvidence": {
+    "dateShanghai": "2026-12-03T08:42:40.5661327+08:00",
+    "netshExit": 0,
+    "rangesOverlappingBudget": [
+      [
+        8721,
+        8820
+      ],
+      [
+        8821,
+        8920
+      ],
+      [
+        8921,
+        9020
+      ]
+    ],
+    "defaultPort": 8787,
+    "attemptBudget": 200,
+    "defaultAndCandidatesCovered": 201,
+    "bindProbeExit": 0,
+    "control": {
+      "selectedRealBindChecks": [
+        {
+          "port": 8787,
+          "ok": false,
+          "code": "EACCES"
+        },
+        {
+          "port": 8828,
+          "ok": false,
+          "code": "EACCES"
+        },
+        {
+          "port": 8987,
+          "ok": false,
+          "code": "EACCES"
+        }
+      ],
+      "automaticEphemeralControl": true
+    },
+    "notes": "Read-only netsh, three product bind checks and an ephemeral loopback control; no system settings changed and no other listeners stopped."
+  },
+  "source": {
+    "files": 779,
+    "sha256": "a23d30918628c686cb89c1d7c5b3c1b99759d1e7d8ab9b2c45feaaaf5632789b",
+    "unchangedBeforeAfter": true,
+    "identicalToInterruptedRun": true,
+    "browserSourceSubsetVerified": 394
+  },
+  "referenceBrowser": {
+    "run": "m9-complete-29792b36-aeb1-4a82-864c-89487b58a745",
+    "outcomeSha256": "d680e27148ae72f4150dc67fb4029756068792c9ceee052f930f4da26179b332",
+    "rerun": false
+  },
+  "frozenTestInputs": {
+    "snapshotManifestSHA256": "ef84ea1698bd8d74c1e0c2527e267efd30349c111b48f0948e69719b57c2d777",
+    "files": 6,
+    "dbIsolated": true
+  },
+  "productionArtifactHeaders": [
+    {
+      "path": "web/dist/index.html",
+      "sha256": "bee1909abd43af05295c69a8c6452ce75120758ee16329182806c6c737981c76"
+    },
+    {
+      "path": "server/dist/index.js",
+      "sha256": "62c13ba7bc67b932cd3fe4b62a6761ce0dca42cd9f14282fa47025661cf89e90"
+    },
+    {
+      "path": "server/dist/formulas/engine-bundle/index.mjs",
+      "sha256": "186e9fbc248bfd3dda474d82f0e608fea0b19dd949442f66c1d0aa8fe91dd98d"
+    }
+  ],
+  "rawHashes": {
+    "run.ps1": "c832cb8d1144fd095305b3557fd2fdb2ebe41331886f98f8cc45243917bda380",
+    "fingerprint.cjs": "e361fd5fc22a82273756db97567c740697633db6f93aa6a8066b758c461d17c1",
+    "anchor.json": "d3172f47097b0fc1deb295003e876a177d9fc29e13c0171e904a49459cbe8a8a",
+    "before.json": "7df72f5ce2ea970934053bd467ad601c17a7635b9d6ca197f8d31152a2012f4f",
+    "after.json": "7df72f5ce2ea970934053bd467ad601c17a7635b9d6ca197f8d31152a2012f4f",
+    "outcome.json": "a056e1ecfdf6c8a0bc177aa0164ccbe3c1d87be6ce9966f969fd36dffe31fe01",
+    "build.log": "192f8a0f3a0e56a32f40313f03a4133da93bd1ced38afb7ca5a109580d285ac3",
+    "test.log": "23e4ac47cdd677daf756ad093fc4f1350f152f02298e1c31ff9b24c4a647d3d9",
+    "port-readback.json": "93a991d34a76a3ccd94ed1b251982131636a228a3ea5fde1a9001903e3176af9",
+    "audit-failed-run.cjs": "213e75fd7ccab1916d4e26cc60595df193361b393883b90d9048b4958a7c5cec"
+  },
+  "earlierAttempts": [
+    {
+      "run": "m9-final-source-cf209b7b-68ee-4435-a2c1-a06f442c8bc9",
+      "actualVitestCommands": [
+        "> vitest run --config server/vitest.config.ts && npm run test:desktop e s t",
+        "> vitest run --config desktop/vitest.config.ts e s t"
+      ],
+      "logSha256": "28eed6ebd0e9c957846f9f041921ffeba4a0e71b24bdc1e8093cc2e53aa91bbc",
+      "decision": "Scalar PowerShell expansion produced e s t; not accepted as unfiltered."
+    },
+    {
+      "run": "m9-source-unfiltered-3d2be798-55cd-4885-a435-e724a232f360",
+      "actualVitestCommandsSeen": [
+        "> vitest run --config server/vitest.config.ts && npm run test:desktop"
+      ],
+      "logSha256": "c965b7cff4a477de50c5971f39d77415a6aa88c02f4921fc8849249131af47d8",
+      "decision": "Pre-boot start only; no complete suite summary and no outcome on disk. Neither a passing nor a failing suite receipt."
+    }
+  ]
+}

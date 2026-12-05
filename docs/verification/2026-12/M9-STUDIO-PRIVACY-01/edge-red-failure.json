@@ -1,0 +1,51 @@
+{
+  "mode": "failure",
+  "runId": "run-400b301b-38a2-41ec-b180-da5cff3f76bd",
+  "journeyArguments": [
+    "e2e/formula-studio.spec.ts",
+    "--grep",
+    "工作台原件报告边界使用独立合成标记",
+    "--trace",
+    "on",
+    "--retries=0"
+  ],
+  "nativeExit": 1,
+  "stats": {
+    "expected": 0,
+    "unexpected": 1,
+    "skipped": 0,
+    "flaky": 0
+  },
+  "retries": 0,
+  "requiredCasesPresent": true,
+  "isolatedDbAndQuotes": true,
+  "port": 5636,
+  "pickerRequests": 0,
+  "canarySha256": [
+    "fe3c41a4d7ef433ac0063cfa73475f9ac59d7ba9a1b9b8843655174aaf716193"
+  ],
+  "artifactScan": {
+    "files": 31,
+    "zipMembers": 120,
+    "embeddedHtmlZips": 1,
+    "matchingPaths": [
+      "artifacts/browser-results.json",
+      "artifacts/html/data/910f3ad6e8a112c14cf2ae41ca7a6fd78c015ab8.zip",
+      "artifacts/html/data/f4e00d01b83975b29bca9f1045ab54575ab93aa6.md",
+      "artifacts/html/index.html",
+      "artifacts/journey.log",
+      "artifacts/test-results/formula-studio-工作台原件报告边界使用独立合成标记/error-context.md",
+      "artifacts/test-results/formula-studio-工作台原件报告边界使用独立合成标记/trace.zip",
+      "logs/operations.log"
+    ]
+  },
+  "originalScan": null,
+  "failureCheckpoint": false,
+  "formulaOperationRecords": 6,
+  "formulaRecordsWithData": 6,
+  "attachments": [
+    "error-context",
+    "trace"
+  ],
+  "gateExit": 1
+}

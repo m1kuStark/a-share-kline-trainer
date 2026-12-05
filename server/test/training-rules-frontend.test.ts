@@ -33,10 +33,14 @@ describe('TRAINING-RULES 前端接线', () => {
     // 弹层挂在 app-shell 根（main 之外），rail 与 workspace 打开期间整体 inert（焦点+指针双隔离）
     expect(app).toMatch(/:inert="trainingSettingsOpen"/)
     expect(app).toMatch(/<aside class="rail"([^>]*)?:inert="trainingSettingsOpen"/s)
-    expect(app).toMatch(/<main class="workspace"([^>]*)?:inert="trainingSettingsOpen"/s)
+    // M9-IDE-02：公式工作台是整页覆盖层，工作区在设置或工作台打开时都要 inert；
+    // 侧边栏仍只在设置打开时 inert（上一条断言锁定），工作台打开期间入口常驻可点。
+    expect(app).toMatch(/<main class="workspace"([^>]*)?:inert="trainingSettingsOpen \|\| formulaStudioOpen"/s)
     // 弹层元素位于 </main> 之后（app-shell 根层级），不受 main inert 影响
     const afterMain = app.slice(app.indexOf('</main>'))
     expect(afterMain).toMatch(/<TrainingSettings /)
+    // 工作台同样挂在 app-shell 根层级，不受 main inert 影响
+    expect(afterMain).toMatch(/<FormulaStudio /)
     // 关闭后焦点回到设置入口（返还焦点）
     expect(app).toMatch(/settingsButton/)
     expect(app).toMatch(/settingsButton.*focus|focus.*settingsButton/s)

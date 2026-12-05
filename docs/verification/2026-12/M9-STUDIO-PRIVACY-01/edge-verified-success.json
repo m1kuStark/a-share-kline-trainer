@@ -1,0 +1,46 @@
+{
+  "mode": "synthetic",
+  "runId": "run-db34d4e2-bcc3-494d-aa3b-21851cb09297",
+  "journeyArguments": [
+    "e2e/formula-studio.spec.ts",
+    "--grep",
+    "工作台原件报告边界使用独立合成标记",
+    "--trace",
+    "on",
+    "--retries=0"
+  ],
+  "nativeExit": 0,
+  "stats": {
+    "expected": 1,
+    "unexpected": 0,
+    "skipped": 0,
+    "flaky": 0
+  },
+  "retries": 0,
+  "requiredCasesPresent": true,
+  "isolatedDbAndQuotes": true,
+  "port": 8730,
+  "pickerRequests": 0,
+  "canarySha256": [
+    "3e50a83ed43c365b8534b7ea82227d00c2060e1caf852450debcef1c87095b14"
+  ],
+  "artifactScan": {
+    "files": 29,
+    "zipMembers": 4,
+    "embeddedHtmlZips": 1,
+    "matchingPaths": []
+  },
+  "originalScan": null,
+  "originalAllFilesScan": null,
+  "originalReceiptVerified": null,
+  "forcedAttachmentsVerified": true,
+  "serverRequests": 25,
+  "trialResponses": 1,
+  "failureCheckpoint": false,
+  "formulaOperationRecords": 4,
+  "formulaRecordsWithData": 0,
+  "attachments": [
+    "trace"
+  ],
+  "gateExit": 0
+}

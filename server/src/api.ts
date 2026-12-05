@@ -20,6 +20,8 @@ import { registerAppSettingsRoutes } from './settings/app.js'
 import { registerShortcutSettingsRoutes } from './settings/shortcuts.js'
 import { registerTdxPathSettingsRoutes } from './settings/tdx-path.js'
 import { registerDataDirSettingsRoutes } from './settings/data-dir.js'
+// M9-04A：公式库/校验/只读求值（agent 只读接口；不写训练/画单）
+import { registerFormulaRoutes } from './formulas/api.js'
 import { ensureRecordingNamespace } from './db.js'
 import { DRAWINGS_BODY_LIMIT, readDrawings, writeDrawings } from './drawings.js'
 import { createDataRefreshCoordinator } from './data/refresh.js'
@@ -34,7 +36,8 @@ import { drawingPriceBasis } from './train/drawing-price-basis.js'
 import { assertNoActiveTraining, historyList, historyReport, parseHistoryListQuery } from './train/history-report.js'
 import { deleteSettledTrainings, parseHistoryDeleteIds } from './train/history-delete.js'
 import { industryRankingsPayload, parseRankingsQuery, rangeRankingsPayload, rankingsPayload, stockRankingsPayload } from './train/rankings.js'
-// M9-03 公式市场上下文：行业目录解析（industry.ts 既有）＋880 板块指数日线
+import { assertFormulaDataAccess, buildStockContext, standaloneIdentity, trainingFormulaContext } from './formulas/data.js'
+import { FormulaStoreError } from './formulas/storage.js'
 import { equityComparison } from './train/equity-comparison.js'
 import { readTradeNote, writeTradeNote } from './train/trade-notes.js'
 import { validateSetupRequest } from './setup/control-guard.js'
@@ -283,6 +286,8 @@ export async function registerApi(
   registerTdxPathSettingsRoutes(app, config, { dataDir: dirname(config.databasePath) })
   // V1.2.6：训练数据目录设置（写回启动器配置 dataDir，重启生效；独立运行 409）
   registerDataDirSettingsRoutes(app, config)
+  // M9-04A：公式库 CRUD / validate / evaluate（只读公式与行情，不写训练）
+  registerFormulaRoutes(app, config, database)
   // DATA-ARCH-01：录像归档目录只读信息（<dataDir>/recordings；写入走桌面 IPC 不经 HTTP）。
   // 供前端/设置页提示与校验；查询本身不创建目录。
   app.get('/api/settings/recordings-dir', async () => ({
@@ -1027,7 +1032,37 @@ export async function registerApi(
     return { items: items.slice(0, 100), total: items.length }
   })
 
-
+  // 训练图只允许按训练 id 请求已披露的行业上下文；独立证券路径保持行情工具语义。
+  app.get('/api/formulas/context', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const query = request.query as { code?: string; trainingId?: string }
+    try {
+      if (query.trainingId !== undefined) {
+        if (query.code !== undefined) throw new FormulaStoreError('trainingId 与 code 只能二选一')
+        if (typeof query.trainingId !== 'string' || !/^\d+$/.test(query.trainingId)) throw new FormulaStoreError('trainingId 必须是正整数')
+        const id = Number(query.trainingId)
+        if (!Number.isSafeInteger(id) || id <= 0) throw new FormulaStoreError('trainingId 必须是正整数')
+        const { context, observation, reason } = await trainingFormulaContext(database, config, id)
+        return { ...context, industryIndexBars: context.industryIndexBars ?? null, observation, ...(reason ? { reason } : {}) }
+      }
+      assertFormulaDataAccess(database, null)
+      if (!config.tdxRoot) return reply.code(503).send({ error: 'TDX directory not found' })
+      if (typeof query.code !== 'string' || !query.code) throw new FormulaStoreError('code 参数必填（6 位代码或带 sh/sz/bj 前缀）')
+      let parsed
+      try { parsed = parseTdxSymbol(query.code) } catch (error) {
+        throw new FormulaStoreError(error instanceof Error ? error.message : 'Invalid symbol')
+      }
+      // 名称取目录扫描；无名称文件时回退为代码本身。
+      const stocks = await getStocks()
+      const name = stocks.find(item => item.market === parsed.market && item.code === parsed.code)?.name ?? parsed.code
+      const { context, reason } = await buildStockContext(config, standaloneIdentity(parsed, query.code, name))
+      assertFormulaDataAccess(database, null)
+      return { ...context, industryIndexBars: context.industryIndexBars ?? null, ...(reason ? { reason } : {}) }
+    } catch (error) {
+      if (error instanceof FormulaStoreError) return reply.code(error.statusCode).send({ error: error.message })
+      throw error
+    }
+  })
 
   // 原始行情接口：训练进行中关闭，保证前端拿不到任何训练日之后的 K 线（防未来的根）
   app.get('/api/kline/:code', async (request, reply) => {

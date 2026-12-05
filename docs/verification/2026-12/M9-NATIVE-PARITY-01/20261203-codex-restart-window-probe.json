@@ -1,0 +1,31 @@
+{
+  "recordedShanghai": "2026-12-03T09:13:45.9093680+08:00",
+  "task": "M9-NATIVE-PARITY-01",
+  "worktreeHead": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "scope": "User-reported Codex restart; single read-only window enumeration from this chat. Not a terminal export or acceptance.",
+  "priorRepairReceipt": "20261203-computer-use-config-repair.json",
+  "configBytesMatchPriorRepair": true,
+  "officialCall": "mcp__node_repl.js: sky.list_windows()",
+  "officialWindowProbeAttempts": 1,
+  "officialWindowResult": "error, no window list returned (not an empty list)",
+  "error": "Computer Use native pipe is unavailable: failed to connect native pipe: 系统找不到指定的文件。 (os error 2)",
+  "processObservation": {
+    "source": "Get-Process -Name TdxW; OS process metadata only",
+    "count": 1
+  },
+  "terminalLoginState": "unknown; no app window observed",
+  "terminalInputs": 0,
+  "changeToCodexConfigThisTurn": false,
+  "batchOriginalFiles": 0,
+  "terminalDefaultExportFiles": 0,
+  "result": "awaiting-original",
+  "parityVerdict": null,
+  "nextCapture": {
+    "symbol": "002475",
+    "period": "monthly",
+    "adjustment": "unadjusted",
+    "indicator": "KDJ(9,3,3)",
+    "terminalReadout": null
+  },
+  "stopRule": "No more probes on the unchanged host, no restart, no alternate UI automation, no manual export request. Resume only after independently evidenced official host recovery or a genuine original is available."
+}

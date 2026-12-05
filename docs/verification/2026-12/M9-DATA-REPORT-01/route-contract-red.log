@@ -1,0 +1,73 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-capabilities.test.ts (7 tests | 1 failed | 6 skipped) 16ms
+   × DATA-ROUTE does not invent an auxiliary route for refused or undeclared provider lines 14ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-ROUTE does not invent an auxiliary route for refused or undeclared provider lines
+AssertionError: expected [Function] to throw error matching /内置指标.*没有输出线/ but got '已聚合的 1W 数据不能求 #DAY，请切到日线提供日线明细'
+
+- Expected:
+/内置指标.*没有输出线/
+
++ Received:
+"已聚合的 1W 数据不能求 #DAY，请切到日线提供日线明细"
+
+ ❯ server/test/formula-capabilities.test.ts:49:50
+     47|  // On a legacy weekly axis, a catalog rejection cannot become the sam…
+     48|  const weekly={seriesTimeframe:'1W' as const,auxiliaryFormulas:{MACD:{…
+     49|  expect.soft(()=>e.evaluate(source,data,weekly)).toThrow(/内置指标.*没有输出线/…
+       |                                                  ^
+     50|  expect.soft(e.inspectDependencies(helper,{...opt,builtinIndicators:{g…
+     51|  // Returning false is not a promised deferral: a custom callable can …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-ROUTE does not invent an auxiliary route for refused or undeclared provider lines
+AssertionError: expected [Function] to not throw an error but 'ParserError: Parser error at line 1, …' was thrown
+
+- Expected:
+undefined
+
++ Received:
+"ParserError: Parser error at line 1, column 3: 内置指标 MACD 没有输出线 EXTRA（可用 DIF/DEA/MACD）"
+
+ ❯ server/test/formula-capabilities.test.ts:53:106
+     51|  // Returning false is not a promised deferral: a custom callable can …
+     52|  const opaqueCall={getLine:()=>undefined,callLine:()=>[18],ownsLine:()…
+     53|  expect.soft(()=>e.evaluate('X:MACD.EXTRA(5);',data,{builtinIndicators…
+       |                                                                                                          ^
+     54|  for(const [route,line] of [['owned',undefined],['rejected',undefined]…
+     55|    expect.soft(()=>e.evaluate(helper,data,{...opt,builtinIndicators:{r…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  server/test/formula-capabilities.test.ts > DATA-ROUTE does not invent an auxiliary route for refused or undeclared provider lines
+ FAIL  server/test/formula-capabilities.test.ts > DATA-ROUTE does not invent an auxiliary route for refused or undeclared provider lines
+ FAIL  server/test/formula-capabilities.test.ts > DATA-ROUTE does not invent an auxiliary route for refused or undeclared provider lines
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ server/test/formula-capabilities.test.ts:55:165
+     53|  expect.soft(()=>e.evaluate('X:MACD.EXTRA(5);',data,{builtinIndicators…
+     54|  for(const [route,line] of [['owned',undefined],['rejected',undefined]…
+     55|    expect.soft(()=>e.evaluate(helper,data,{...opt,builtinIndicators:{r…
+       |                                                                                                                                                                     ^
+     56|  }
+     57|  expect(record(preview(helper,null,{auxiliaryFormulas:aux}))).toMatchO…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 skipped (7)
+   Start at  21:37:13
+   Duration  984ms (transform 504ms, setup 0ms, import 750ms, tests 16ms, environment 0ms)
+

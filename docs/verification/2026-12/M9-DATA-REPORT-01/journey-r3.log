@@ -1,0 +1,31 @@
+[journey:parallel] spawn journey shard 1/3
+[journey:parallel] spawn journey shard 2/3
+[journey:parallel] spawn journey shard 3/3
+(node:78740) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[shard 1] 
+> a-share-kline-trainer@1.3.9 journey
+> tsx scripts/runtime.ts journey --shard=1/3 --retries=0
+
+[shard 2] 
+> a-share-kline-trainer@1.3.9 journey
+> tsx scripts/runtime.ts journey --shard=2/3 --retries=0
+
+[shard 3] 
+> a-share-kline-trainer@1.3.9 journey
+> tsx scripts/runtime.ts journey --shard=3/3 --retries=0
+
+[shard 1] Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-e955be65-fea8-46f4-b953-e56b08cb4067\manifest.json
+[shard 3] Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-97f4ce16-0111-47a0-9624-341c8ac2bd25\manifest.json
+[shard 2] Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-3178bd28-5d5f-43e3-926f-eb9a2fc2da8a\manifest.json
+[shard 3] Isolated server: http://127.0.0.1:14630
+[shard 2] Isolated server: http://127.0.0.1:14629
+[shard 1] Isolated server: http://127.0.0.1:14632
+[shard 1] Evidence retained: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-e955be65-fea8-46f4-b953-e56b08cb4067\artifacts
+[shard 2] Evidence retained: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-3178bd28-5d5f-43e3-926f-eb9a2fc2da8a\artifacts
+[shard 3] Evidence retained: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-97f4ce16-0111-47a0-9624-341c8ac2bd25\artifacts
+
+[journey:parallel] 用时 1887s（3 shards 并行）
+  FAIL  1749s  journey shard 1/3
+  PASS  1801s  journey shard 2/3
+  FAIL  1887s  journey shard 3/3

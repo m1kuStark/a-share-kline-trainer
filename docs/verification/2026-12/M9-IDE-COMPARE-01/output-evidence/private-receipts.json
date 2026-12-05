@@ -1,0 +1,20 @@
+{
+  "runId": "run-fb87d6b1-f7d9-4ead-ab03-ea82c717a866",
+  "privateLocation": "C:\\Users\\Stark_Du666\\AppData\\Local\\KLineTrainer\\PrivateEvidence\\run-fb87d6b1-f7d9-4ead-ab03-ea82c717a866",
+  "files": [
+    {
+      "runLocalPath": "artifacts\\html\\index.html",
+      "sha256": "84d8b8fd842010c62b02a8481f663c080c166ee8972e0e26f02c51c9985a2c64",
+      "privateCopyChecked": true
+    },
+    {
+      "runLocalPath": "logs\\operations.log",
+      "sha256": "55ab0907015ba2737c83b8efff3daa144914468dc201850d7fe0f88aea848859",
+      "privateCopyChecked": true
+    }
+  ],
+  "onlyTwoGeneratedFilesMoved": true,
+  "originalInputMoved": false,
+  "rawReportShareable": false,
+  "reason": "Optional neighbouring studio test sends real formula drafts to its isolated preview API. Its full HTML and operations log contain literal source; never attach them. Comparison-only privacy run has no such hit."
+}

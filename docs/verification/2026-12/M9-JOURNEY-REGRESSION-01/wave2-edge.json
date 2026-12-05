@@ -1,0 +1,118 @@
+{
+  "task": "M9-JOURNEY-REGRESSION-01",
+  "scope": "Two separate targeted runs, not the entire replay spec, no retries, no full-suite or user acceptance claim",
+  "runs": [
+    {
+      "id": "run-c3921f3d-f640-4702-88b2-b7748652cca4",
+      "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+      "command": "npm run journey -- e2e/chart-space-note-races.spec.ts --retries=0",
+      "nativeExit": 0,
+      "reportFile": "wave2-notes-results.json",
+      "reportSHA256": "b06ab52f259f55846d2fe57b61c33ddea2938ed1539e49caca105ce5885e2faf",
+      "logSHA256": "8430c98a375f2f8416b7a7a87d7e98351e90dae36a154cf36abbb55af59fc75e",
+      "manifestSHA256": "c7f623b6280eb7e084a920cd463be2c4723150371b6e7d3bc77547a9e4e05627",
+      "stats": {
+        "startTime": "2026-12-02T20:13:49.275Z",
+        "duration": 39129.074,
+        "expected": 5,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "tests": [
+        {
+          "file": "chart-space-note-races.spec.ts",
+          "id": "78cef64e41820e81d44b-2c92ed3c8b32940e880a",
+          "title": "keeps edits when the selected note GET arrives late",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        },
+        {
+          "file": "chart-space-note-races.spec.ts",
+          "id": "78cef64e41820e81d44b-9dfd22dd94a5ff5d8034",
+          "title": "keeps edits when the selected note GET falls back to cache late",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        },
+        {
+          "file": "chart-space-note-races.spec.ts",
+          "id": "78cef64e41820e81d44b-a80116f246fd6ce33f7a",
+          "title": "applies a late successful note PUT only to the submitted trade",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        },
+        {
+          "file": "chart-space-note-races.spec.ts",
+          "id": "78cef64e41820e81d44b-db23a42edd3317f7bc33",
+          "title": "keeps a late failed note PUT out of the newly selected trade",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        },
+        {
+          "file": "chart-space-note-races.spec.ts",
+          "id": "78cef64e41820e81d44b-7c948b44022651f10035",
+          "title": "reports a current note save error and releases only its pin after retry",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "run-a2fb3c06-61cd-4548-b577-bb5ff875f09d",
+      "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+      "command": "npm run journey -- e2e/trade-marker-details.spec.ts --grep DETAILS-replay-no-future --retries=0",
+      "nativeExit": 0,
+      "reportFile": "wave2-replay-results.json",
+      "reportSHA256": "f4362b1c1441468cfc8cb8035664555d05bed2f0c48f497100046b0319a96254",
+      "logSHA256": "974aa02046091a2dc2f91b1d39108df290b18d8e96ff17cb618cd41144ce5816",
+      "manifestSHA256": "ea596e2f180663929207131ee8b1d467d0c73381264f6c8a8af85c9000a412f5",
+      "stats": {
+        "startTime": "2026-12-02T20:16:43.277Z",
+        "duration": 10314.780999999999,
+        "expected": 1,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "tests": [
+        {
+          "file": "trade-marker-details.spec.ts",
+          "id": "888ecb13edc90e176066-c0fbfff2a32c98a3d178",
+          "title": "DETAILS-replay-no-future：离线回放可查看，退至成交日前立即隐藏且无业务写请求",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

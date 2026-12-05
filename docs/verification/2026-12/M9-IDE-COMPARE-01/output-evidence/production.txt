@@ -1,0 +1,2 @@
+Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-84ccd1a5-b3b3-4b48-b004-5e9ed52ce51d\manifest.json
+isolated backend, formula bundle and production web built

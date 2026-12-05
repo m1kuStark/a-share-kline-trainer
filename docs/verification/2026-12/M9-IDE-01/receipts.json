@@ -1,0 +1,294 @@
+{
+  "recorded": "2026-12-02",
+  "dirtyCandidate": true,
+  "base": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "earlier": "receipts-first.json",
+  "files": [
+    {
+      "path": "web/src/api.ts",
+      "sha256": "bced5644d9d53b0cb946f0f7b90f173633839bcd93eaf9ce0e04a5d5198ab702",
+      "beforeTaskSha256": "31c1f6130496d067955d3730ca46b3bdb05a41e98ca4ab1cb7112b9699f44637"
+    },
+    {
+      "path": "web/src/indicators.ts",
+      "sha256": "e42481fd40ab6138f9e39fd12160bbecf50fc695d1b31921cc43d6a472f089ee",
+      "beforeTaskSha256": "1a30dd0aed351543266fd3832d250fd57498d2290d35d02ce9afc642c3e87dd9"
+    },
+    {
+      "path": "web/src/views/Training.vue",
+      "sha256": "842a5a811c8330e973d2b7e22438a7c34ba393267d6c63880786ffa31f6ba443",
+      "beforeTaskSha256": "269533c6aeb1aaa2babac34ffbe7d9ffcf75b6d1a7af0fbb79473d21408f99fa"
+    },
+    {
+      "path": "web/src/components/FormulaSettings.vue",
+      "sha256": "47a4e0c8f8e5ff9fb5694d6d0389a4a23d7bd23f197acb44c05e41cb2491deaa",
+      "beforeTaskSha256": "225504bece24d14d07365fe211c1bf53aac47e0c35b372d1fb46e6ff3189e8e7"
+    },
+    {
+      "path": "web/src/components/FormulaSourceEditor.vue",
+      "sha256": "146d8c461d713b03712ca8cfab79fcb732d0e6badfa0a1b326734d73b24f5024"
+    },
+    {
+      "path": "web/src/components/FormulaPlotPreview.vue",
+      "sha256": "77bae0a5221588764afc3aa8c8e7f4292dcc2e1be4ed11010bdb3f30a3539ff5",
+      "beforeTaskSha256": "a8db4ccb1a2b125c9a08e1a9f6af9f5f53a2c95a75240f8f8ed1218b641e608f"
+    },
+    {
+      "path": "web/src/components/TrainingSettings.vue",
+      "sha256": "a51329e4acaac52b7239d65f2fda3fcb0a808eebe540037cdc2abb795855ea2f",
+      "beforeTaskSha256": "f3de92c64d3e4d5a060fb2485b2e0486fa817b0b7a5ad9f69d34e67b10949295"
+    },
+    {
+      "path": "web/src/formulaStudio.ts",
+      "sha256": "374d410497bdbc5cb412c5e3a453d0e177707ab1820fa06a8166f4f820a60ed9"
+    },
+    {
+      "path": "server/test/formula-studio.test.ts",
+      "sha256": "cc3953d37440aeff144b105983d889507f2ac055a521a7181fe6358ef9c5cb2a"
+    },
+    {
+      "path": "e2e/formula-studio.spec.ts",
+      "sha256": "ce4a1e3cb1471076fbac59fc33087e03b8dfdc2c87c56b87a40f580c4064af8c"
+    }
+  ],
+  "runs": [
+    {
+      "stage": "review-red",
+      "runId": "run-afb1224d-14f0-4270-a75c-54392e05c7ea",
+      "exit": 1,
+      "workers": 1,
+      "retries": 0,
+      "stats": {
+        "startTime": "2026-12-01T18:12:52.004Z",
+        "duration": 41917.998,
+        "expected": 0,
+        "skipped": 0,
+        "unexpected": 3,
+        "flaky": 0
+      },
+      "failures": [
+        {
+          "file": "formula-studio.spec.ts",
+          "title": "无快照的存量训练可看已加载量价但不向求值器试算"
+        },
+        {
+          "file": "formula-studio.spec.ts",
+          "title": "存量盲训没有遮蔽日历时不求值包括辅助式的草稿"
+        },
+        {
+          "file": "formula-studio.spec.ts",
+          "title": "非法参数声明不把可解析的源码报为语法失败"
+        }
+      ],
+      "reportSha256": "4df4dd208637b32083c958988ff53c7f45f536765073a0685178ec516448450a",
+      "isolatedDatabase": ".runs/run-afb1224d-14f0-4270-a75c-54392e05c7ea/trainer.sqlite",
+      "snapshot": ".runs/run-afb1224d-14f0-4270-a75c-54392e05c7ea/tdx-snapshot",
+      "snapshotManifestSha256": "f3cbd67123cc9bf355c6fafb6f58aa0967855b9e37757d241379ffa71bfbb871",
+      "installedAssets": [
+        [
+          "index-Bfa-iPJn.css",
+          "febfbe6030751ac9538620475496083203c044ad05d2a46bf066ec795afd7e17"
+        ],
+        [
+          "index-Co0G8b9g.js",
+          "430c24030b31f224d012b34915cfaeb940ae0ce11acf34b9072923b9c49a16f8"
+        ]
+      ]
+    },
+    {
+      "stage": "review-after-before-locator-repair",
+      "runId": "run-582833ae-4b6b-41ed-959a-cebbb4b98d73",
+      "exit": 1,
+      "workers": 1,
+      "retries": 0,
+      "stats": {
+        "startTime": "2026-12-01T18:16:08.868Z",
+        "duration": 84534.134,
+        "expected": 5,
+        "skipped": 0,
+        "unexpected": 1,
+        "flaky": 0
+      },
+      "failures": [
+        {
+          "file": "formula-studio.spec.ts",
+          "title": "非法参数声明不把可解析的源码报为语法失败"
+        }
+      ],
+      "reportSha256": "5e3de70f5324562a03f67b6e0d73e445e3312114967e4d87a66fd916482f97fe",
+      "isolatedDatabase": ".runs/run-582833ae-4b6b-41ed-959a-cebbb4b98d73/trainer.sqlite",
+      "snapshot": ".runs/run-582833ae-4b6b-41ed-959a-cebbb4b98d73/tdx-snapshot",
+      "snapshotManifestSha256": "f3cbd67123cc9bf355c6fafb6f58aa0967855b9e37757d241379ffa71bfbb871",
+      "installedAssets": [
+        [
+          "index-BYg1Gmue.css",
+          "91167ae881ff08d0c75d82e2daa903fcf658da160c22db4a5dd03aef66a5dae2"
+        ],
+        [
+          "index-Dd1EY4EB.js",
+          "b3cb007a6485aa8de01d7c3b5e3766e9459ab51e36b1a281cdb648ca72b71956"
+        ]
+      ]
+    },
+    {
+      "stage": "retained-old-renderer-confirm-param-red",
+      "runId": "run-16aa5ca8-3b93-48e7-bda0-975790da5ede",
+      "exit": 1,
+      "workers": 1,
+      "retries": 0,
+      "stats": {
+        "startTime": "2026-12-01T18:18:30.748Z",
+        "duration": 19119.233,
+        "expected": 0,
+        "skipped": 0,
+        "unexpected": 1,
+        "flaky": 0
+      },
+      "failures": [
+        {
+          "file": "formula-studio.spec.ts",
+          "title": "非法参数声明不把可解析的源码报为语法失败"
+        }
+      ],
+      "reportSha256": "e5814a047abfa1b871054e369cd4835d2462e00326a71beb82149a09014ba6ed",
+      "isolatedDatabase": ".runs/run-16aa5ca8-3b93-48e7-bda0-975790da5ede/trainer.sqlite",
+      "snapshot": ".runs/run-16aa5ca8-3b93-48e7-bda0-975790da5ede/tdx-snapshot",
+      "snapshotManifestSha256": "f3cbd67123cc9bf355c6fafb6f58aa0967855b9e37757d241379ffa71bfbb871",
+      "installedAssets": [
+        [
+          "index-Bfa-iPJn.css",
+          "febfbe6030751ac9538620475496083203c044ad05d2a46bf066ec795afd7e17"
+        ],
+        [
+          "index-Co0G8b9g.js",
+          "430c24030b31f224d012b34915cfaeb940ae0ce11acf34b9072923b9c49a16f8"
+        ]
+      ]
+    },
+    {
+      "stage": "interim-A",
+      "runId": "run-03650658-bc32-4c87-8312-80fd82c82bdb",
+      "exit": 0,
+      "workers": 1,
+      "retries": 0,
+      "stats": {
+        "startTime": "2026-12-01T18:16:36.135Z",
+        "duration": 327153.943,
+        "expected": 26,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "failures": [],
+      "reportSha256": "885fe1c33918eeca9fd2dc21355d1f9ee3acbcdccdc8637ac1e233210e94b72d",
+      "isolatedDatabase": ".runs/run-03650658-bc32-4c87-8312-80fd82c82bdb/trainer.sqlite",
+      "snapshot": ".runs/run-03650658-bc32-4c87-8312-80fd82c82bdb/tdx-snapshot",
+      "snapshotManifestSha256": "f3cbd67123cc9bf355c6fafb6f58aa0967855b9e37757d241379ffa71bfbb871",
+      "installedAssets": [
+        [
+          "index-BYg1Gmue.css",
+          "91167ae881ff08d0c75d82e2daa903fcf658da160c22db4a5dd03aef66a5dae2"
+        ],
+        [
+          "index-Dd1EY4EB.js",
+          "b3cb007a6485aa8de01d7c3b5e3766e9459ab51e36b1a281cdb648ca72b71956"
+        ]
+      ]
+    },
+    {
+      "stage": "optional-local-originals",
+      "runId": "run-4a5404a1-b0f4-4ba3-a884-61c9b079902e",
+      "exit": 0,
+      "workers": 1,
+      "retries": 0,
+      "stats": {
+        "startTime": "2026-12-01T18:17:13.036Z",
+        "duration": 16124.214,
+        "expected": 1,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "failures": [],
+      "reportSha256": "bfda298bfac76ff76d67aea78d8b537b56dc4ba4ed5779a637e482572c55874f",
+      "isolatedDatabase": ".runs/run-4a5404a1-b0f4-4ba3-a884-61c9b079902e/trainer.sqlite",
+      "snapshot": ".runs/run-4a5404a1-b0f4-4ba3-a884-61c9b079902e/tdx-snapshot",
+      "snapshotManifestSha256": "f3cbd67123cc9bf355c6fafb6f58aa0967855b9e37757d241379ffa71bfbb871",
+      "installedAssets": [
+        [
+          "index-BYg1Gmue.css",
+          "91167ae881ff08d0c75d82e2daa903fcf658da160c22db4a5dd03aef66a5dae2"
+        ],
+        [
+          "index-Dd1EY4EB.js",
+          "b3cb007a6485aa8de01d7c3b5e3766e9459ab51e36b1a281cdb648ca72b71956"
+        ]
+      ]
+    },
+    {
+      "stage": "current-A-with-originals",
+      "runId": "run-cf8adc12-a033-4cd9-9daa-bc587204b601",
+      "exit": 0,
+      "workers": 1,
+      "retries": 0,
+      "stats": {
+        "startTime": "2026-12-01T18:18:59.407Z",
+        "duration": 346324.513,
+        "expected": 27,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "failures": [],
+      "reportSha256": "cddf5a852cb42f124b11622a6bacba0b5fca5f02c450071f598607a8678dc37c",
+      "isolatedDatabase": ".runs/run-cf8adc12-a033-4cd9-9daa-bc587204b601/trainer.sqlite",
+      "snapshot": ".runs/run-cf8adc12-a033-4cd9-9daa-bc587204b601/tdx-snapshot",
+      "snapshotManifestSha256": "f3cbd67123cc9bf355c6fafb6f58aa0967855b9e37757d241379ffa71bfbb871",
+      "installedAssets": [
+        [
+          "index-BYg1Gmue.css",
+          "91167ae881ff08d0c75d82e2daa903fcf658da160c22db4a5dd03aef66a5dae2"
+        ],
+        [
+          "index-Dd1EY4EB.js",
+          "b3cb007a6485aa8de01d7c3b5e3766e9459ab51e36b1a281cdb648ca72b71956"
+        ]
+      ]
+    },
+    {
+      "stage": "current-B",
+      "runId": "run-fa06f747-3451-4e89-b9b5-a311848b75c2",
+      "exit": 1,
+      "workers": 1,
+      "retries": 0,
+      "stats": {
+        "startTime": "2026-12-01T18:16:36.121Z",
+        "duration": 483584.413,
+        "expected": 28,
+        "skipped": 0,
+        "unexpected": 1,
+        "flaky": 0
+      },
+      "failures": [
+        {
+          "file": "formula-dialect.spec.ts",
+          "title": "DIA-PROVENANCE incomplete random disclosure refuses the month while random stock still plots it"
+        }
+      ],
+      "reportSha256": "e2d6c9971575d1e8e08eca58900e897fb752a91e496c9e9e354367486f4eb2bd",
+      "isolatedDatabase": ".runs/run-fa06f747-3451-4e89-b9b5-a311848b75c2/trainer.sqlite",
+      "snapshot": ".runs/run-fa06f747-3451-4e89-b9b5-a311848b75c2/tdx-snapshot",
+      "snapshotManifestSha256": "f3cbd67123cc9bf355c6fafb6f58aa0967855b9e37757d241379ffa71bfbb871",
+      "installedAssets": [
+        [
+          "index-BYg1Gmue.css",
+          "91167ae881ff08d0c75d82e2daa903fcf658da160c22db4a5dd03aef66a5dae2"
+        ],
+        [
+          "index-Dd1EY4EB.js",
+          "b3cb007a6485aa8de01d7c3b5e3766e9459ab51e36b1a281cdb648ca72b71956"
+        ]
+      ]
+    }
+  ]
+}

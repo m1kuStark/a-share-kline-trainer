@@ -1,0 +1,14 @@
+{
+  "expectedSeqs": [
+    1,
+    2
+  ],
+  "rowSeqs": [
+    1,
+    2
+  ],
+  "clippedX": 964,
+  "returnedX": 958,
+  "badgeExpanded": "true",
+  "dialogCount": 1
+}

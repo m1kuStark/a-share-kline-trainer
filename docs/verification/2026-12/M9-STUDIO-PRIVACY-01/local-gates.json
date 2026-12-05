@@ -1,0 +1,17 @@
+{
+  "units": 0,
+  "unitFiles": 56,
+  "webTypecheck": 0,
+  "productionBuild": 0,
+  "strictBinding": 0,
+  "oplogBinding": 0,
+  "studioBinding": 0,
+  "environment": {
+    "Node": "v24.15.0",
+    "Playwright": "1.65.1",
+    "Edge": "158.0.4370.45",
+    "TDX_ROOT": "D:\\MySoftWares\\TDX",
+    "privateInput": "authorized local Dec 1 archive",
+    "unitDB": "new temporary database, not a personal training database"
+  }
+}

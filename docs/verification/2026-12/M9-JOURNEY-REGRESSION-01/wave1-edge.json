@@ -1,0 +1,177 @@
+{
+  "task": "M9-JOURNEY-REGRESSION-01",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "scope": "same two specs, isolated Edge, no retries; not full suite or user acceptance",
+  "command": "npm run journey -- e2e/backup-restore.spec.ts e2e/random-panel-stability.spec.ts --retries=0",
+  "runs": [
+    {
+      "phase": "red",
+      "id": "run-062187ec-04bf-4a2d-bf9d-f1456a0b86bb",
+      "exit": 1,
+      "stats": {
+        "startTime": "2026-12-02T19:32:20.186Z",
+        "duration": 24287.836,
+        "expected": 2,
+        "skipped": 0,
+        "unexpected": 2,
+        "flaky": 0
+      },
+      "reportSHA256": "0424623440cb287c5de2f164bc3b8cdc474afd7ed7d81452bd69db276d050d37",
+      "logSHA256": "8e64b484d6a71a720862bdd565c3b70341913b39eaeaee0ad0f96fd3461988a8",
+      "tests": [
+        {
+          "file": "backup-restore.spec.ts",
+          "id": "9e7f78fb9870223d9a23-6336b65a499219dd1316",
+          "title": "独立数据库和全新浏览器可恢复训练事实并导入带画线录像",
+          "status": "unexpected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "failed"
+            }
+          ]
+        },
+        {
+          "file": "random-panel-stability.spec.ts",
+          "id": "641f584b53f777651e46-6bd6d2599dc8503a708e",
+          "title": "common controls keep vertical positions across the three random dimensions",
+          "status": "unexpected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "failed"
+            }
+          ]
+        },
+        {
+          "file": "random-panel-stability.spec.ts",
+          "id": "641f584b53f777651e46-ef9ac66aef25653abda8",
+          "title": "dimension condition slot sits under the dimension group and swaps equal-height content",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        },
+        {
+          "file": "random-panel-stability.spec.ts",
+          "id": "641f584b53f777651e46-fba235012265a39b6044",
+          "title": "random initial cash is standalone while classic keeps the inline preset row and picker order",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "phase": "green",
+      "id": "run-2007eb94-16b5-4a85-98a0-2e847d6298cf",
+      "exit": 0,
+      "stats": {
+        "startTime": "2026-12-02T19:34:19.255Z",
+        "duration": 30349.995000000003,
+        "expected": 4,
+        "skipped": 0,
+        "unexpected": 0,
+        "flaky": 0
+      },
+      "reportSHA256": "588adbef024543806413a7ee53be0bb8291785f4735f4b49753d5066821abc38",
+      "logSHA256": "f9036163405a248dc5e912d2b27db35f985de008a17e35fa0aaa1b3d6926f01b",
+      "tests": [
+        {
+          "file": "backup-restore.spec.ts",
+          "id": "9e7f78fb9870223d9a23-6336b65a499219dd1316",
+          "title": "独立数据库和全新浏览器可恢复训练事实并导入带画线录像",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        },
+        {
+          "file": "random-panel-stability.spec.ts",
+          "id": "641f584b53f777651e46-6bd6d2599dc8503a708e",
+          "title": "common controls keep vertical positions across the three random dimensions",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        },
+        {
+          "file": "random-panel-stability.spec.ts",
+          "id": "641f584b53f777651e46-ef9ac66aef25653abda8",
+          "title": "dimension condition slot sits under the dimension group and swaps equal-height content",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        },
+        {
+          "file": "random-panel-stability.spec.ts",
+          "id": "641f584b53f777651e46-fba235012265a39b6044",
+          "title": "random initial cash is standalone while classic keeps the inline preset row and picker order",
+          "status": "expected",
+          "attempts": [
+            {
+              "retry": 0,
+              "status": "passed"
+            }
+          ]
+        }
+      ],
+      "restoration": {
+        "sourceRun": "run-2007eb94-16b5-4a85-98a0-2e847d6298cf",
+        "mainOnlyRun": "run-7d602761-a875-4de8-a3ce-a2a23c446a11",
+        "restoredRun": "run-7beab9a5-a6f2-447f-8848-f970d1616db1",
+        "trainingId": 1,
+        "database": "settled training: SQLite backups of main database and history sidecar in separate restore directories",
+        "mainOnly": {
+          "snapshotId": "fe834e44c3cedd271a1289ad9038771589cf8dd86c059f6816f7d73d5a5e2068",
+          "state": "unavailable",
+          "barsStatus": 503,
+          "retained": [
+            "trades",
+            "drawings"
+          ]
+        },
+        "matched": [
+          "training",
+          "trades",
+          "drawings",
+          "report",
+          "bars"
+        ],
+        "bars": 1040,
+        "recording": "exported gzip imported into empty browser context",
+        "replayDrawings": true,
+        "replayReadOnly": true,
+        "desktopAutomaticArchive": "not exercised"
+      },
+      "receiptSHA256": "fea26c039b4965daa86ee1f9d2e9b53138cfc6d0b90a7fc75fda8fe8f3dfbedf",
+      "visual": [
+        {
+          "name": "backup-restored-replay-dark.png",
+          "sha256": "ea1ccb5991bd73c066550a42a22098084545f422546f3362e2d085116aa25895"
+        },
+        {
+          "name": "backup-restored-replay-light.png",
+          "sha256": "b181d52c30aa803eeb1e188a2633a7991d1ef8ae8968f5768d3eef9e2322766a"
+        }
+      ]
+    }
+  ]
+}

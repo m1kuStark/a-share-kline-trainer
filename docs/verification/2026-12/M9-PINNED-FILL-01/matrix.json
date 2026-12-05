@@ -1,0 +1,35 @@
+{
+  "schema_version": "harness-matrix-v2",
+  "module": "M9-PINNED-FILL-01",
+  "spec_source": "docs/specs/chart/display.md; CHART-SPACE-02-EDGE / SPACE-VISIBILITY; candidate-only follow-up",
+  "rows": [
+    {
+      "id": "PINNED-CLIP-ROWS",
+      "ears": "WHEN a pinned group badge is clipped THE SYSTEM SHALL hide the badge but keep every currently disclosed same-bar same-side execution selectable.",
+      "oracle": "Real B2 pin and keyboard pan at the plot edge; 2 current trades, 0 badges, facts switch and switch back without moving the chart.",
+      "test_ids": [
+        "e2e/chart-space-visibility.spec.ts::hides a partially offscreen candle badge but retains every execution in the ledger"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "PINNED-CLIP-DISCLOSURE",
+      "ears": "WHEN the period changes or replay rewinds with the badge clipped THE SYSTEM SHALL regroup within the selected side and period using only the current frame, removing a missing selection.",
+      "oracle": "Daily/weekly group membership, same-day sale exclusion, rewind removes one sibling or the whole selection.",
+      "test_ids": [
+        "server/test/trade-marker-details.test.ts::re-keys a clipped pinned group on period change so selection can move between the currently disclosed siblings",
+        "server/test/trade-marker-details.test.ts::excludes a withdrawn sibling and opposite-side or other-period fills from a clipped group"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "PINNED-CLIP-RELEASE",
+      "ears": "WHEN the user unpins a clipped group THE SYSTEM SHALL clear the selection and SHALL not reopen its panel just because the badge returns to view.",
+      "oracle": "Click to unpin at the clipped edge; pan back by keyboard with pointer away, verify badge not expanded and no dialog, then deliberately click to reopen.",
+      "test_ids": [
+        "e2e/chart-space-visibility.spec.ts::hides a partially offscreen candle badge but retains every execution in the ledger"
+      ],
+      "status": "covered"
+    }
+  ]
+}

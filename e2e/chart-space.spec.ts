@@ -29,9 +29,54 @@ async function verifySpace(page: Page, browser: Browser, width: number, height: 
     await page.mouse.move(8,8)
     await page.screenshot({path:evidencePath('wicks-zoom-1440.png')})
   }
-  const b=page.locator('.trade-marker-badge[data-side="buy"]'); await expect.poll(() => b.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}),{message:'marker must receive a real pointer'}).toBe(true); await b.focus(); await page.keyboard.press('Enter'); const panel=page.locator('.trade-marker-details'); await expect(panel).toBeVisible(); await expect(panel.locator('.details-list li')).toHaveCount(2)
-  await panel.locator('.details-list button').last().click(); await panel.getByRole('tab',{name:'笔记'}).click(); const note=panel.getByLabel('本次交易笔记'); await note.fill('第二笔：复核成交'); await panel.getByRole('button',{name:'保存笔记'}).click(); await panel.getByRole('button',{name:'关闭',exact:true}).click(); await page.getByRole('button',{name:'主图成交标记'}).click(); await expect(b).toHaveCount(0)
-  const list=page.getByRole('button',{name:'成交与笔记'}); await list.focus(); await page.keyboard.press('Space'); await expect(panel.locator('.details-list li')).toHaveCount(3); await panel.locator('.details-list button').nth(1).click(); await panel.getByRole('tab',{name:'笔记'}).click(); await expect(note).toHaveValue('第二笔：复核成交'); await note.fill('第二笔：已复核'); await panel.getByRole('button',{name:'保存笔记'}).click(); await page.reload(); await list.click(); await panel.locator('.details-list button').nth(1).click(); await panel.getByRole('tab',{name:'笔记'}).click(); await expect(note).toHaveValue('第二笔：已复核'); await page.screenshot({path:evidencePath(`notes-${width}.png`)})
+  const snapshot = await page.request.get(`/api/trainings/${id}`)
+  expect(snapshot.ok()).toBe(true)
+  const trades: Array<{seq:number; date:string; side:string; shares:number}> = (await snapshot.json()).trades
+  expect(trades.map(t => [t.side, t.shares])).toEqual([['buy', 100], ['buy', 200], ['sell', 100]])
+  const [first, second, sale] = trades
+  expect(first.date).toBe(second.date); expect(sale.date).not.toBe(first.date)
+  const b = page.locator('.trade-marker-badge[data-side="buy"][data-count="2"]')
+  const sell = page.locator('.trade-marker-badge[data-side="sell"][data-count="1"]')
+  await expect(b).toHaveText('B2'); await expect(sell).toHaveText('S')
+  await expect(page.getByRole('button', {name:'主图成交标记'})).toHaveCount(0)
+  await expect(page.getByRole('button', {name:'成交与笔记', exact:true})).toHaveCount(0)
+  await expect.poll(() => b.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  }), {message:'marker must receive a real pointer'}).toBe(true)
+  const panel = page.getByRole('dialog', {name:'成交详情'}), facts = panel.locator('.details-facts')
+  const row = (seq:number) => panel.locator('.details-list button').filter({hasText:` · #${seq} · `})
+  const notePath = (seq:number) => `/api/trainings/${id}/trades/${seq}/note`
+  const note = panel.getByLabel('本次交易笔记')
+  async function openSecond(key:'Enter'|'Space') {
+    await b.focus(); await page.keyboard.press(key)
+    await expect(panel).toBeVisible(); await expect(panel.locator('.details-list li')).toHaveCount(2)
+    await expect(row(first.seq)).toHaveAttribute('aria-pressed','true')
+    await row(second.seq).click(); await expect(facts).toContainText(`#${second.seq}`)
+    await panel.getByRole('tab',{name:'笔记'}).click()
+  }
+  async function saveSecond(text:string) {
+    await note.fill(text)
+    const [saved] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === notePath(second.seq) && r.request().method() === 'PUT'),
+      panel.getByRole('button',{name:'保存笔记'}).click(),
+    ])
+    expect(saved.ok()).toBe(true); expect((await saved.json()).note).toBe(text)
+  }
+  await openSecond('Enter'); await saveSecond('第二笔：复核成交')
+  await panel.getByRole('button',{name:'关闭',exact:true}).click()
+  await sell.click(); await expect(panel).toBeVisible()
+  await expect(panel.locator('.details-list li')).toHaveCount(0) // Single sell opens its facts directly.
+  await expect(facts).toContainText(`#${sale.seq}`); await expect(facts).toContainText(sale.date)
+  await expect(facts).toContainText('卖出'); await expect(facts).toContainText(`${sale.shares} 股`)
+  await panel.getByRole('button',{name:'关闭',exact:true}).click()
+  await openSecond('Space'); await expect(note).toHaveValue('第二笔：复核成交'); await saveSecond('第二笔：已复核')
+  await page.reload(); await openSecond('Enter'); await expect(note).toHaveValue('第二笔：已复核')
+  for (const trade of [first, sale]) {
+    const result = await page.request.get(notePath(trade.seq)); expect(result.ok()).toBe(true)
+    expect((await result.json()).note).toBe('')
+  }
+  await page.screenshot({path:evidencePath(`notes-${width}.png`)})
 }
 
 test('shares recovered chart space and reopens the selected note at 1440', async ({page,browser}) => {

@@ -1,0 +1,118 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-language.test.ts (16 tests | 5 failed | 11 skipped) 14ms
+   × LANG-ROUTE provider fallback on a partial builtin keeps the auxiliary axis guard 7ms
+   × LANG-PROVIDER legacy providers keep native parameterized calls without dropping the arguments 3ms
+   × LANG-CACHE reused catalogue reads the current bar prefix and same-length price revision 2ms
+   × LANG-NAMESTYLE style-like indicator names stay callable and malformed postfix colors fail 1ms
+   × LANG-SCALAR positional scalar binding does not require a price bar 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-ROUTE provider fallback on a partial builtin keeps the auxiliary axis guard
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ server/test/formula-language.test.ts:135:63
+    133|   const aux={BAND:{source:'ALT:C;',dialect:'tdx-a-share-v1' as const},…
+    134|   const options={builtinIndicators:partial,auxiliaryFormulas:aux,serie…
+    135|   expect(()=>engine.evaluate('R:BAND.ALT#DAY;',bars,options)).toThrow(…
+       |                                                               ^
+    136|   expect(()=>engine.evaluate('R:Wrap.Value#DAY;',bars,options)).toThro…
+    137|   expect(engine.evaluate('R:BAND.MID#DAY; P:Pure.Value#DAY; A:BAND.ALT…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-PROVIDER legacy providers keep native parameterized calls without dropping the arguments
+Error: 跨公式引用失败：辅助公式 KDJ 未注册（请在 evaluate 的 options.auxiliaryFormulas 中提供其源码）
+ ❯ Interpreter.resolveIndicatorLine web/src/formula-engine/interpreter/Interpreter.ts:279:11
+    277|       );
+    278|     }
+    279|     throw new Error(
+       |           ^
+    280|       `跨公式引用失败：辅助公式 ${indicator} 未注册（请在 evaluate 的 options.auxiliaryFo…
+    281|     );
+ ❯ computeLine web/src/formula-engine/interpreter/Interpreter.ts:238:12
+ ❯ Interpreter.visitPeriodReference web/src/formula-engine/interpreter/Interpreter.ts:239:33
+ ❯ Interpreter.visitExpression web/src/formula-engine/interpreter/Interpreter.ts:213:21
+ ❯ Interpreter.visitOutputDeclaration web/src/formula-engine/interpreter/Interpreter.ts:180:24
+ ❯ Interpreter.visitStatement web/src/formula-engine/interpreter/Interpreter.ts:102:14
+ ❯ Interpreter.visitProgram web/src/formula-engine/interpreter/Interpreter.ts:88:12
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:153:17
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:122:17
+ ❯ server/test/formula-language.test.ts:145:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-CACHE reused catalogue reads the current bar prefix and same-length price revision
+AssertionError: expected [ NaN, NaN, NaN, NaN, NaN, NaN, …(21) ] to have a length of 26 but got 27
+
+- Expected
++ Received
+
+- 26
++ 27
+
+ ❯ server/test/formula-language.test.ts:156:18
+    154|   const read=() => provider.getLine('MACD','DIF',input)!
+    155|   expect(read()).toHaveLength(27); input.pop()
+    156|   expect(read()).toHaveLength(26); expect(read()[25]).toBeCloseTo(7,12)
+       |                  ^
+    157|   input[25].close+=26
+    158|   // EMA(12) incorporates the revision with alpha 2/13; EMA(26) seeds …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-NAMESTYLE style-like indicator names stay callable and malformed postfix colors fail
+ParserError: Parser error at line 1, column 22: Expected expression
+ ❯ Parser.error web/src/formula-engine/parser/Parser.ts:596:12
+    594|   private error(message: string): ParserError {
+    595|     const token = this.peek();
+    596|     return new ParserError(message, token.line, token.column);
+       |            ^
+    597|   }
+    598| }
+ ❯ Parser.parsePrimary web/src/formula-engine/parser/Parser.ts:404:16
+ ❯ Parser.parseUnary web/src/formula-engine/parser/Parser.ts:335:17
+ ❯ Parser.parseMultiplication web/src/formula-engine/parser/Parser.ts:300:21
+ ❯ Parser.parseAddition web/src/formula-engine/parser/Parser.ts:276:21
+ ❯ Parser.parseComparison web/src/formula-engine/parser/Parser.ts:246:21
+ ❯ Parser.parseLogicalAnd web/src/formula-engine/parser/Parser.ts:224:21
+ ❯ Parser.parseLogicalOr web/src/formula-engine/parser/Parser.ts:202:21
+ ❯ Parser.parseExpression web/src/formula-engine/parser/Parser.ts:194:17
+ ❯ Parser.parseOutputDeclaration web/src/formula-engine/parser/Parser.ts:129:24
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-SCALAR positional scalar binding does not require a price bar
+Error: Rate 参数必须是有限的固定数值
+ ❯ web/src/formula-engine/interpreter/Interpreter.ts:234:77
+    232|       const series = this.expectNumberArray(this.visitExpression(expr)…
+    233|       const value = series[0];
+    234|       if (!Number.isFinite(value) || !series.every(v => v === value)) …
+       |                                                                             ^
+    235|       return value;
+    236|     });
+ ❯ Interpreter.visitPeriodReference web/src/formula-engine/interpreter/Interpreter.ts:230:34
+ ❯ Interpreter.visitExpression web/src/formula-engine/interpreter/Interpreter.ts:213:21
+ ❯ Interpreter.visitOutputDeclaration web/src/formula-engine/interpreter/Interpreter.ts:180:24
+ ❯ Interpreter.visitStatement web/src/formula-engine/interpreter/Interpreter.ts:102:14
+ ❯ Interpreter.visitProgram web/src/formula-engine/interpreter/Interpreter.ts:88:12
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:153:17
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:122:17
+ ❯ server/test/formula-language.test.ts:173:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 11 skipped (16)
+   Start at  17:34:16
+   Duration  442ms (transform 225ms, setup 0ms, import 269ms, tests 14ms, environment 0ms)
+

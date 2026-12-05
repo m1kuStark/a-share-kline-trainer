@@ -1,0 +1,32 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-language.test.ts (9 tests | 1 failed | 8 skipped) 8ms
+   × LANG-OFFSET backward references use each disclosed offset and never borrow a later bar 7ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-language.test.ts > LANG-OFFSET backward references use each disclosed offset and never borrow a later bar
+Error: 触发价 must be numeric
+ ❯ Interpreter.expectNumberArray web/src/formula-engine/interpreter/Interpreter.ts:1310:13
+    1308|   private expectNumberArray(value: EvaluatedValue, label: string): num…
+    1309|     if (!this.isNumberArray(value)) {
+    1310|       throw new Error(`${label} must be numeric`);
+       |             ^
+    1311|     }
+    1312|     return value;
+ ❯ Interpreter.visitOutputDeclaration web/src/formula-engine/interpreter/Interpreter.ts:185:31
+ ❯ Interpreter.visitStatement web/src/formula-engine/interpreter/Interpreter.ts:99:14
+ ❯ Interpreter.visitProgram web/src/formula-engine/interpreter/Interpreter.ts:85:12
+ ❯ FormulaEngine.evaluateWithReferenceState web/src/formula-engine/FormulaEngine.ts:153:17
+ ❯ FormulaEngine.evaluate web/src/formula-engine/FormulaEngine.ts:122:17
+ ❯ server/test/formula-language.test.ts:90:41
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 skipped (9)
+   Start at  16:48:05
+   Duration  388ms (transform 201ms, setup 0ms, import 239ms, tests 8ms, environment 0ms)
+

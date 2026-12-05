@@ -1,0 +1,191 @@
+{
+  "original": {
+    "exit": 0,
+    "observation": {
+      "scope": "three independent outputs, not either complete formula",
+      "tableSha256": "5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c",
+      "symbol": "600519",
+      "from": "2025-03-12",
+      "to": "2026-12-01",
+      "bars": 420,
+      "mutation": null,
+      "ok": true,
+      "scoped": {
+        "本机公式B.私列L": {
+          "compared": 416,
+          "bothEmpty": 4,
+          "firstFinite": 5,
+          "printedDifferences": 0,
+          "maskDifferences": 0,
+          "outsideHalf": 0,
+          "first": null
+        },
+        "本机公式B.私列M": {
+          "compared": 411,
+          "bothEmpty": 9,
+          "firstFinite": 10,
+          "printedDifferences": 0,
+          "maskDifferences": 0,
+          "outsideHalf": 0,
+          "first": null
+        },
+        "本机公式C.私列AH": {
+          "compared": 415,
+          "bothEmpty": 5,
+          "firstFinite": 6,
+          "printedDifferences": 0,
+          "maskDifferences": 0,
+          "outsideHalf": 0,
+          "first": null
+        }
+      },
+      "observations": {
+        "本机公式C.私列AF": {
+          "compared": 420,
+          "bothEmpty": 0,
+          "firstFinite": 1,
+          "printedDifferences": 1,
+          "maskDifferences": 0,
+          "outsideHalf": 1,
+          "first": {
+            "date": "2026-01-29",
+            "bar": 219,
+            "kind": "printed",
+            "native": "189534.41",
+            "value": 189534.4
+          }
+        }
+      }
+    }
+  },
+  "cent": {
+    "exit": 1,
+    "observation": {
+      "scope": "three independent outputs, not either complete formula",
+      "tableSha256": "5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c",
+      "symbol": "600519",
+      "from": "2025-03-12",
+      "to": "2026-12-01",
+      "bars": 420,
+      "mutation": "cent",
+      "ok": false,
+      "scoped": {
+        "本机公式B.私列L": {
+          "compared": 416,
+          "bothEmpty": 4,
+          "firstFinite": 5,
+          "printedDifferences": 0,
+          "maskDifferences": 0,
+          "outsideHalf": 0,
+          "first": null
+        },
+        "本机公式B.私列M": {
+          "compared": 411,
+          "bothEmpty": 9,
+          "firstFinite": 10,
+          "printedDifferences": 1,
+          "maskDifferences": 0,
+          "outsideHalf": 1,
+          "first": {
+            "date": "2025-03-25",
+            "bar": 10,
+            "kind": "printed",
+            "native": "1514.57",
+            "value": 1514.58
+          }
+        },
+        "本机公式C.私列AH": {
+          "compared": 415,
+          "bothEmpty": 5,
+          "firstFinite": 6,
+          "printedDifferences": 0,
+          "maskDifferences": 0,
+          "outsideHalf": 0,
+          "first": null
+        }
+      },
+      "observations": {
+        "本机公式C.私列AF": {
+          "compared": 420,
+          "bothEmpty": 0,
+          "firstFinite": 1,
+          "printedDifferences": 1,
+          "maskDifferences": 0,
+          "outsideHalf": 1,
+          "first": {
+            "date": "2026-01-29",
+            "bar": 219,
+            "kind": "printed",
+            "native": "189534.41",
+            "value": 189534.4
+          }
+        }
+      }
+    }
+  },
+  "mask": {
+    "exit": 1,
+    "observation": {
+      "scope": "three independent outputs, not either complete formula",
+      "tableSha256": "5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c",
+      "symbol": "600519",
+      "from": "2025-03-12",
+      "to": "2026-12-01",
+      "bars": 420,
+      "mutation": "mask",
+      "ok": false,
+      "scoped": {
+        "本机公式B.私列L": {
+          "compared": 416,
+          "bothEmpty": 4,
+          "firstFinite": 5,
+          "printedDifferences": 0,
+          "maskDifferences": 0,
+          "outsideHalf": 0,
+          "first": null
+        },
+        "本机公式B.私列M": {
+          "compared": 411,
+          "bothEmpty": 9,
+          "firstFinite": 10,
+          "printedDifferences": 0,
+          "maskDifferences": 0,
+          "outsideHalf": 0,
+          "first": null
+        },
+        "本机公式C.私列AH": {
+          "compared": 415,
+          "bothEmpty": 4,
+          "firstFinite": 6,
+          "printedDifferences": 0,
+          "maskDifferences": 1,
+          "outsideHalf": 0,
+          "first": {
+            "date": "2025-03-12",
+            "bar": 1,
+            "kind": "mask",
+            "native": null,
+            "value": 0
+          }
+        }
+      },
+      "observations": {
+        "本机公式C.私列AF": {
+          "compared": 420,
+          "bothEmpty": 0,
+          "firstFinite": 1,
+          "printedDifferences": 1,
+          "maskDifferences": 0,
+          "outsideHalf": 1,
+          "first": {
+            "date": "2026-01-29",
+            "bar": 219,
+            "kind": "printed",
+            "native": "189534.41",
+            "value": 189534.4
+          }
+        }
+      }
+    }
+  }
+}

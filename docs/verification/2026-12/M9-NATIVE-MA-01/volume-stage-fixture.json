@@ -1,0 +1,22 @@
+{
+  "evidence": "public input; hypothetical stage discrimination only; no native indicator export",
+  "shares": 18953440,
+  "exactLots": 189534.4,
+  "engineOutputs": [
+    [
+      "LOTS",
+      189534.4
+    ],
+    [
+      "ONE",
+      189534.4
+    ],
+    [
+      "FRACT",
+      39.99999999941792
+    ]
+  ],
+  "hypotheticalBinary32Lots": 189534.40625,
+  "hypotheticalFraction": 40.625,
+  "singleLineNoBom": true
+}

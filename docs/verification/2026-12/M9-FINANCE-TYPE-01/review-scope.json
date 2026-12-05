@@ -1,0 +1,66 @@
+{
+  "base": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "anchor": "byte snapshots, not git diff HEAD",
+  "files": {
+    "web/src/formula-engine/marketContext.ts": {
+      "beforeSha256": "d035f71eb82eb6c6531af594b428ac5dc02688e3ef0f1435511ed3df4aeea24b",
+      "afterSha256": "cbf7d63d56046c76c00eef0d4b27af76f5f26502045d20cc0f45d85405b6eb79"
+    },
+    "web/src/formula-engine/capabilities.ts": {
+      "beforeSha256": "be718e55c6a197437beaf398d7ca9285a3177b5874e26e93fcaa5f2ce08da5b1",
+      "afterSha256": "311890157f13bf82186c924f02bbca3b5ef27a20835efc91d8d57dedf0858cd3"
+    },
+    "web/src/formula-engine/interpreter/Interpreter.ts": {
+      "beforeSha256": "2c80bc3877d2de512c5da8e77815661b830f8b254404a61ce1fd46673daad937",
+      "afterSha256": "32aa850a083ade066da634f48be70feacf6d00f79e023cef8ad27cfc5a116d12"
+    },
+    "server/src/formulas/data.ts": {
+      "beforeSha256": "1182f67275b622c44b4756ef42a33f48bd10803fe33f941dd4d66e0c20f91aa7",
+      "afterSha256": "e7cae4cbacd72f462accec9958614295571199500f3ccb9cf4ee0dad392f9574"
+    },
+    "server/src/api.ts": {
+      "beforeSha256": "de3e7ad2ae36a3ac9f7633b650e10f2bb1fa8c6ba0284cdc282d3c5c0e6247ab",
+      "afterSha256": "aa37a2845d95786f48ffd05fa55a39196b8494adaa4d456621b798e8ed69416f"
+    },
+    "web/src/api.ts": {
+      "beforeSha256": "d8d91197424463ae09a7b96d32de3b7cf56238678cc4cce9d1be89ab6e576914",
+      "afterSha256": "36e5319bebab1093591045697fefab62042e397bcd8dc0a2e8718707d8c0ee59"
+    },
+    "web/src/formulaIndicators.ts": {
+      "beforeSha256": "4c64c32dff229f9e1198f5106a860b496ea27c0cb52461ba9a0f32e08e062799",
+      "afterSha256": "5956a5b408e509725dc2087d8f9bc22ba52f9a5f0269e2a40572e01ba470f1ea"
+    },
+    "web/src/views/Training.vue": {
+      "beforeSha256": "842a5a811c8330e973d2b7e22438a7c34ba393267d6c63880786ffa31f6ba443",
+      "afterSha256": "b942f80bda804a91a7cb5a7d59e864c183007c48a1b9a248ee237b0dfdd3125a"
+    },
+    "server/test/formula-finance-type.test.ts": {
+      "beforeSha256": null,
+      "afterSha256": "57e6aff4a8ae3d5a1a26c8f72a7fc4aec86c76d96be31018557fe56e3c36af9b"
+    },
+    "e2e/formula-studio.spec.ts": {
+      "beforeSha256": "d5400c303991f92ca85436e46a03047f9957fd48cd30043e4c987bdcf4b286f9",
+      "afterSha256": "9e229a30838d3d8024874acf01eeb71bc5e12b7f770c367feefec35a48742d8f"
+    },
+    "docs/specs/formulas.md": {
+      "beforeSha256": "821e5caf40e1027a515993150e5f11869a45a067afa97b20e86c7498359cdbe1",
+      "afterSha256": "8e4bfeec25fb9e918f489234b13105d8bb1f99808a2a6632ad1c6f50fd063774"
+    },
+    "docs/engineering/formula-agent-api.md": {
+      "beforeSha256": "1ff308ee860f77a4674979810f455876d2ae279184e9edf710b7b37687b08c8c",
+      "afterSha256": "af3881da8368a2628bfca4f1561678abcc2b01455f9c8244d94d1922bf017240"
+    }
+  },
+  "scopedDiffSha256": "c922766664e20b145962d8a9e7774adeb34ed1d4c3ebab6245872d9ab4750e76",
+  "postDispatchDelta": "Documentation only: replaced the unverified BSE URL with its public 2023-11-17 920 announcement; retained the prior diff and digest.",
+  "reviewRound": 2,
+  "changesSinceRound1": [
+    "web/src/formula-engine/capabilities.ts",
+    "web/src/formulaIndicators.ts",
+    "web/src/views/Training.vue",
+    "server/test/formula-finance-type.test.ts",
+    "e2e/formula-studio.spec.ts",
+    "docs/specs/formulas.md",
+    "docs/engineering/formula-agent-api.md"
+  ]
+}

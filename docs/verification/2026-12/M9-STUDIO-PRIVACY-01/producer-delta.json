@@ -1,0 +1,8 @@
+{
+  "productionFile": "server/src/diagnostics/api.ts",
+  "openingSha": "462df2f485911838d09c50a177a99c776e40f4f75bdd2d56b2d7949f1033cbe6",
+  "currentSha": "65041a2e32eef5cbecc41da021bffb490a0862c6c45f17d68159eae03916e2d7",
+  "addedLines": 18,
+  "stockDateHashOrWitnessLiteralHits": 0,
+  "scope": "only the log producer additions; formulas and quote logic untouched. Witness identity hashes live in tests only."
+}

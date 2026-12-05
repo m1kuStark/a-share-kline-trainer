@@ -1,0 +1,22 @@
+{
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "scopedCodeSha256": "26f4f737d92a2eabc03e0a6f6ee579039b324200bfc6d467db4df929b503929d",
+  "compiledDiagnosticsSha256": "ab800df134a6d89c481bf9afb515a8c47f4be6a1c641a8ba8e1c7fe7da6e8a15",
+  "checkerSha256": "359356be00496b40ed4071ff88909480041c2d4eca5508a2976df311b72e71d1",
+  "sameCandidateVerified": true,
+  "distinctRuns": 6,
+  "localGatesOK": true,
+  "negativeControlVerified": true,
+  "ambientStrictDiagnosticsMatchBaseline": true,
+  "oldSuccessAndFailureLostPrivacy": true,
+  "producerLiteralHits": 0,
+  "taskFilesOriginalMarkerScan": {
+    "files": 96,
+    "zipMembers": 0,
+    "embeddedHtmlZips": 0,
+    "matchingPaths": []
+  },
+  "wholeRepoDocsPassed": false,
+  "releaseOrUserAcceptance": false,
+  "evidenceExit": 0
+}

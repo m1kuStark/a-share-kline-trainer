@@ -1,0 +1,7 @@
+矩阵: 5 行 | covered=3 open(未闭合)=2 RED=0
+测试索引: 2997 用例 + 659 describe 组（工作树）
+
+未闭合行（需补测试或用户拍板）:
+  ○ M9-TDX-CHILD [planned]: WHEN 父进程带另一场预览的保存目录和热切换开关 THE SYSTEM SHALL 让 Journey 的实际服务继续…
+  ○ M9-TDX-ENTRY [planned]: WHEN 候选门禁传入未清洗的空白或交互预览没有指定根 THE SYSTEM SHALL 不把空白解析为工作目录，且预览…
+--strict: 存在 2 个未闭合行，判定失败（不允许"缺绑定仍成功"）

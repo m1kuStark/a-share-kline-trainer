@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import KlineChart from '../components/KlineChart.vue'
 import ReplayCheckpointFacts from './ReplayCheckpointFacts.vue'
 import { checkpointOrders } from '../recording/checkpointOrders'
-import type { Timeframe } from '../api'
+import { getLoadedFormulaLibrary, type Timeframe } from '../api'
 import type { RecordingFile, RecordingGap } from '../recording/types'
 import type { CompactRecordingFile } from '../recording/compactTypes'
 import type { ReplayViewport } from '../recording/replayViewport'
@@ -24,6 +24,8 @@ import {
 } from '../recording/compactReplay'
 import { describeGap, gapCoveringSeq, summarizeGaps } from '../recording/replay'
 import { cycleDirection, nextTimeframe } from '../chartNavigation'
+import { formulaStudioOpen } from '../formulaStudioPanel'
+import { evaluateFormulaChart, formulaCalendarPolicy, formulaChartStatus } from '../formulaIndicators'
 
 // REC-03 按交易日回放：只消费传入的已校验录制（v1 或 v2 紧凑），不依赖服务端训练数据。
 // 倒退/前进/空格=一个已录交易日；观察周期（日/周/月）与播放日期独立，跨日保持；
@@ -53,6 +55,7 @@ const drawingEpoch = ref(0)
 /** 重挂前视窗（含瞬态右侧空隔，REPLAY-VIEWPORT-01）：重挂后按时间戳＋空隔恢复，空白预留不丢 */
 const replayView = ref<ReplayViewport | null>(null)
 const chartRef = ref<InstanceType<typeof KlineChart> | null>(null)
+
 /** CHART-INVERT-01 多空反转（视图层镜像）：回放页同款开关（默认关、不持久化）——
  *  回放按镜像序列重算指标、水印防混淆；纯视图，不改写录像数据 */
 const priceMirror = ref(false)
@@ -68,7 +71,25 @@ const session = computed(() => new DailyReplaySession(compactFile.value))
 const dayCount = computed(() => session.value.dayCount)
 const day = computed(() => session.value.day(dayIndex.value))
 const state = computed(() => session.value.state(dayIndex.value))
-const observation = computed(() => observationBars(state.value, observationTf.value))
+// Account/trades may carry forward when only a new chart was captured. That old snapshot
+// cannot authorize a date for the new observation.
+const formulaCalendar = computed(() => {
+  const step = state.value
+  return formulaCalendarPolicy(step.trainingInStep ? step.training?.training ?? null : null, observationTf.value)
+})
+const observation = computed(() => observationBars(state.value, observationTf.value, formulaCalendar.value.includePeriodEnd))
+// Never fetch formula definitions in a read-only replay. Treat any page-local overlay as an aid, not a recorded fact.
+const replayFormulas = getLoadedFormulaLibrary()
+const formulaLines = computed(() => {
+  const loaded = observation.value
+  if (!loaded || formulaCalendar.value.blocked) return []
+  return evaluateFormulaChart({ contextMode:'replay', bars: loaded.bars, timeframe: loaded.timeframe,
+    publishedLabelOnly: formulaCalendar.value.publishedLabelOnly, formulas: replayFormulas })
+})
+const formulaStatusText = computed(() => [
+  '按本页已加载的公式重算，不属于录像原始数据。',
+  formulaChartStatus(formulaLines.value),
+].filter(Boolean).join(' '))
 const periods = computed(() => availablePeriods(state.value))
 const noCheckpoints = computed(() => compactFile.value.checkpoints.length === 0)
 const gaps = computed(() => compactFile.value.gaps)
@@ -340,6 +361,7 @@ function onBusinessClick(item: BusinessItem, pos: number): void {
 
 // 键盘仲裁与训练页同口径：输入态与组合键不抢；只读回放绝不写成交/编辑图形
 function onKeydown(event: KeyboardEvent): void {
+  if (formulaStudioOpen.value) return
   if (event.isComposing) return
   if ((event.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
   if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -414,6 +436,8 @@ onBeforeUnmount(() => {
             :title="priceMirror ? '多空反转视角：K 线以首根收盘价为轴上下翻转（坐标为镜像值）。多头分析之镜，不是做空信号。点击恢复真实价格' : '多空反转：以首根收盘价为轴镜像翻转全部 K 线（空头视角检验，指标按镜像序列重算）。纯视图，不改写录像数据'"
             @click="priceMirror = !priceMirror"
           >多空反转</button>
+          <span v-if="formulaCalendar.blocked && replayFormulas.some(f => f.enabled)" class="replay-gap-summary" role="status">{{ formulaCalendar.blocked }}</span>
+          <span v-else-if="formulaLines.length" class="replay-gap-summary" :title="formulaStatusText">辅助公式（非录像）</span>
           <span class="replay-event-text" :title="dayText">{{ dayText }}</span>
           <span v-if="dayGap" class="replay-gap" role="alert" :title="describeGap(dayGap)">缺口</span>
           <span v-if="stepGap && stepGap !== dayGap" class="replay-gap" role="alert" :title="describeGap(stepGap)">缺口</span>
@@ -435,6 +459,7 @@ onBeforeUnmount(() => {
             :saved-drawings="state.drawings"
             :replay-view="replayView ?? undefined"
             :price-mirror="priceMirror"
+            :formula-lines="formulaLines"
           />
           <div v-else class="replay-chart-empty">
             <strong>该日期没有图表快照</strong>

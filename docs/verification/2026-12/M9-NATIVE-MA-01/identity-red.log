@@ -1,0 +1,72 @@
+
+ RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
+
+ ❯ server/test/formula-native-ma.test.ts (4 tests | 1 failed) 17ms
+   × TMA-PRINT adds the newest sample first with binary32 inputs, sum and quotient only in the TDX dialect 10ms
+ ❯ server/test/formula-dialect.test.ts (16 tests | 1 failed) 480ms
+   × DIA-PREFIX a lone unfinished period evaluates the helper on each visible prefix 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  server/test/formula-dialect.test.ts > DIA-PREFIX a lone unfinished period evaluates the helper on each visible prefix
+AssertionError: expected { preview: [ [ 1.25, …(1) ] ], …(1) } to deeply equal { preview: [ [ 1.25, 2.15 ] ], …(1) }
+
+- Expected
++ Received
+
+  {
+    "chart": [
+      [
+        1.25,
+-       2.15,
++       2.1500000953674316,
+      ],
+    ],
+    "preview": [
+      [
+        1.25,
+-       2.15,
++       2.1500000953674316,
+      ],
+    ],
+  }
+
+ ❯ server/test/formula-dialect.test.ts:177:113
+    175|   for (const suffix of ['WEEK','MONTH']) for (const n of [1,2]) {
+    176|     const values = [[1.25,2.15].slice(0,n)]
+    177|     expect(await referencePaths(rows.slice(0,n),'1D',definition('主体',`…
+       |                                                                                                                 ^
+    178|   }
+    179| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  server/test/formula-native-ma.test.ts > TMA-PRINT adds the newest sample first with binary32 inputs, sum and quotient only in the TDX dialect
+AssertionError: expected [ 2.1500000953674316, 16777216 ] to deeply equal [ 2.15, 16777217 ]
+
+- Expected
++ Received
+
+  [
+-   2.15,
+-   16777217,
++   2.1500000953674316,
++   16777216,
+  ]
+
+ ❯ server/test/formula-native-ma.test.ts:18:48
+     16|   expect(series('X:MA(C,2);',[16777217,-16777216])).toEqual([NaN,0])
+     17|   // Existing DIA-PREFIX requires MA(X,1) to be the input, not a preci…
+     18|   expect(series('X:MA(C,1);',[2.15,16777217])).toEqual([2.15,16777217])
+       |                                                ^
+     19|   expect(series('X:MA(C,3);',[1,2,2])).toEqual([NaN,NaN,1.666666626930…
+     20|   expect(engine.evaluate('X:MA(C,3);',bars([1,1,16777216])).outputs[0]…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  2 failed | 18 passed (20)
+   Start at  11:31:51
+   Duration  1.13s (transform 561ms, setup 0ms, import 828ms, tests 497ms, environment 0ms)
+

@@ -1,0 +1,33 @@
+{
+  "comparison": "byte digest against pre-task dirty/untracked files + newly dirty paths at same HEAD; ignored build outputs are not source edits",
+  "baseHead": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
+  "baselineArchiveValid": true,
+  "preexistingDirtyFiles": 462,
+  "preservedDirtyFilesOutsideScope": 450,
+  "outsideScopeChanges": [],
+  "changedProtectedInputs": [],
+  "changedHarnessInputs": [],
+  "changedReadOnlyJourneyInputs": [],
+  "changedSinceReview": [],
+  "stateRevision": 341,
+  "activeTask": "M9-DATA-REPORT-01",
+  "deltaOutsideEvidence": [
+    "docs/engineering/formula-agent-api.md",
+    "docs/specs/formulas.md",
+    "docs/work-items/README.md",
+    "docs/work-items/milestones/M9.md",
+    "docs/work-items/tasks/M9-FINANCE-TYPE-01.md",
+    "e2e/formula-studio.spec.ts",
+    "server/src/api.ts",
+    "server/src/formulas/data.ts",
+    "server/test/formula-finance-type.test.ts",
+    "web/src/api.ts",
+    "web/src/formula-engine/capabilities.ts",
+    "web/src/formula-engine/interpreter/Interpreter.ts",
+    "web/src/formula-engine/marketContext.ts",
+    "web/src/formulaIndicators.ts",
+    "web/src/views/Training.vue"
+  ],
+  "productTestSpecDigest": "0968fafff6a754a9f8619ae51092946b416076666b2a289553ae7e02362b40be"
+}

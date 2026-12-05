@@ -1,0 +1,7 @@
+矩阵: 7 行 | covered=5 open(未闭合)=2 RED=0
+测试索引: 3077 用例 + 661 describe 组（工作树）
+
+未闭合行（需补测试或用户拍板）:
+  ○ EVD-EXACT [planned]: WHEN a finite draft falls a fraction outside the inclusive d…
+  ○ EVD-FLAGS [planned]: WHEN named values match but equal-sized trigger sets occur o…
+--strict: 存在 2 个未闭合行，判定失败（不允许"缺绑定仍成功"）

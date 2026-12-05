@@ -267,12 +267,19 @@ export function buildDailyIndex(file: CompactRecordingFile): DailyIndex {
   }
 }
 
+// This field belongs to the live formula projection, not to the recording schema.
+function recordedBar(bar: Bar): Bar {
+  if (bar.periodEndDate === undefined) return bar
+  const { periodEndDate: _unverified, ...recorded } = bar
+  return recorded
+}
+
 /**
  * 从当日「当时已见的日线」聚合周（周一起始）/月K：开=首日开、高=最高、低=最低、收=末日收、
  * 量额求和；键与 server 端 aggregateBars 完全一致（Monday 键 / YYYY-MM）。只吃调用方传入的
  * 当日日线，不含任何未来数据；空输入返回空数组。
  */
-export function aggregateDailyBars(daily: readonly Bar[], timeframe: '1W' | '1M'): Bar[] {
+export function aggregateDailyBars(daily: readonly Bar[], timeframe: '1W' | '1M', includePeriodEnd = false): Bar[] {
   const groups = new Map<string, Bar>()
   for (const bar of daily) {
     let key: string
@@ -285,12 +292,13 @@ export function aggregateDailyBars(daily: readonly Bar[], timeframe: '1W' | '1M'
     }
     const group = groups.get(key)
     if (!group) {
-      groups.set(key, { ...bar, date: key })
+      groups.set(key, { ...recordedBar(bar), date: key, ...(includePeriodEnd ? { periodEndDate: bar.date } : {}) })
       continue
     }
     if (bar.high > group.high) group.high = bar.high
     if (bar.low < group.low) group.low = bar.low
     group.close = bar.close
+    if (includePeriodEnd) group.periodEndDate = bar.date
     group.volume += bar.volume
     group.amount += bar.amount
   }
@@ -329,13 +337,15 @@ export function availablePeriods(state: ReplayDayState): Timeframe[] {
 export function observationBars(
   state: ReplayDayState,
   timeframe: Timeframe,
+  includePeriodEnd = false,
 ): { timeframe: Timeframe; bars: Bar[] } | null {
   if (state.dailyBars) {
     if (timeframe === '1D') return { timeframe, bars: state.dailyBars }
-    return { timeframe, bars: aggregateDailyBars(state.dailyBars, timeframe) }
+    return { timeframe, bars: aggregateDailyBars(state.dailyBars, timeframe, includePeriodEnd) }
   }
   if (state.fallback && state.fallback.timeframe === timeframe) {
-    return { timeframe, bars: state.fallback.bars }
+    // Legacy captures only certify a period key. An extra imported property is not daily evidence.
+    return { timeframe, bars: state.fallback.bars.map(recordedBar) }
   }
   return null
 }

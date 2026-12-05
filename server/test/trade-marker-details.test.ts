@@ -3,6 +3,7 @@ import type { TradeView } from '../../web/src/api'
 import { groupTradeMarkers, type TradeMarkerCluster } from '../../web/src/tradeMarkerLayout'
 import {
   buildListRow,
+  disclosedTradeGroup,
   buildTradeFacts,
   markerKeyOf,
   reduceDetails,
@@ -79,7 +80,7 @@ describe('trade marker details state machine', () => {
     expect(reduceDetails(state, { type: 'outside-pointerdown' })).toEqual(state)
     // 周期切换后聚合重算：同一笔成交落入新聚合，选择与固定都保持
     const weekly: TradeMarkerCluster = { side: 'buy', x: 44, width: 26, count: 3, trades: [...clusterTrades].reverse() }
-    state = reduceDetails(state, { type: 'sync', markers: [weekly], trades: clusterTrades })
+    state = reduceDetails(state, { type: 'sync', markers: [weekly], trades: clusterTrades, timeframe: '1W' })
     expect(state!.selectedSeq).toBe(2)
     expect(state!.markerKey).toBe(markerKeyOf(weekly))
     // 解除固定后恢复普通关闭行为：外部按下关闭
@@ -108,18 +109,45 @@ describe('trade marker details state machine', () => {
   it('a pinned panel keeps the selection when its badge is temporarily offscreen, an open panel closes', () => {
     let state: DetailsPanelState | null = reduceDetails(null, { type: 'activate', marker: cluster, seq: 2 })
     // 标记滚出视口：聚合集合里找不到该笔
-    state = reduceDetails(state, { type: 'sync', markers: [single], trades: clusterTrades })
+    state = reduceDetails(state, { type: 'sync', markers: [single], trades: clusterTrades, timeframe: '1W' })
     expect(state).toBeNull()
     state = reduceDetails(reduceDetails(null, { type: 'activate', marker: cluster, seq: 2 }), { type: 'pin' })
-    expect(reduceDetails(state, { type: 'sync', markers: [single], trades: clusterTrades })).toEqual(state)
+    expect(reduceDetails(state, { type: 'sync', markers: [single], trades: clusterTrades, timeframe: '1W' })).toEqual(state)
+  })
+
+  it('re-keys a clipped pinned group on period change so selection can move between the currently disclosed siblings', () => {
+    const monday = trade(11, '2026-09-07'), tuesday = trade(17, '2026-09-08'), sibling = trade(23, tuesday.date)
+    const opposite = trade(26, tuesday.date, {side:'sell'}), nextWeek = trade(31, '2026-09-14')
+    const trades = [monday, tuesday, sibling, opposite, nextWeek]
+    const hostOf = (period:'1D'|'1W', seq:number) => groupTradeMarkers(trades, period, () => 80, 240)
+      .find(m => m.trades.some(t => t.seq === seq))!
+    const weekly = hostOf('1W', tuesday.seq), daily = hostOf('1D', tuesday.seq)
+    expect(weekly.trades.map(t=>t.seq)).toEqual([11,17,23]); expect(daily.trades.map(t=>t.seq)).toEqual([17,23])
+    let state = reduceDetails(reduceDetails(null, {type:'activate', marker:weekly, seq:tuesday.seq}), {type:'pin'})
+    state = reduceDetails(state, {type:'sync', markers:[], trades, timeframe:'1D'})
+    expect(state).toMatchObject({pinned:true, markerKey:markerKeyOf(daily), selectedSeq:tuesday.seq})
+    state = reduceDetails(state, {type:'select', marker:daily, seq:sibling.seq})
+    expect(state?.selectedSeq).toBe(sibling.seq)
+    expect(reduceDetails(state, {type:'select', marker:daily, seq:opposite.seq})).toEqual(state)
+    expect(reduceDetails(state, {type:'sync', markers:[], trades:[monday,tuesday], timeframe:'1D'})).toBeNull()
+  })
+
+  it('excludes a withdrawn sibling and opposite-side or other-period fills from a clipped group', () => {
+    const active = trade(8, '2026-09-07'), sibling = trade(16, active.date)
+    const opposite = trade(21, active.date, { side:'sell' }), later = trade(29, '2026-09-08')
+    const current = [active, opposite, sibling, later]
+    expect(disclosedTradeGroup(current, '1D', active.seq)?.trades).toEqual([active, sibling])
+    expect(disclosedTradeGroup(current, '1W', sibling.seq)?.trades).toEqual([active, sibling, later])
+    expect(disclosedTradeGroup([active, opposite], '1D', active.seq)?.trades).toEqual([active])
+    expect(disclosedTradeGroup([active, opposite], '1D', sibling.seq)).toBeNull()
   })
 
   it('clears selection and pin immediately when the selected trade no longer exists (replay backwards, training switch)', () => {
     let state: DetailsPanelState | null = reduceDetails(null, { type: 'activate', marker: cluster, seq: 3 })
     state = reduceDetails(state, { type: 'pin' })
-    expect(reduceDetails(state, { type: 'sync', markers: [cluster], trades: clusterTrades.slice(0, 2) })).toBeNull()
+    expect(reduceDetails(state, { type: 'sync', markers: [cluster], trades: clusterTrades.slice(0, 2), timeframe: '1W' })).toBeNull()
     // 未打开时同步是无害空操作
-    expect(reduceDetails(null, { type: 'sync', markers: [], trades: [] })).toBeNull()
+    expect(reduceDetails(null, { type: 'sync', markers: [], trades: [], timeframe: '1D' })).toBeNull()
   })
 })
 
@@ -141,7 +169,7 @@ describe('trade marker details integrate with the accepted rail layout', () => {
     let state = reduceDetails(null, { type: 'activate', marker: markers[0]!, seq: 1 })
     const merged = groupTradeMarkers(clusterTrades, '1W', () => 100, 240)
     expect(merged).toHaveLength(1)
-    state = reduceDetails(state, { type: 'sync', markers: merged, trades: clusterTrades })
+    state = reduceDetails(state, { type: 'sync', markers: merged, trades: clusterTrades, timeframe: '1W' })
     expect(state!.markerKey).toBe(markerKeyOf(merged[0]!))
     expect(state!.selectedSeq).toBe(1)
   })

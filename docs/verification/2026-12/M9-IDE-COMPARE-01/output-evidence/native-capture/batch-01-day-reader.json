@@ -1,0 +1,23 @@
+{
+  "source": "server/src/tdx/dayfile.ts",
+  "sourceSha256": "0eea0e225cc35034bb377e8440e663973d7d8cc6a44db825d782a30143b9c893",
+  "captureManifest": "batch-01-inputs.json",
+  "results": [
+    {
+      "code": "301718",
+      "rows": 29,
+      "differences": []
+    },
+    {
+      "code": "688825",
+      "rows": 85,
+      "differences": [
+        {
+          "date": "2026-07-27",
+          "product": -1304838133,
+          "unsigned": 2990129163
+        }
+      ]
+    }
+  ]
+}

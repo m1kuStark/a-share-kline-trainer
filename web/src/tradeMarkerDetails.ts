@@ -1,5 +1,7 @@
-import type { TradeView } from './api'
-import type { TradeMarkerCluster } from './tradeMarkerLayout'
+import type { Timeframe, TradeView } from './api'
+import { tradePeriodTimestamp, type TradeMarkerCluster } from './tradeMarkerLayout'
+
+type TradeGroup = Pick<TradeMarkerCluster, 'side' | 'trades'>
 
 /** 详情浮层打开来源：hover＝悬停/焦点进入（离开即收）；open＝点击（Esc/关闭/外部按下收） */
 export type DetailsSource = 'hover' | 'open'
@@ -12,8 +14,18 @@ export interface DetailsPanelState {
   selectedSeq: number
 }
 
-export function markerKeyOf(marker: Pick<TradeMarkerCluster, 'side' | 'trades'>): string {
+export function markerKeyOf(marker: TradeGroup): string {
   return `${marker.side}:${marker.trades[0]?.seq ?? -1}`
+}
+
+/** Panning removes pixels, not fills; replay can remove fills. Never cache group members. */
+export function disclosedTradeGroup(trades: readonly TradeView[], timeframe: Timeframe, selectedSeq: number): TradeGroup | null {
+  const selected = trades.find(trade => trade.seq === selectedSeq)
+  if (!selected) return null
+  const timestamp = tradePeriodTimestamp(selected.date, timeframe)
+  if (!Number.isFinite(timestamp)) return null
+  return { side: selected.side, trades: trades.filter(trade =>
+    trade.side === selected.side && tradePeriodTimestamp(trade.date, timeframe) === timestamp) }
 }
 
 /** 双盲进行中优先显示相对日期标签，绝不泄露真实日期 */
@@ -24,7 +36,7 @@ export function tradeDisplayDate(trade: Pick<TradeView, 'date' | 'blindLabel'>):
 export type DetailsEvent =
   | { type: 'preview'; marker: TradeMarkerCluster; seq?: number }
   | { type: 'activate'; marker: TradeMarkerCluster; seq?: number }
-  | { type: 'select'; marker: TradeMarkerCluster; seq: number }
+  | { type: 'select'; marker: TradeGroup; seq: number }
   | { type: 'pin' }
   | { type: 'unpin' }
   | { type: 'note-saved' }
@@ -32,7 +44,7 @@ export type DetailsEvent =
   | { type: 'outside-pointerdown' }
   | { type: 'escape' }
   | { type: 'close' }
-  | { type: 'sync'; markers: readonly TradeMarkerCluster[]; trades: readonly TradeView[] }
+  | { type: 'sync'; markers: readonly TradeMarkerCluster[]; trades: readonly TradeView[]; timeframe: Timeframe }
 
 /** 只读详情浮层状态机：纯函数，组件只派发事件并渲染结果 */
 export function reduceDetails(state: DetailsPanelState | null, event: DetailsEvent): DetailsPanelState | null {
@@ -74,10 +86,11 @@ export function reduceDetails(state: DetailsPanelState | null, event: DetailsEve
       if (!state) return state
       // 选中的成交已不存在（回放后退、训练切换）：立即清选择和固定，不显示缓存中的未来交易
       if (!event.trades.some(item => item.seq === state.selectedSeq)) return null
-      const host = event.markers.find(marker => marker.trades.some(item => item.seq === state!.selectedSeq))
-      // 标记滚出视口：固定面板保留（成交仍是当前事实），未固定的面板关闭
-      if (!host) return state.pinned ? state : null
-      return { ...state, markerKey: markerKeyOf(host) }
+      const host = event.markers.find(marker => marker.trades.some(item => item.seq === state.selectedSeq))
+        ?? (state.pinned ? disclosedTradeGroup(event.trades, event.timeframe, state.selectedSeq) : null)
+      if (!host) return null
+      const key = markerKeyOf(host)
+      return key === state.markerKey ? state : { ...state, markerKey: key }
     }
   }
 }
