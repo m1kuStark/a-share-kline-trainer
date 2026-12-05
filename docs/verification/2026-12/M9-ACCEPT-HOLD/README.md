@@ -48,4 +48,6 @@
 - 合入方式（用户 2026-12-05 拍板）：把分支改动压成**一个提交**（父提交＝main，内容＝脱敏后的最终树），沿用 task/M9-ACCEPT-HOLD 推送；原 23 个本地提交改名留在本机不推送，避免把历史对象里的私有公式名带到 GitHub。远端同名分支此前的提交全部已在 main 中，覆盖它不会丢内容。
 - 提交前修复：pre-commit 的空白检查拦下 `web/src/components/KlineChart.vue:2651` 的行尾空白（4 个空格），已删除该行空格，文件字节 189430 → 189426，其余零改动；未改钩子、未放宽检查。
 - 提交后复跑：提交 8dbfa26 之后在**已提交树**上重跑 `npm run build`（exit 0）、全量服务端测试（226 文件 / 2959 项，exit 0，用时 387.60s）、`npm run test:desktop`（35 文件 / 371 项，exit 0）、`npm run docs:check`（0 errors / 245 warnings）、`npm run docs:status -- --check`（0 errors）。本节收据写入后只增加文档改动，`docs:check` 与 `docs:status -- --check` 在写入后复跑。
-- 推送阻塞（2026-12-05）：`github.com:443` 直连超时或被重置（DNS 把 github.com 解析到 57.155.223.240；改用 20.205.243.166 同样被重置），`api.github.com` 可达；SSH 22 与 443 端口可连但本机密钥未获授权（Permission denied (publickey)）；系统代理项 127.0.0.1:17897 未监听。因此强推同名分支、开 PR、合入 main **尚未执行**；单提交已在本机构造完成，网络恢复后一条命令即可推送。
+- 推送与合入（2026-12-05）：启动 Clash Verge 后系统代理 `127.0.0.1:17897` 生效，`github.com` 恢复可达。强推同名分支（`--force-with-lease` 锁定旧值 `fe09897`）后开 PR #72，三项检查全部通过（docs 45s、pr-policy 27s、verify 3m54s），squash 合入 main：合并提交 `7484656a3e3610c3c3ab613c4712b2c0105026e7`，其树 `97fec3d892d4e263ce3299c98fa15690e9096ffc` 与本轮打包所用树逐字节一致；主检出已快进到该提交。
+- 合入提交正文的 `Task: M9-ACCEPT-HOLD` 未落在行首（换行被吞成字面量 `` `n`n ``），不满足仓库 trailer 的行首格式；main 历史不可改写，由本记录与任务卡 `integration_ref` 以补记方式承接追溯关系。
+- 远端同名分支 `task/M9-ACCEPT-HOLD` 在 PR 合并后被 GitHub 自动删除（仓库开启了合并后自动删除头分支）；本地 `task/M9-ACCEPT-HOLD` 与 `archive/M9-ACCEPT-HOLD-local-20261205` 保留。

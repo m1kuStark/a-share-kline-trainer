@@ -9,7 +9,7 @@
   "state": "active",
   "base_commit": "9215b88b5172cd829e76e4ca8d59ab7335932833",
   "summary": "把 task/M9-ACCEPT-HOLD 上以 v1.3.9 为基线的 M9 可执行公式系统，与 2026-12-05 的训练页/公式工作台界面重构集成进主线并出 1.4.0 本地安装包。推送前已把本机私有公式名与输出列名换成占位符，按文件名读本机原件的测试与证据脚本改为按 sha256 定位。",
-  "next_action": "门禁已在最终树全绿并完成签名提交；单提交（父提交＝main）已在本机构造。推送被网络阻塞：github.com:443 不可达，待网络恢复后强推同名分支、开 PR、合入 main。1.4.0 本地安装包与 SHA256SUMS 已按最终树打包交用户本地安装验收。验收通过前不打 tag、不发布、不移动稳定更新源。",
+  "next_action": "已通过 PR #72 squash 合入 main（合并提交 7484656a3e3610c3c3ab613c4712b2c0105026e7）；1.4.0 本地安装包与 SHA256SUMS 已按同一棵树打包交用户本地安装验收。等待用户验收：验收通过前不打 tag、不发布、不移动稳定更新源。",
   "allowed_paths": [
     "docs/work-items/tasks/M9-ACCEPT-HOLD.md",
     "docs/work-items/README.md",
@@ -52,7 +52,7 @@
   "verification_refs": [
     "docs/verification/2026-12/M9-ACCEPT-HOLD/README.md"
   ],
-  "integration_ref": null,
+  "integration_ref": "7484656a3e3610c3c3ab613c4712b2c0105026e7 (PR #72)",
   "acceptance_ref": null
 }
 ```
