@@ -6,6 +6,7 @@ import {
   type MarketData,
   type StockContext,
 } from '../../../web/src/formula-engine/index'
+import { loadPrivateCorpus, privateCorpusConfigPath } from '../support/privateCorpus'
 
 // M9-03 市场上下文函数族测试（RED 先行）。
 // 独立 oracle 原则：期望值全部为手算内嵌常量（前缀真值表/品种类型枚举/日期对齐
@@ -20,7 +21,9 @@ import {
 //     →NaN（比较为假不崩溃，与跨周期 warmup NaN 同语义）。
 //   · 未注入 StockContext 而调用上下文函数＝人话运行时错误。
 
-const TDX_FORMULA_DIR = process.env.TRAINER_TDX_FORMULA_DIR ?? 'D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式'
+// 私有语料的目录与文件名来自本机配置（不入库）；缺失时相关用例醒目跳过。
+const privateCorpus = loadPrivateCorpus()
+const TDX_FORMULA_DIR = privateCorpus?.tdxFormulaDir ?? ''
 
 /** 手造日线：本地午夜时间戳（与 crossPeriod.test.ts 同约定——对齐按本地日历日） */
 function bar(y: number, m: number, d: number, o: number, h: number, l: number, c: number, v: number, a = 0): MarketData {
@@ -150,18 +153,22 @@ describe('M9-03 market context functions', () => {
     }
   })
 
-  it('supports NOT with NAMELIKE as in the fangliang formula', () => {
-    // 放量解放组合口径：NOT(NAMELIKE('ST'))——主板非 ST 股为 1、ST 股为 0
+  it('supports NOT with NAMELIKE as in the market-context corpus formula', () => {
+    // 实盘组合口径：NOT(NAMELIKE('ST'))——主板非 ST 股为 1、ST 股为 0
     const ok = engine.evaluate("G:NOT(NAMELIKE('ST'));", bars, { stockContext: contextOf({}) })
     expect(ok.outputs[0].data).toEqual(Array(bars.length).fill(1))
     const st = engine.evaluate("G:NOT(NAMELIKE('ST'));", bars, { stockContext: contextOf({ name: 'ST摩登' }) })
     expect(st.outputs[0].data).toEqual(Array(bars.length).fill(0))
   })
 
-  it('replays fangliang formula with mainboard context passing BD gate', () => {
-    const file = join(TDX_FORMULA_DIR, 'my_xg', '放量解放选股_单行粘贴版.txt')
+  it('replays market-context corpus formula with mainboard context passing BD gate', () => {
+    if (!privateCorpus) {
+      console.warn(`[marketContext] 私有语料配置缺失，跳过该用例：${privateCorpusConfigPath()}`)
+      return
+    }
+    const file = join(TDX_FORMULA_DIR, privateCorpus.singleLineFiles.marketContext)
     if (!existsSync(file)) {
-      console.warn(`[marketContext] 放量解放语料缺失，跳过该文件：${file}`)
+      console.warn(`[marketContext] 市场上下文语料缺失，跳过该文件：${file}`)
       return
     }
     const source = readFileSync(file, 'utf8')
@@ -185,7 +192,7 @@ describe('M9-03 market context functions', () => {
     })
     expect(result.drawings.length).toBeGreaterThan(0)
     expect(result.drawings[0].text).toBe('行业酿酒')
-    // 本机公式B-3 形态：字符串链式拼接进变量再消费，不抛错
+    // 私有语料形态：字符串链式拼接进变量再消费，不抛错
     expect(() =>
       engine.evaluate(
         "Z10:=STRCAT(' 行业： ',HYBLOCK);Z11:=STRCAT(Z10,' 地域：');Z21:=STRCAT(Z11,DYBLOCK);X:=1;",

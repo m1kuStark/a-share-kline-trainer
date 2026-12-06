@@ -15,7 +15,7 @@
       "placement": "main",
       "bytes": 7073,
       "lines": 182,
-      "rawSha256": "750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139",
+      "rawSha256": "redacted-private-doc-sha256",
       "parse": {
         "ok": false,
         "error": {
@@ -44,7 +44,7 @@
       "placement": "sub",
       "bytes": 3595,
       "lines": 108,
-      "rawSha256": "ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075",
+      "rawSha256": "redacted-private-doc-sha256",
       "parse": {
         "ok": true
       },
@@ -65,7 +65,7 @@
       "placement": "sub",
       "bytes": 333,
       "lines": 8,
-      "rawSha256": "ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09",
+      "rawSha256": "redacted-private-doc-sha256",
       "parse": {
         "ok": true
       },

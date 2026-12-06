@@ -39,11 +39,11 @@ function syntheticBars(count: number): { bars: FormulaBar[]; dates: string[] } {
 }
 
 describe('M9-04D 内置示例公式 seed', () => {
-  it('真实 QINIU seed 在引擎和服务端保留 DIF25 DEA33 暖机与线性 B1 全零', () => {
+  it('真实内置 seed 在引擎和服务端保留 DIF25 DEA33 暖机与线性 B1 全零', () => {
     const database = freshDatabase()
     try {
       seedBuiltinFormulas(database)
-      const source = builtinRows(database).find(row => row.name === 'QINIU_B1_SUB')!.source
+      const source = builtinRows(database).find(row => row.name === 'MACD_CROSS_SUB')!.source
       const { bars, dates } = syntheticBars(120)
       const linear = bars.map((bar, index) => ({ ...bar, open: index + 1, high: index + 2, low: index, close: index + 1 }))
       const engine = new FormulaEngine().evaluate(source, linear)
@@ -53,7 +53,7 @@ describe('M9-04D 内置示例公式 seed', () => {
       expect(engine.outputs[2].data).toEqual(Array(120).fill(0))
       const server = evaluateOnBars(engineModule, { source, bars: linear, dates, limit: 120 })
       expect(server.ok).toBe(true)
-      if (!server.ok) throw new Error('真实 QINIU seed 求值失败')
+      if (!server.ok) throw new Error('真实内置 seed 求值失败')
       expect(server.outputs.map(line => line.name)).toEqual(['DIF', 'DEA', 'B1'])
       expect(server.outputs[0].data).toEqual([...Array(25).fill(null), ...Array(95).fill(7)])
       expect(server.outputs[1].data).toEqual([...Array(33).fill(null), ...Array(87).fill(7)])
@@ -69,13 +69,13 @@ describe('M9-04D 内置示例公式 seed', () => {
       expect(seedBuiltinFormulas(database)).toBe(3)
       const rows = builtinRows(database)
       expect(rows).toHaveLength(3)
-      expect(rows.map(row => row.name).sort()).toEqual(['MA_BULL_MAIN', 'QINIU_B1_SUB', 'WEEK_MACD_SUB'])
+      expect(rows.map(row => row.name).sort()).toEqual(['MACD_CROSS_SUB', 'MA_BULL_MAIN', 'WEEK_MACD_SUB'])
       expect(rows.every(row => row.builtin === 1)).toBe(true)
       // 内置示例默认停用；用户在设置中开启后，后续初始化保留其选择。
       expect(rows.every(row => row.enabled === 0)).toBe(true)
       expect(rows.find(row => row.name === 'WEEK_MACD_SUB')?.placement).toBe('sub')
       expect(rows.find(row => row.name === 'MA_BULL_MAIN')?.placement).toBe('main')
-      expect(rows.find(row => row.name === 'QINIU_B1_SUB')?.placement).toBe('sub')
+      expect(rows.find(row => row.name === 'MACD_CROSS_SUB')?.placement).toBe('sub')
       for (const row of rows) expect(row.source.length).toBeGreaterThan(0)
 
       database.prepare('UPDATE formulas SET enabled = 1 WHERE name = ?').run('MA_BULL_MAIN')
@@ -84,6 +84,47 @@ describe('M9-04D 内置示例公式 seed', () => {
       expect(reseeded).toHaveLength(3)
       expect(reseeded.find(row => row.name === 'MA_BULL_MAIN')?.enabled).toBe(1)
       expect(reseeded.filter(row => row.name !== 'MA_BULL_MAIN').every(row => row.enabled === 0)).toBe(true)
+    } finally {
+      database.close()
+    }
+  })
+
+  it('内置示例改名迁移：旧内置行按源码就地改名，保留 id 与用户启用选择，且不重复插入', () => {
+    const database = freshDatabase()
+    try {
+      seedBuiltinFormulas(database)
+      const before = builtinRows(database).find(row => row.name === 'MACD_CROSS_SUB')!
+      // 模拟旧版本遗留的内置行：名字已不在当前种子表、源码与现种子一致、用户已启用。
+      // 旧名用中性占位名代替——按源码识别正是为了不把旧名写回仓库。
+      database.prepare('UPDATE formulas SET name = ?, description = ?, enabled = 1 WHERE id = ?')
+        .run('LEGACY_RENAMED_SUB', '旧版描述', before.id)
+      expect(seedBuiltinFormulas(database)).toBe(0)
+      const rows = builtinRows(database)
+      expect(rows).toHaveLength(3)
+      expect(rows.map(row => row.name).sort()).toEqual(['MACD_CROSS_SUB', 'MA_BULL_MAIN', 'WEEK_MACD_SUB'])
+      const after = rows.find(row => row.name === 'MACD_CROSS_SUB')!
+      expect(after.id).toBe(before.id)
+      expect(after.enabled).toBe(1)
+      expect(after.source).toBe(before.source)
+      expect(after.placement).toBe('sub')
+      expect(after.description).toBe(BUILTIN_FORMULAS.find(item => item.name === 'MACD_CROSS_SUB')!.description)
+    } finally {
+      database.close()
+    }
+  })
+
+  it('改名迁移只认内置行：源码相同的用户自建公式不被改名也不被删除', () => {
+    const database = freshDatabase()
+    try {
+      const source = BUILTIN_FORMULAS.find(item => item.name === 'MACD_CROSS_SUB')!.source
+      database.prepare("INSERT INTO formulas (name, description, placement, source, enabled, builtin, created_at, updated_at) VALUES ('用户同名源码', '用户自建', 'main', ?, 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run(source)
+      expect(seedBuiltinFormulas(database)).toBe(3)
+      const user = builtinRows(database).find(row => row.name === '用户同名源码')!
+      expect(user.builtin).toBe(0)
+      expect(user.enabled).toBe(1)
+      expect(user.description).toBe('用户自建')
+      expect(user.placement).toBe('main')
+      expect(builtinRows(database)).toHaveLength(4)
     } finally {
       database.close()
     }

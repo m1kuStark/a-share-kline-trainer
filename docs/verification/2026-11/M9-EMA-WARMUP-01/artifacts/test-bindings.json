@@ -12,11 +12,11 @@
   "FE-EMA-NESTED": [
     "server/test/formula-engine/integration/FormulaEngine.test.ts::evaluates nested EMA3 with four warmup NaNs then the hand values 3 4 5"
   ],
-  "FE-EMA-QINIU-DEA": [
-    "server/test/formula-seed.test.ts::真实 QINIU seed 在引擎和服务端保留 DIF25 DEA33 暖机与线性 B1 全零",
-    "server/test/formula-chart.test.ts::真实 QINIU 图表输出 DIF25 DEA33 后为7且前段null与B1全零"
+  "FE-EMA-内置示例-DEA": [
+    "server/test/formula-seed.test.ts::真实 内置示例 seed 在引擎和服务端保留 DIF25 DEA33 暖机与线性 B1 全零",
+    "server/test/formula-chart.test.ts::真实 内置示例 图表输出 DIF25 DEA33 后为7且前段null与B1全零"
   ],
-  "FE-EMA-QINIU-CROSS": [
-    "server/test/formula-engine/integration/FormulaEngine.test.ts::evaluates the real QINIU wave DEA against independent weights and B1 only at 61 and 93"
+  "FE-EMA-内置示例-CROSS": [
+    "server/test/formula-engine/integration/FormulaEngine.test.ts::evaluates the real 内置示例 wave DEA against independent weights and B1 only at 61 and 93"
   ]
 }

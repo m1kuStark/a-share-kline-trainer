@@ -15,7 +15,7 @@
 
 | # | 缺口 | 侦察实证 | 改动位置 |
 |---|---|---|---|
-| 1 | `!=` 不等运算符（骑牛买3 严格版在用） | lexer 在 `!` 处报 Unexpected character | `lexer/Lexer.ts`（`!` + `=` → NEQ，与既有 `<>` 同 token） |
+| 1 | `!=` 不等运算符（语料块C 严格版在用） | lexer 在 `!` 处报 Unexpected character | `lexer/Lexer.ts`（`!` + `=` → NEQ，与既有 `<>` 同 token） |
 | 2 | 语句级颜色/线型修饰：`X:=expr,COLORRED;`、`表达式,COLORRED;`、`STICKLINE(...),COLORxxx;` | 输出行 `A:MA(...),COLORRED` 已支持，其余语句形态 parse fail | `parser/Parser.ts`＋`parser/ast/nodes.ts`（VariableDeclaration/ExpressionStatement 增可选 style）＋`interpreter/Interpreter.ts`（画线事件挂样式元数据，数值语义不变） |
 | 3 | `DRAWNUMBER(cond,price,number,小数位)` 四参（三参兼容） | 上游仅三参 | `interpreter/Interpreter.ts` |
 | 4 | `BACKSET(X,N)`（条件成立周期起向前 N 周期置 1；未来函数族） | Unknown function | `interpreter/functions/reference.ts`＋注册（interpreter switch / registry / 函数清单） |
@@ -31,9 +31,9 @@
 | # | 能力 | 语义（冻结） | 改动位置 |
 |---|---|---|---|
 | 7 | 跨周期引用 `"MACD.DEA#WEEK"`（带引号）与 `MACD.DIF#MONTH`（裸写） | 两种形态都解析为 `PeriodReference` 节点并参与数值比较；字符串仅当严格匹配 `名.线#周期` 模式才升级（DRAWTEXT 文本等正当字符串用途零回归）；未知周期后缀（如 `#MIN60`）＝人话 ParserError | `lexer/TokenType.ts`＋`lexer/Lexer.ts`（`.`/`#` 两个 token）＋`parser/ast/nodes.ts`（PeriodReference）＋`parser/Parser.ts` |
-| 8 | 周线/月线重采样与广播 | 自然周（周一始，节假日周＝实际交易日聚合）/自然月；每完整周单值广播到该周全部日 bar；**当周（数据末组）未走完按截至当日的部分周聚合、组内随日线推进**（周内重绘属设计内语义；证据＝骑牛买1 注释「WEEKDAY…确保取的是上周五数据」）；`#DAY` 恒等 | `crossPeriod.ts`（`resampleBars`/`broadcastReferenceLine`/`aggregateBars`）＋`interpreter/Interpreter.ts` |
+| 8 | 周线/月线重采样与广播 | 自然周（周一始，节假日周＝实际交易日聚合）/自然月；每完整周单值广播到该周全部日 bar；**当周（数据末组）未走完按截至当日的部分周聚合、组内随日线推进**（周内重绘属设计内语义；证据＝语料块A 注释「WEEKDAY…确保取的是上周五数据」）；`#DAY` 恒等 | `crossPeriod.ts`（`resampleBars`/`broadcastReferenceLine`/`aggregateBars`）＋`interpreter/Interpreter.ts` |
 | 9 | 内置指标引用＝通达信口径 | `MACD.DIF/DEA/MACD`：DIF=EMA(C,12)−EMA(C,26)、DEA=EMA(DIF,9)、柱=2×(DIF−DEA)（复用 vendored `functions/indicators.ts`，其柱体本就 ×2）；裸 `MACD`/`DIF`/`DEA` 标识符＝当前周期内置线（本机公式D形态），**公式局部 `MACD:=` 定义优先**；可经 `options.builtinIndicators` 注入替换 | `crossPeriod.ts`（默认 provider）＋`interpreter/Interpreter.ts`（visitIdentifier 兜底） |
-| 10 | 跨公式引用 `"W144UP.UP#WEEK"` | 注入式注册表：`evaluate(formula, bars, { auxiliaryFormulas: { 名: 源码 } })`；被引公式先在**重采样后的高周期 bar 序列**上求值、取其输出线再广播；递归依赖共享同一引用栈（环＝人话报错、深度上限 8）；未注册/无输出线＝人话错误；缺省 options 时内置指标仍可用系统定义、辅助公式引用报人话错 | `FormulaEngine.ts`（evaluate 第三可选参数＋引用栈递归）＋`interpreter/Context.ts`（resolver 注入与 `getMarketData()`） |
+| 10 | 跨公式引用 `"AUX.UP#WEEK"` | 注入式注册表：`evaluate(formula, bars, { auxiliaryFormulas: { 名: 源码 } })`；被引公式先在**重采样后的高周期 bar 序列**上求值、取其输出线再广播；递归依赖共享同一引用栈（环＝人话报错、深度上限 8）；未注册/无输出线＝人话错误；缺省 options 时内置指标仍可用系统定义、辅助公式引用报人话错 | `FormulaEngine.ts`（evaluate 第三可选参数＋引用栈递归）＋`interpreter/Context.ts`（resolver 注入与 `getMarketData()`） |
 
 边界与披露（M9-02 实现口径）：
 - 复权属数据层职责，引擎收到的行情序列原样参与重采样（root 预判定）。
@@ -50,7 +50,7 @@
 |---|---|---|---|
 | 11 | StockContext 注入 | `evaluate(formula, bars, { stockContext })` 注入被评估证券上下文（code/name/industry/industryIndexBars/regionName/conceptName/styleName）；未注入而调上下文函数＝人话运行时错误（引擎独立使用可测） | `crossPeriod.ts`（options 增字段）＋`FormulaEngine.ts`（接线）＋`interpreter/Context.ts`（注入） |
 | 12 | `FINANCE(3)` 品种类型 | 按代码前缀派生常数序列：60/00→1 沪深主板（工作区既有口径）；688/689→3 科创板、300/301→2 创业板、4/8/92 前缀→4 北交所（非主板值＝proposed_default，速查表无记载，可经 `<>1` 剔除）；**其余 FINANCE 编号＝显式未实现人话错误，不返回假值**；无法识别前缀同样报错 | `marketContext.ts`（`boardTypeOfCode`）＋`interpreter/Interpreter.ts` |
-| 13 | `NAMELIKE(s)`/`CODELIKE(s)` | 名称/代码**前缀**匹配布尔常数序列（通达信口径）；参数须字符串字面量；`NOT(NAMELIKE('ST'))` 组合可用（放量解放公式口径） | `marketContext.ts`（`prefixMatchSeries`）＋`interpreter/Interpreter.ts` |
+| 13 | `NAMELIKE(s)`/`CODELIKE(s)` | 名称/代码**前缀**匹配布尔常数序列（通达信口径）；参数须字符串字面量；`NOT(NAMELIKE('ST'))` 组合可用（语料块I 公式口径） | `marketContext.ts`（`prefixMatchSeries`）＋`interpreter/Interpreter.ts` |
 | 14 | `HYBLOCK` 行业名 | 返回所属行业名字符串常数（`industry.name`）；无行业数据＝人话错误。同族 `DYBLOCK`/`GNBLOCK`/`FGBLOCK`（地域/概念/风格，取上下文可选字段，缺失＝人话错误）——本机公式B-3 语料依赖 | `marketContext.ts`（`marketBlockName`）＋`interpreter/Interpreter.ts` |
 | 15 | `HY_INDEXC/O/H/L/V/A` | 行业指数收/开/高/低/量/额序列，**按股票日线日历日对齐**（本地日历日键，与跨周期周/月分组同约定）：指数缺该日→NaN（比较为假不崩溃，与 warmup NaN 同语义）；股票轴外的指数日被忽略；**对齐错位＝缺陷**（变异必杀）；未注入 industryIndexBars＝人话错误 | `marketContext.ts`（`alignIndexField`/`localDateKey`）＋`interpreter/Interpreter.ts` |
 | 16 | 裸标识符形态 | `CCC:=HY_INDEXC;`、`STRCAT('行业',HYBLOCK)` 等无括号用法＝Identifier 兜底解析（用户变量优先，规则同 M9-02 裸 MACD 线） | `interpreter/Interpreter.ts`（visitIdentifier） |
@@ -68,7 +68,7 @@
 
 SMA 的逆序求和、`2/(N+1)` 系数及后续递推保持原运算，因此没有前导 NaN 的连续有效输入逐项保持原数值。内部 NaN 不被跨过或重启；Infinity 不被过滤，其后仍按原生算术传播。此补丁不定义空洞恢复策略，不修改其他 EMA helper、内置 MACD、CROSS/IF 或示例源码。
 
-嵌套 `EMA(EMA(CLOSE,3),3)` 在 CLOSE=1..7 时前四项为空，随后为 3/4/5。实际 QINIU 种子因此可以完成 DIF→DEA 的两次暖机；产品整批、图表视觉及包验收仍由 M9 后继验证负责。批准来源和验证事实见[任务卡](../../../docs/work-items/tasks/M9-EMA-WARMUP-01.md)及其 verification 入口。
+嵌套 `EMA(EMA(CLOSE,3),3)` 在 CLOSE=1..7 时前四项为空，随后为 3/4/5。实际内置示例种子因此可以完成 DIF→DEA 的两次暖机；产品整批、图表视觉及包验收仍由 M9 后继验证负责。批准来源和验证事实见[任务卡](../../../docs/work-items/tasks/M9-EMA-WARMUP-01.md)及其 verification 入口。
 
 ## 独立数值参数（M9-PARAMETERS-01）
 

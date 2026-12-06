@@ -3,7 +3,7 @@
 - PR head：b01632aadc62f0b7c8879f2b6e8ce8ed9a9bb1c6。
 - Source checks run 44140361177，首次运行完成；required docs / verify / pr-policy 全部 SUCCESS。未观测到 CI 自动基础设施重试；worker 未触发重试。
 - 日志摘要：server 188 文件、2654 passed；desktop 34 文件、369 passed，共 3023。
-- 云端语料边界：crossPeriod 实盘公式缺失；corpus-smoke 缺 23 块及 2 个单行文件，7 个用例逐条提前返回；marketContext 缺放量解放单行公式。共 9 条显式语料绕过日志。框架全通过摘要不等于断言体全部执行，完整语料仍以本地正式 3023 项收据为准。
+- 云端语料边界：crossPeriod 实盘公式缺失；corpus-smoke 缺 23 块及 2 个单行文件，7 个用例逐条提前返回；marketContext 缺语料块I单行公式。共 9 条显式语料绕过日志。框架全通过摘要不等于断言体全部执行，完整语料仍以本地正式 3023 项收据为准。
 - test-results.json 未生成，上传步骤明确无文件，下载无可用 artifact。计数依据为完整原始 job 日志。docs 使用 TRAINER_DOCS_ALLOW_MISSING_STATE=1。
 - 合并：2026-11-17T17:50:28Z；main df6cedd82fa3fe591615724259f83d16f6bb70fa。
 - Dependabot #48 自动 fixed：2026-11-17T17:50:36Z，dismissed_at=null。全分页开放告警 0 条。

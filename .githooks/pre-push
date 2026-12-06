@@ -1,3 +1,6 @@
 #!/bin/sh
 # 禁止直推 main；并给出分支命名提示。真正的强制边界是 main Ruleset。
-node scripts/git/check-push.mjs
+# 第二个门禁拦住私人公式内容：词表在本机 .git/info/privacy-deny.json，不入库。
+input=$(cat)
+printf '%s\n' "$input" | node scripts/git/check-push.mjs || exit 1
+printf '%s\n' "$input" | node scripts/git/check-privacy.mjs || exit 1

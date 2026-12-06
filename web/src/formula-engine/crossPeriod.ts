@@ -8,7 +8,7 @@
  * - The trailing (current) week is aggregated as-of each day when the week is
  *   not finished: within the trailing group, bar i sees the weekly bar built
  *   from that week's days up to and including i (in-week repaint is by design;
- *   evidence: 骑牛买1 comment「WEEKDAY…确保取的是上周五数据」).
+ *   evidence: 语料块A comment「WEEKDAY…确保取的是上周五数据」).
  * - Complete weeks each broadcast one value to all of their daily bars.
  * - Months are natural calendar months (same trailing rule).
  * - Builtin indicator references follow TDX MACD convention:

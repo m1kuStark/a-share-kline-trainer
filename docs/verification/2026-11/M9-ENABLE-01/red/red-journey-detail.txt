@@ -12,7 +12,7 @@ Running 5 tests using 1 worker
   x  3 e2e\formula-enable.spec.ts:122:3 › 公式启停：内置 WEEK_MACD_SUB 按预设位置显示、刷新和停用 (10.4s)
 (node:74388) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  x  4 e2e\formula-enable.spec.ts:122:3 › 公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用 (10.6s)
+  x  4 e2e\formula-enable.spec.ts:122:3 › 公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用 (10.6s)
 (node:65560) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
   x  5 e2e\formula-enable.spec.ts:167:1 › 公式启停：保存失败显示错误并清除上次成功提示 (25.6s)
@@ -72,7 +72,7 @@ Running 5 tests using 1 worker
 
     Error Context: .runs\run-59e8bc10-9892-412f-9a5c-4fda6828f7d4\artifacts\test-results\formula-enable-公式启停：内置-WEEK-MACD-SUB-按预设位置显示、刷新和停用\error-context.md
 
-  4) e2e\formula-enable.spec.ts:122:3 › 公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用 ─────────────────────────
+  4) e2e\formula-enable.spec.ts:122:3 › 公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用 ─────────────────────────
 
     Error: expect(received).toBe(expected) // Object.is equality
 
@@ -88,7 +88,7 @@ Running 5 tests using 1 worker
       139 |     expect(payload).not.toHaveProperty('name')
         at C:\Users\Stark_Du666\.codex\worktrees\m9-enable-01\a-share-kline-trainer\e2e\formula-enable.spec.ts:136:31
 
-    Error Context: .runs\run-59e8bc10-9892-412f-9a5c-4fda6828f7d4\artifacts\test-results\formula-enable-公式启停：内置-QINIU-B1-SUB-按预设位置显示、刷新和停用\error-context.md
+    Error Context: .runs\run-59e8bc10-9892-412f-9a5c-4fda6828f7d4\artifacts\test-results\formula-enable-公式启停：内置-内置示例-B1-SUB-按预设位置显示、刷新和停用\error-context.md
 
   5) e2e\formula-enable.spec.ts:167:1 › 公式启停：保存失败显示错误并清除上次成功提示 ─────────────────────────────────────
 
@@ -121,5 +121,5 @@ Running 5 tests using 1 worker
     e2e\formula-enable.spec.ts:72:1 › 公式启停：自定义创建停用、开启与停用保存后刷新仍保持 ───────────────────────────────────
     e2e\formula-enable.spec.ts:122:3 › 公式启停：内置 MA_BULL_MAIN 按预设位置显示、刷新和停用 ──────────────────────────
     e2e\formula-enable.spec.ts:122:3 › 公式启停：内置 WEEK_MACD_SUB 按预设位置显示、刷新和停用 ─────────────────────────
-    e2e\formula-enable.spec.ts:122:3 › 公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用 ──────────────────────────
+    e2e\formula-enable.spec.ts:122:3 › 公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用 ──────────────────────────
     e2e\formula-enable.spec.ts:167:1 › 公式启停：保存失败显示错误并清除上次成功提示 ──────────────────────────────────────

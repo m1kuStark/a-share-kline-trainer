@@ -212,7 +212,7 @@
           "column": 1
         },
         {
-          "title": "公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用",
+          "title": "公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用",
           "ok": false,
           "tags": [],
           "tests": [
@@ -257,7 +257,7 @@
                     {
                       "name": "error-context",
                       "contentType": "text/markdown",
-                      "path": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\run-6698a681-156b-49c2-956f-edc72f314b56\\artifacts\\test-results\\formula-enable-公式启停：内置-QINIU-B1-SUB-按预设位置显示、刷新和停用\\error-context.md"
+                      "path": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\run-6698a681-156b-49c2-956f-edc72f314b56\\artifacts\\test-results\\formula-enable-公式启停：内置-内置示例-B1-SUB-按预设位置显示、刷新和停用\\error-context.md"
                     }
                   ],
                   "errorLocation": {

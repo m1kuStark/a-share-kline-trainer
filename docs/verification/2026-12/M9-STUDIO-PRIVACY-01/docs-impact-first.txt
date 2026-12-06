@@ -238,7 +238,7 @@ ERROR task:M9-STUDIO-PRIVACY-01: 超出 allowed_paths 范围：docs/verification
 ERROR task:M9-STUDIO-PRIVACY-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-IDE-01/studio-light.png
 ERROR task:M9-STUDIO-PRIVACY-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-IDE-01/studio-missing-clock.png
 ERROR task:M9-STUDIO-PRIVACY-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-IDE-01/studio-witness.json
-ERROR task:M9-STUDIO-PRIVACY-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-IDE-01/studio-zhixing-chart.png
+ERROR task:M9-STUDIO-PRIVACY-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-IDE-01/studio-private-chart.png
 ERROR task:M9-STUDIO-PRIVACY-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-IDE-01/test-ids-final.log
 ERROR task:M9-STUDIO-PRIVACY-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-IDE-01/test-ids.log
 ERROR task:M9-STUDIO-PRIVACY-01: 超出 allowed_paths 范围：docs/verification/2026-12/M9-IDE-01/typecheck.log

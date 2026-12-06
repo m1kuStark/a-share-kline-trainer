@@ -32,8 +32,8 @@ export const BUILTIN_FORMULAS: readonly BuiltinFormulaSeed[] = [
     source: 'MA5:MA(CLOSE,5);\nMA10:MA(CLOSE,10);\nMA20:MA(CLOSE,20);\nMA60:MA(CLOSE,60);',
   },
   {
-    name: 'QINIU_B1_SUB',
-    description: '内置示例：骑牛 B1 金叉信号（DIF/DEA 金叉输出 1，副图）',
+    name: 'MACD_CROSS_SUB',
+    description: '内置示例：MACD 金叉信号（DIF/DEA 金叉输出 1，副图）',
     placement: 'sub',
     source: 'DIF:EMA(CLOSE,12)-EMA(CLOSE,26);\nDEA:EMA(DIF,9);\nB1:IF(CROSS(DIF,DEA),1,0);',
   },
@@ -45,9 +45,21 @@ export function seedBuiltinFormulas(database: DatabaseSync, now = new Date().toI
   const insert = database.prepare(
     'INSERT INTO formulas (name, description, placement, source, enabled, builtin, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 1, ?, ?)',
   )
+  // PRIVACY-REMOVE-01：内置示例改名后，旧库会留下一条「源码相同、名字已不在种子表」的内置行。
+  // 就地改名而不是删行重插：保留 id（图表指标键 FORMULA_<id>_<index> 不变）与用户已保存的启用选择。
+  // 旧名不写进代码——按「内置 + 源码与当前种子完全一致 + 名字不在种子表」识别，避免二次泄露。
+  const builtinsWithSource = database.prepare('SELECT id, name FROM formulas WHERE builtin = 1 AND source = ? ORDER BY id')
+  const rename = database.prepare('UPDATE formulas SET name = ?, description = ?, placement = ?, updated_at = ? WHERE id = ?')
+  const seedNames = new Set(BUILTIN_FORMULAS.map(formula => formula.name.toLowerCase()))
   let inserted = 0
   for (const formula of BUILTIN_FORMULAS) {
     if (exists.get(formula.name)) continue
+    const stale = (builtinsWithSource.all(formula.source) as unknown as Array<{ id: number; name: string }>)
+      .find(row => !seedNames.has(row.name.toLowerCase()))
+    if (stale) {
+      rename.run(formula.name, formula.description, formula.placement, now, stale.id)
+      continue
+    }
     insert.run(formula.name, formula.description, formula.placement, formula.source, now, now)
     inserted += 1
   }

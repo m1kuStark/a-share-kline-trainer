@@ -17,7 +17,7 @@ describe('M9 EMA composition regression', () => {
     expect(result.outputs[0].data).toEqual([NaN, NaN, NaN, NaN, 3, 4, 5]);
   });
 
-  it('evaluates the real QINIU wave DEA against independent weights and B1 only at 61 and 93', () => {
+  it('evaluates the real builtin wave DEA against independent weights and B1 only at 61 and 93', () => {
     const closes = Array.from({ length: 120 }, (_, index) => 50 + 10 * Math.sin(index / 5) + 0.05 * index);
     // Independent closed-form weights, with explicit approved seed indexes.
     // No production EMA, helper or recurrence is used to calculate expected.
@@ -39,7 +39,7 @@ describe('M9 EMA composition regression', () => {
     const slow = weightedOracle(closes, 26, 25);
     const dif = fast.map((value, index) => value - slow[index]);
     const dea = weightedOracle(dif, 9, 33);
-    const source = BUILTIN_FORMULAS.find(item => item.name === 'QINIU_B1_SUB')!.source;
+    const source = BUILTIN_FORMULAS.find(item => item.name === 'MACD_CROSS_SUB')!.source;
     const result = new FormulaEngine().evaluate(source, barsFor(closes));
     expect(result.outputs.map(line => line.name)).toEqual(['DIF', 'DEA', 'B1']);
     const actualDea = result.outputs.find(line => line.name === 'DEA')!.data;

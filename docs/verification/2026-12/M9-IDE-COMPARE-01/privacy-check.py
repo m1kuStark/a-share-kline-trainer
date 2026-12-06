@@ -12,7 +12,7 @@ def locate(directory, digest):
 p=argparse.ArgumentParser();p.add_argument('--original',action='store_true');p.add_argument('paths',nargs='+');args=p.parse_args()
 markers=[]
 if args.original:
-    source=locate(os.environ['M9_COMPARE_WITNESS_DIR'],'ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09').decode('gb18030').strip()
+    source=locate(os.environ['M9_COMPARE_WITNESS_DIR'],'redacted-private-doc-sha256').decode('gb18030').strip()
     markers.extend([line.strip() for line in source.splitlines() if len(line.strip())>=24]);assert markers
 else:
     markers=[os.environ['M9_REPORT_CANARY']];assert len(markers[0])>=16

@@ -163,28 +163,28 @@ test('弹层清单只含用户目录，勾选即生效且同一时刻仅一个�
   await seedRecording(page, 'list-1')
   await seedRecording(page, 'list-2')
   await expect(page.locator('[data-recording-source="imported"] .recording-history-item')).toHaveCount(2)
-  await createCollectionAtBar(page, '骑牛1买训练')
-  await createCollectionAtBar(page, '假阴真阳')
+  await createCollectionAtBar(page, '训练目录甲')
+  await createCollectionAtBar(page, '训练目录乙')
   const popover = await openArchivePopover(page)
   await expect(popover.getByRole('heading', { name: '加入目录' })).toBeVisible()
   // 清单绝不含内置收藏（用户否决理由一：星标是收藏唯一写入口）
   await expect(popover.getByRole('checkbox')).toHaveCount(2)
   await expect(popover.getByRole('checkbox', { name: '收藏' })).toHaveCount(0)
   // 勾选即生效（乐观更新）：加入两目录，计数同步
-  await popover.getByRole('checkbox', { name: '骑牛1买训练' }).check()
-  await expect(collectionChip(page, '骑牛1买训练')).toContainText('(1)')
-  await popover.getByRole('checkbox', { name: '假阴真阳' }).check()
-  await expect(collectionChip(page, '假阴真阳')).toContainText('(1)')
+  await popover.getByRole('checkbox', { name: '训练目录甲' }).check()
+  await expect(collectionChip(page, '训练目录甲')).toContainText('(1)')
+  await popover.getByRole('checkbox', { name: '训练目录乙' }).check()
+  await expect(collectionChip(page, '训练目录乙')).toContainText('(1)')
   // 取消勾选即移出
-  await popover.getByRole('checkbox', { name: '骑牛1买训练' }).uncheck()
-  await expect(collectionChip(page, '骑牛1买训练')).toContainText('(0)')
-  await expect(collectionChip(page, '假阴真阳')).toContainText('(1)')
+  await popover.getByRole('checkbox', { name: '训练目录甲' }).uncheck()
+  await expect(collectionChip(page, '训练目录甲')).toContainText('(0)')
+  await expect(collectionChip(page, '训练目录乙')).toContainText('(1)')
   await page.keyboard.press('Escape')
   // 同一时刻仅一个浮层（开新关旧）：行级弹层开着时打开目录 chip 管理菜单 → 弹层关闭、全场仅剩一个浮层
   await openArchivePopover(page)
-  const wrap = page.locator('.collection-chip-wrap').filter({ hasText: '骑牛1买训练' })
+  const wrap = page.locator('.collection-chip-wrap').filter({ hasText: '训练目录甲' })
   await wrap.hover()
-  await wrap.getByRole('button', { name: '管理目录：骑牛1买训练' }).click()
+  await wrap.getByRole('button', { name: '管理目录：训练目录甲' }).click()
   await expect(page.locator('.chip-menu')).toBeVisible()
   await expect(page.locator('.archive-popover')).toHaveCount(0)
   await expect(page.locator('.anchored-popover')).toHaveCount(1)
@@ -192,8 +192,8 @@ test('弹层清单只含用户目录，勾选即生效且同一时刻仅一个�
   await expect(page.locator('.chip-menu')).toHaveCount(0)
   // 另一行打开弹层：锚定该行，清单勾选状态与该行成员关系一致（第二行未加入任何目录）
   const popover1 = await openArchivePopover(page, 1)
-  await expect(popover1.getByRole('checkbox', { name: '假阴真阳' })).not.toBeChecked()
-  await expect(popover1.getByRole('checkbox', { name: '骑牛1买训练' })).not.toBeChecked()
+  await expect(popover1.getByRole('checkbox', { name: '训练目录乙' })).not.toBeChecked()
+  await expect(popover1.getByRole('checkbox', { name: '训练目录甲' })).not.toBeChecked()
 })
 
 test('弹层关闭语义与焦点返回，Esc 点外部与再点触发按钮均可关闭', async ({ page }) => {
@@ -448,11 +448,11 @@ test('全部导出携带收藏结构，合并包导入并集合并，删除录�
   await seedRecording(page, 'merge-1')
   await seedRecording(page, 'merge-2')
   await expect(page.locator('[data-recording-source="imported"] .recording-history-item')).toHaveCount(2)
-  await createCollectionAtBar(page, '骑牛1买训练')
+  await createCollectionAtBar(page, '训练目录甲')
   // 第一条弹层归档进目录；第二条星标进收藏
   const popover = await openArchivePopover(page)
-  await popover.getByRole('checkbox', { name: '骑牛1买训练' }).check()
-  await expect(collectionChip(page, '骑牛1买训练')).toContainText('(1)')
+  await popover.getByRole('checkbox', { name: '训练目录甲' }).check()
+  await expect(collectionChip(page, '训练目录甲')).toContainText('(1)')
   await page.keyboard.press('Escape')
   await page.locator('[data-recording-source="imported"] .recording-history-item').nth(1).getByRole('button', { name: '加入收藏' }).click()
   await expect(collectionChip(page, '收藏')).toContainText('(1)')
@@ -467,10 +467,10 @@ test('全部导出携带收藏结构，合并包导入并集合并，删除录�
   expect(bundle.collections.type).toBe('recording-collections-manifest')
   expect(bundle.collections.collections).toEqual(expect.arrayContaining([
     { name: '收藏', kind: 'builtin' },
-    { name: '骑牛1买训练', kind: 'user' },
+    { name: '训练目录甲', kind: 'user' },
   ]))
   const memberNames = bundle.collections.members.map((member: { collectionName: string }) => member.collectionName)
-  expect(memberNames).toEqual(expect.arrayContaining(['收藏', '骑牛1买训练']))
+  expect(memberNames).toEqual(expect.arrayContaining(['收藏', '训练目录甲']))
   expect(bundle.collections.members.every((member: { recordingKey: string }) => /^imported:/.test(member.recordingKey))).toBe(true)
   // 切换安装命名空间（模拟新机器）：预置同名目录且已有一名既有成员（并集不丢的对照）
   namespace = 'rec-collect2-k'
@@ -478,10 +478,10 @@ test('全部导出携带收藏结构，合并包导入并集合并，删除录�
   await openLibrary(page)
   await expect(page.locator('.recording-history-item')).toHaveCount(0)
   await seedRecording(page, 'merge-3')
-  await createCollectionAtBar(page, '骑牛1买训练')
+  await createCollectionAtBar(page, '训练目录甲')
   const popover3 = await openArchivePopover(page)
-  await popover3.getByRole('checkbox', { name: '骑牛1买训练' }).check()
-  await expect(collectionChip(page, '骑牛1买训练')).toContainText('(1)')
+  await popover3.getByRole('checkbox', { name: '训练目录甲' }).check()
+  await expect(collectionChip(page, '训练目录甲')).toContainText('(1)')
   await page.keyboard.press('Escape')
   // 导入带结构的合并包：录像恢复＋目录与成员合并
   await page.getByLabel('导入录制', { exact: true }).setInputFiles(bundlePath)
@@ -489,22 +489,22 @@ test('全部导出携带收藏结构，合并包导入并集合并，删除录�
   await expect(page.getByRole('status').filter({ hasText: '收藏目录已合并' })).toBeVisible()
   await expect(page.locator('[data-recording-source="imported"] .recording-history-item')).toHaveCount(3)
   // 重名目录并集：既有成员（merge-3）不丢，导入成员（merge-1）并入；内置收藏成员随包恢复
-  await expect(collectionChip(page, '骑牛1买训练')).toContainText('(2)')
+  await expect(collectionChip(page, '训练目录甲')).toContainText('(2)')
   await expect(collectionChip(page, '收藏')).toContainText('(1)')
   // 删除录像→成员关系级联消失：目录视图下删掉一名目录成员（计数 2→1、总清单 3→2）
-  await collectionChip(page, '骑牛1买训练').click()
+  await collectionChip(page, '训练目录甲').click()
   await expect(page.locator('.recording-history-item')).toHaveCount(2)
   await page.locator('.recording-history-item').first().getByRole('button', { name: '删除录像' }).click()
   await page.getByRole('alertdialog', { name: '确认删除录像' }).getByRole('button', { name: '确认删除', exact: true }).click()
   await expect(page.locator('.recording-history-item')).toHaveCount(1)
   await collectionChip(page, '全部').click()
   await expect(page.locator('.recording-history-item')).toHaveCount(2)
-  await expect(collectionChip(page, '骑牛1买训练')).toContainText('(1)')
+  await expect(collectionChip(page, '训练目录甲')).toContainText('(1)')
   await expect(collectionChip(page, '收藏')).toContainText('(1)')
   // 重载后成员关系持久（IndexedDbCollectionStorage 真实浏览器存取）
   await page.reload()
   await openLibrary(page)
-  await expect(collectionChip(page, '骑牛1买训练')).toContainText('(1)')
+  await expect(collectionChip(page, '训练目录甲')).toContainText('(1)')
   await expect(collectionChip(page, '收藏')).toContainText('(1)')
   await page.screenshot({ path: evidencePath('rec-collect2-cascade-persist.png') })
 })

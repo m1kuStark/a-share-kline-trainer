@@ -31,3 +31,23 @@ docs/verification/**/logs/
 docs/verification/**/gates.jsonl
 # M9-IDE-COMPARE-01 keeps its run receipts in output-evidence/, which the output-*/ rule above would ignore.
 !docs/verification/**/output-evidence/
+# ── 个人私有公式：绝不入库 ─────────────────────────────
+# 私有原件在仓库外（工作区 tdx/选股公式）。以下规则只防止将来误拷贝后静默入库；
+# 对已跟踪文件无效，历史泄露需在前向删除/脱敏 PR 中处理。
+/tdx/
+**/tdx/选股公式/
+*.tn6
+*.tni
+*.tne
+*_单行粘贴版.txt
+corpus-*.txt
+**/formula-recon/
+**/private-corpus/
+**/desensitize-map.*
+# 本机隐私词表与指纹（不入库；推送前门禁从 .git/info/privacy-deny.json 读取）
+.privacy/
+# 本机私有语料配置（不入库；server/test/support/privateCorpus.ts 读取）
+server/test/private-corpus.local.json
+# 脱敏扫描草稿（含私有 token，不入库）
+.privacy-candidates.json
+.privacy-refs.json

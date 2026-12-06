@@ -1,8 +1,8 @@
-# QINIU_B1_SUB independent diagnosis and proposed successor
+# MACD_CROSS_SUB independent diagnosis and proposed successor
 
 Reviewed HEAD: `f392eee24c64eab1f9d0cbe713a87d1f78a4de41` in the M9-ENABLE-01 worktree. This is a read-only diagnostic verdict, not final approval of M9-ENABLE-01. All reviewer artifacts are in this cache directory; no repository, matrix, ledger, index, branch, browser, or database was changed.
 
-**Verdict: C0 / I1 / M0. M9 full acceptance remains blocked.** The existing QINIU_B1_SUB source exposes an old engine defect. The enabled-request correction and this engine correction are different scopes. Current user approval and M9 allowed paths do not include `math.ts`; obtain a concrete scope extension before applying any engine change.
+**Verdict: C0 / I1 / M0. M9 full acceptance remains blocked.** The existing MACD_CROSS_SUB source exposes an old engine defect. The enabled-request correction and this engine correction are different scopes. Current user approval and M9 allowed paths do not include `math.ts`; obtain a concrete scope extension before applying any engine change.
 
 ## Root cause
 
@@ -68,8 +68,8 @@ Add focused tests with literal names and independent expectations; proposed rows
 | FE-EMA-LEADING-NAN | math.test: hand `[NaN,NaN,2,4,6,8]`, period3 => index4=4,index5=6; all-NaN; too few post-prefix items; period1 |
 | FE-EMA-FINITE-COMPAT | math.test: existing finite cases remain; deterministic old frozen vectors/independent expected numbers, including constant and oscillating values. Compatibility checks must not compute expected data with the patched helper |
 | FE-EMA-NESTED | FormulaEngine.test: `X:EMA(EMA(CLOSE,3),3);` on C=1..7 => four warmup NaNs then `[3,4,5]` |
-| FE-EMA-QINIU-DEA | real seed/server/chart tests: C=1..120 gives DIF first index25, DEA first index33 and 87 values equal7; bars before index33 remain null; B1 all0 for linear input |
-| FE-EMA-QINIU-CROSS | real source evaluation on the fixed oscillating fixture gives B1 at indexes61 and93, using an independent oracle/tolerance for DEA |
+| FE-EMA-内置示例-DEA | real seed/server/chart tests: C=1..120 gives DIF first index25, DEA first index33 and 87 values equal7; bars before index33 remain null; B1 all0 for linear input |
+| FE-EMA-内置示例-CROSS | real source evaluation on the fixed oscillating fixture gives B1 at indexes61 and93, using an independent oracle/tolerance for DEA |
 
 Add compatibility coverage for internal NaN only if the test is explicitly labeled retention of existing behavior; do not claim that this resolves the product's general non-finite input policy. Use the existing `FORMULA-CHART-SUB` and M9 enable rows as affected integration coverage; no need to duplicate them as engine semantics. Existing `FE-VENDOR-BASELINE` and `FE-CORPUS-SMOKE` remain required, with the approved exception documented.
 

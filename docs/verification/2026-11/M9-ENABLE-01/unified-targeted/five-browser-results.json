@@ -212,7 +212,7 @@
           "column": 1
         },
         {
-          "title": "公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用",
+          "title": "公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用",
           "ok": true,
           "tags": [],
           "tests": [

@@ -8,7 +8,7 @@ const dir=process.argv[2];if(!dir)throw Error('Pass the authorized local origina
 const fingerprint=b=>createHash('sha256').update(b).digest('hex')
 // The local originals keep their own file names; locate them by content hash instead of by name.
 function original(hash){for(const entry of readdirSync(dir,{withFileTypes:true})){if(!entry.isFile())continue;const b=readFileSync(join(dir,entry.name));if(fingerprint(b)===hash)return decodeScreenExport(b)}throw Error(`local original not found in ${dir}: sha256 ${hash}`)}
-const tableHash='5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c',sourceHash='ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09';
+const tableHash='redacted-private-doc-sha256',sourceHash='redacted-private-doc-sha256';
 const text=original(tableHash),file=parseScreenExport(text),name='本机公式A';
 const draft={name,source:original(sourceHash),dialect:'tdx-a-share-v1',parameters:[]};
 const basis={code:'600519',period:'1D',adjustment:'forward',seed:'2025-03-12',digits:'2',nativeParameters:'无',flagMode:'stickline',confirmed:true};

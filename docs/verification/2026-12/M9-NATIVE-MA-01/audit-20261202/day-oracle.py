@@ -64,8 +64,8 @@ if pipe.returncode:
 probes=json.loads(pipe.stdout)
 assert len(probes)==4 and all(p['finite']>0 and p['missing']>0 for p in probes)
 # Spot/overlap cross-check of raw share counts only. Never compare raw .day prices with adjusted export prices.
-data=locate(ORIGINALS,'5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c')
-assert sha256(data).hexdigest()=='5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c'
+data=locate(ORIGINALS,'redacted-private-doc-sha256')
+assert sha256(data).hexdigest()=='redacted-private-doc-sha256'
 rows=[[s.strip() for s in line.split('\t')] for line in data.decode('gb18030').splitlines()]
 headers=[r for r in rows if r[0]=='时间']; assert len(headers)==1 and headers[0].count('成交量')==1
 vi=headers[0].index('成交量'); vols=[(r[0].replace('/','-'),Decimal(r[vi])) for r in rows if re.fullmatch(r'\d{4}/\d{2}/\d{2}',r[0])]

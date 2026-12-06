@@ -180,8 +180,8 @@ test('公式启停：内置 MA_BULL_MAIN 按预设位置显示、刷新和停用
 test('公式启停：内置 WEEK_MACD_SUB 按预设位置显示、刷新和停用', async ({ page }) => {
   await exerciseBuiltin(page, { name: 'WEEK_MACD_SUB', placement: 'sub', lines: 3 })
 })
-test('公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用', async ({ page }) => {
-  await exerciseBuiltin(page, { name: 'QINIU_B1_SUB', placement: 'sub', lines: 3 })
+test('公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用', async ({ page }) => {
+  await exerciseBuiltin(page, { name: 'MACD_CROSS_SUB', placement: 'sub', lines: 3 })
 })
 
 test('公式启停：保存失败显示错误并清除上次成功提示', async ({ page }) => {

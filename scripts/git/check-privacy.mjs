@@ -1,0 +1,403 @@
+#!/usr/bin/env node
+// 推送前隐私门禁：私人公式内容不得进入远端。
+//
+// 词表、指纹与路径模式来自本机文件，不入库：
+//   1) 环境变量 TRAINER_PRIVACY_DENY 指向的 JSON
+//   2) <git-common-dir>/info/privacy-deny.json
+//   3) <repo>/.privacy/deny-list.json
+// 仓库内只提交机制与文档：把私有名字写进公开仓库等于二次泄露。
+//
+// 扫描范围：路径黑名单、内容里的私有标识符、私有文稿/语料的 sha256 指纹、
+// 本机私有目录绝对路径；并会**解码扫描** base64（*.b64）、gzip（*.gz）与
+// ZIP（*.zip）内部条目——证据包里的日志/补丁/状态快照曾以编码形态夹带私有内容。
+//
+// 用法：
+//   node scripts/git/check-privacy.mjs                  pre-push：从 stdin 读 <localRef> <localSha> <remoteRef> <remoteSha>
+//   node scripts/git/check-privacy.mjs --range A..B     扫描 B 相对 A 新增的对象
+//   node scripts/git/check-privacy.mjs --tree [REF]     扫描 REF（默认 HEAD）整棵树
+//   node scripts/git/check-privacy.mjs --files a b c    扫描磁盘上的指定文件
+//
+// 退出码：0 通过；1 命中或缺少词表；2 用法错误。
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import { readZipEntries } from './lib/zip-read.mjs'
+
+const ZERO = /^0+$/
+const MAX_SCAN_BYTES = 8 * 1024 * 1024
+const MAX_DECODED_BYTES = 64 * 1024 * 1024
+const MAX_ENTRY_BYTES = 32 * 1024 * 1024
+const TEXT_SNIFF_BYTES = 8192
+const BATCH = 100
+
+// 不含任何私有名字的通用规则：私有原件目录、导出格式、语料目录。
+const BUILTIN_PATH_DENY = [
+  { name: '私有原件目录 tdx/', re: /^tdx\// },
+  { name: '私有公式目录名', re: /选股公式/ },
+  { name: '单行粘贴版导出文件', re: /_单行粘贴版\.txt$/ },
+  { name: '私有语料块文件', re: /(^|\/)corpus-.*\.txt$/ },
+  { name: '私有语料目录 formula-recon', re: /(^|\/)formula-recon\// },
+  { name: '私有语料目录 private-corpus', re: /(^|\/)private-corpus\// },
+  { name: '脱敏对照表', re: /(^|\/)desensitize-map\./ },
+  { name: '通达信导出格式', re: /\.tn[6ie]$/ },
+]
+
+const BUILTIN_CONTENT_DENY = [
+  { name: '本机私有公式目录绝对路径', re: /[A-Za-z]:[\\/]{1,2}[^\s"'<>|]*选股公式/ },
+  { name: '本机私有语料目录绝对路径', re: /[A-Za-z]:[\\/]{1,2}[^\s"'<>|]*formula-recon/ },
+]
+
+const IMAGE_RE = /^docs\/verification\/.*\.(png|jpe?g|webp|gif)$/i
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/
+
+function git(args, opts = {}) {
+  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 29, ...opts })
+}
+
+function gitCommonDir() {
+  return resolve(git(['rev-parse', '--git-common-dir']).trim())
+}
+
+function repoTop() {
+  return resolve(git(['rev-parse', '--show-toplevel']).trim())
+}
+
+function loadDenyList() {
+  const candidates = []
+  if (process.env.TRAINER_PRIVACY_DENY) candidates.push(resolve(process.env.TRAINER_PRIVACY_DENY))
+  candidates.push(join(gitCommonDir(), 'info', 'privacy-deny.json'))
+  candidates.push(join(repoTop(), '.privacy', 'deny-list.json'))
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue
+    const raw = JSON.parse(readFileSync(candidate, 'utf8'))
+    return {
+      path: candidate,
+      tokens: raw.tokens ?? [],
+      warnTokens: raw.warnTokens ?? [],
+      sha256: new Set((raw.sha256 ?? []).map((value) => String(value).toLowerCase())),
+      pathPatterns: (raw.pathPatterns ?? []).map((source) => ({ name: 'pathPattern ' + source, re: new RegExp(source) })),
+      warnPatterns: (raw.warnPatterns ?? []).map((source) => ({ name: 'warnPattern ' + source, re: new RegExp(source) })),
+    }
+  }
+  return null
+}
+
+function looksText(buf) {
+  const end = Math.min(buf.length, TEXT_SNIFF_BYTES)
+  for (let i = 0; i < end; i += 1) if (buf[i] === 0) return false
+  return true
+}
+
+// 短 ASCII token（如两三个字符的输出列名）必须按「非标识符边界」匹配，
+// 否则 LINETHICK3、base64 串、完整性哈希里的偶然子串会误报。
+function findToken(text, token) {
+  const needsBoundary = token.length <= 4 && /^[A-Za-z0-9_]+$/.test(token)
+  let index = text.indexOf(token)
+  if (!needsBoundary) return index
+  while (index !== -1) {
+    const prev = index === 0 ? '' : text[index - 1]
+    const next = index + token.length >= text.length ? '' : text[index + token.length]
+    if (!/[A-Za-z0-9_]/.test(prev) && !/[A-Za-z0-9_]/.test(next)) return index
+    index = text.indexOf(token, index + 1)
+  }
+  return -1
+}
+
+function lineOf(text, index) {
+  return text.slice(0, index).split('\n').length
+}
+
+function makeReport() {
+  const blocks = []
+  const notes = []
+  const seen = new Set()
+  const add = (bucket, path, rule, detail) => {
+    const key = bucket + '|' + path + '|' + rule + '|' + detail
+    if (seen.has(key)) return
+    seen.add(key)
+    ;(bucket === 'block' ? blocks : notes).push({ path, rule, detail })
+  }
+  return {
+    blocks,
+    notes,
+    block: (path, rule, detail) => add('block', path, rule, detail),
+    note: (path, rule, detail) => add('note', path, rule, detail),
+  }
+}
+
+function applyPathRules(rulePath, label, rules, report) {
+  for (const rule of BUILTIN_PATH_DENY) {
+    if (rule.re.test(rulePath)) report.block(label, rule.name, '路径命中')
+  }
+  for (const rule of rules.pathPatterns) {
+    if (rule.re.test(rulePath)) report.block(label, rule.name, '路径命中')
+  }
+}
+
+function scanContent(label, buf, rules, report) {
+  const digest = createHash('sha256').update(buf).digest('hex')
+  if (rules.sha256.has(digest)) report.block(label, '私有文稿/语料 sha256 指纹', digest)
+  if (!looksText(buf)) return
+  const text = buf.toString('utf8')
+  for (const token of rules.tokens) {
+    if (!token) continue
+    const index = findToken(text, token)
+    if (index !== -1) report.block(label, '私有标识符', token + ' (第 ' + lineOf(text, index) + ' 行)')
+  }
+  for (const token of rules.warnTokens) {
+    if (!token) continue
+    const index = findToken(text, token)
+    if (index !== -1) report.note(label, '可疑标识符', token + ' (第 ' + lineOf(text, index) + ' 行)')
+  }
+  for (const rule of BUILTIN_CONTENT_DENY) {
+    const match = text.match(rule.re)
+    if (match) report.block(label, rule.name, match[0].slice(0, 120))
+  }
+  for (const rule of rules.warnPatterns) {
+    const match = text.match(rule.re)
+    if (match) report.note(label, rule.name, match[0].slice(0, 120))
+  }
+}
+
+function decodeBase64(buf) {
+  const compact = buf.toString('utf8').replace(/\s+/g, '')
+  if (compact.length < 4 || !BASE64_RE.test(compact)) return null
+  return Buffer.from(compact, 'base64')
+}
+
+function scanArchive(path, buf, rules, report) {
+  const lower = path.toLowerCase()
+  if (lower.endsWith('.b64')) {
+    const decoded = decodeBase64(buf)
+    if (!decoded) {
+      if (buf.toString('utf8').replace(/\s+/g, '').length > 0) {
+        report.note(path, 'base64 无法解码', '内容未扫描，需人工复核')
+      }
+      return
+    }
+    if (decoded.length > MAX_DECODED_BYTES) {
+      report.note(path, 'base64 解码后过大', '解码后 ' + decoded.length + ' 字节，未扫描，需人工复核')
+      return
+    }
+    scanContent(path + ' [base64 解码]', decoded, rules, report)
+    return
+  }
+  if (lower.endsWith('.gz')) {
+    let decoded
+    try {
+      decoded = gunzipSync(buf, { maxOutputLength: MAX_DECODED_BYTES })
+    } catch (err) {
+      report.note(path, 'gzip 无法解压', err.message + '；需人工复核')
+      return
+    }
+    scanContent(path + ' [gzip 解码]', decoded, rules, report)
+    return
+  }
+  if (lower.endsWith('.zip')) {
+    let entries
+    try {
+      entries = readZipEntries(buf, { maxEntryBytes: MAX_ENTRY_BYTES })
+    } catch (err) {
+      report.note(path, 'ZIP 无法解析', err.message + '；需人工复核')
+      return
+    }
+    let budget = MAX_DECODED_BYTES
+    for (const entry of entries) {
+      const label = path + '::' + entry.name
+      applyPathRules(entry.name, label, rules, report)
+      if (entry.skipped) {
+        report.note(label, 'ZIP 条目未扫描', entry.skipped + '；需人工复核')
+        continue
+      }
+      if (IMAGE_EXT_RE.test(entry.name)) {
+        report.note(label, '压缩包内截图', '入库前须人工确认图上无私有公式名、输出列名、变量名与本机路径')
+        continue
+      }
+      if (!entry.data || entry.data.length === 0) continue
+      if (entry.data.length > budget) {
+        report.note(label, 'ZIP 解码预算耗尽', '后续条目未扫描，需人工复核')
+        break
+      }
+      budget -= entry.data.length
+      scanContent(label, entry.data, rules, report)
+    }
+  }
+}
+
+function scanBlob(entry, rules, report) {
+  const { path, buf } = entry
+  applyPathRules(path, path, rules, report)
+  if (IMAGE_RE.test(path)) {
+    report.note(path, '验证截图', '入库前须人工确认图上无私有公式名、输出列名、变量名与本机路径')
+  }
+  if (!buf) return
+  if (buf.length > MAX_SCAN_BYTES) {
+    report.note(path, '超大对象', '内容未扫描（' + buf.length + ' 字节），仅做了路径与指纹检查')
+    return
+  }
+  const lower = path.toLowerCase()
+  if (lower.endsWith('.b64') || lower.endsWith('.gz') || lower.endsWith('.zip')) {
+    scanArchive(path, buf, rules, report)
+    return
+  }
+  scanContent(path, buf, rules, report)
+}
+
+function readBlobs(shas) {
+  if (shas.length === 0) return new Map()
+  const out = execFileSync('git', ['cat-file', '--batch'], {
+    input: shas.join('\n') + '\n',
+    maxBuffer: 1 << 30,
+  })
+  const buf = Buffer.isBuffer(out) ? out : Buffer.from(out)
+  const map = new Map()
+  let offset = 0
+  while (offset < buf.length) {
+    const newline = buf.indexOf(10, offset)
+    if (newline === -1) break
+    const header = buf.toString('utf8', offset, newline)
+    const parts = header.split(' ')
+    const size = Number(parts[2])
+    const start = newline + 1
+    if (parts[1] === 'blob' && Number.isFinite(size)) map.set(parts[0], buf.subarray(start, start + size))
+    offset = start + size + 1
+  }
+  return map
+}
+
+function blobTypes(shas) {
+  if (shas.length === 0) return new Map()
+  const out = git(['cat-file', '--batch-check'], { input: shas.join('\n') + '\n' })
+  const map = new Map()
+  for (const line of out.split('\n')) {
+    const parts = line.trim().split(' ')
+    if (parts.length >= 2) map.set(parts[0], parts[1])
+  }
+  return map
+}
+
+function objectsFromRevList(args) {
+  const out = git(['rev-list', '--objects', ...args])
+  const entries = []
+  for (const line of out.split('\n')) {
+    if (!line.trim()) continue
+    const space = line.indexOf(' ')
+    if (space === -1) continue
+    entries.push({ sha: line.slice(0, space), path: line.slice(space + 1) })
+  }
+  const types = blobTypes(entries.map((entry) => entry.sha))
+  return entries.filter((entry) => types.get(entry.sha) === 'blob')
+}
+
+function objectsFromTree(ref) {
+  const out = git(['ls-tree', '-r', ref])
+  const entries = []
+  for (const line of out.split('\n')) {
+    if (!line.trim()) continue
+    const tab = line.indexOf('\t')
+    if (tab === -1) continue
+    const meta = line.slice(0, tab).split(/\s+/)
+    if (meta[1] !== 'blob') continue
+    entries.push({ sha: meta[2], path: line.slice(tab + 1) })
+  }
+  return entries
+}
+
+function scanGitObjects(entries, rules, report) {
+  for (let i = 0; i < entries.length; i += BATCH) {
+    const slice = entries.slice(i, i + BATCH)
+    const blobs = readBlobs(slice.map((entry) => entry.sha))
+    for (const entry of slice) scanBlob({ path: entry.path, buf: blobs.get(entry.sha) }, rules, report)
+  }
+  return entries.length
+}
+
+function scanFiles(paths, rules, report) {
+  let count = 0
+  for (const path of paths) {
+    if (!existsSync(path)) {
+      report.note(path, '文件不存在', '已跳过')
+      continue
+    }
+    const size = statSync(path).size
+    const buf = size <= MAX_SCAN_BYTES ? readFileSync(path) : null
+    scanBlob({ path: path.replace(/\\/g, '/'), buf }, rules, report)
+    count += 1
+  }
+  return count
+}
+
+async function readStdin() {
+  const chunks = []
+  for await (const chunk of process.stdin) chunks.push(chunk)
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+function usage(message) {
+  console.error(message)
+  console.error('用法：check-privacy.mjs [--range A..B] [--tree [REF]] [--files <路径...>]')
+  process.exit(2)
+}
+
+const argv = process.argv.slice(2)
+const loaded = loadDenyList()
+const rules = loaded ?? { path: '缺失', tokens: [], warnTokens: [], sha256: new Set(), pathPatterns: [], warnPatterns: [] }
+if (!loaded) {
+  console.error('缺少本机隐私词表：<git-common-dir>/info/privacy-deny.json 或 <repo>/.privacy/deny-list.json')
+  console.error('词表不入库（把私有名字提交到公开仓库等于二次泄露）。')
+  if (process.env.TRAINER_PRIVACY_ALLOW_MISSING !== '1') {
+    console.error('确需绕过请设 TRAINER_PRIVACY_ALLOW_MISSING=1，但那样本次推送不做词表检查。')
+    process.exit(1)
+  }
+  console.error('已按 TRAINER_PRIVACY_ALLOW_MISSING=1 继续，仅执行内置路径与绝对路径规则。')
+}
+
+const report = makeReport()
+let scanned = 0
+let mode = 'stdin'
+
+if (argv[0] === '--range') {
+  const match = (argv[1] ?? '').match(/^(.+?)\.\.([^.]+)$/)
+  if (!match) usage('--range 需要 A..B 形式（两点）')
+  mode = 'range ' + argv[1]
+  scanned = scanGitObjects(objectsFromRevList([match[2], '^' + match[1]]), rules, report)
+} else if (argv[0] === '--tree') {
+  const ref = argv[1] || 'HEAD'
+  mode = 'tree ' + ref
+  scanned = scanGitObjects(objectsFromTree(ref), rules, report)
+} else if (argv[0] === '--files') {
+  const paths = argv.slice(1)
+  if (paths.length === 0) usage('--files 需要至少一个路径')
+  mode = 'files'
+  scanned = scanFiles(paths, rules, report)
+} else {
+  const input = await readStdin()
+  const lines = input.split('\n').map((line) => line.trim()).filter(Boolean)
+  if (lines.length === 0) {
+    mode = 'stdin(空) -> HEAD --not --remotes'
+    scanned = scanGitObjects(objectsFromRevList(['HEAD', '--not', '--remotes']), rules, report)
+  } else {
+    for (const line of lines) {
+      const [, localSha, , remoteSha] = line.split(' ')
+      if (!localSha || ZERO.test(localSha)) continue
+      const args = remoteSha && !ZERO.test(remoteSha) ? [localSha, '^' + remoteSha] : [localSha, '--not', '--remotes']
+      scanned += scanGitObjects(objectsFromRevList(args), rules, report)
+    }
+  }
+}
+
+console.log('privacy-gate: 模式=' + mode + ' 扫描对象=' + scanned + ' 词表=' + rules.path)
+if (report.notes.length > 0) {
+  console.log('\n提示 ' + report.notes.length + ' 条（不阻断）：')
+  for (const item of report.notes) console.log('  [note] ' + item.path + ' :: ' + item.rule + ' :: ' + item.detail)
+}
+if (report.blocks.length > 0) {
+  console.error('\n隐私门禁拦截 ' + report.blocks.length + ' 条：')
+  for (const item of report.blocks) console.error('  [block] ' + item.path + ' :: ' + item.rule + ' :: ' + item.detail)
+  console.error('\n推送已阻断。请先删除或脱敏上述内容。')
+  process.exit(1)
+}
+console.log('privacy-gate: 未发现私有公式内容。')

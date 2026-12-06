@@ -268,8 +268,8 @@
       "started": "2026-11-18T00:58:34.4444070+08:00",
       "finished": "2026-11-18T01:04:53.6638927+08:00",
       "environment": {
-        "TRAINER_FORMULA_CORPUS_DIR": "D:\\Superlinear_Academy\\Stock_WorkSpace\\ai-harness-lab\\formula-recon",
-        "TRAINER_TDX_FORMULA_DIR": "D:\\Superlinear_Academy\\Stock_WorkSpace\\tdx\\选股公式"
+        "TRAINER_FORMULA_CORPUS_DIR": "D:\\Superlinear_Academy\\Stock_WorkSpace\\ai-harness-lab\\<私有语料目录>",
+        "TRAINER_TDX_FORMULA_DIR": "D:\\Superlinear_Academy\\Stock_WorkSpace\\tdx\\<私有公式目录>"
       }
     },
     {

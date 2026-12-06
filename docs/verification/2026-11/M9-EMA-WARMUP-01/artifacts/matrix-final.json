@@ -5,8 +5,8 @@
     "FE-EMA-LEADING-NAN",
     "FE-EMA-FINITE-COMPAT",
     "FE-EMA-NESTED",
-    "FE-EMA-QINIU-DEA",
-    "FE-EMA-QINIU-CROSS"
+    "FE-EMA-内置示例-DEA",
+    "FE-EMA-内置示例-CROSS"
   ],
   "l1": "pending strict execution",
   "l2": "reviewed by root; executed old-EMA mutation revives eight numeric assertion failures",

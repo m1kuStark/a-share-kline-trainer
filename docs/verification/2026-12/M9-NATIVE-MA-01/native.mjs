@@ -10,9 +10,9 @@ import { FormulaEngine } from '../../../../web/src/formula-engine/FormulaEngine.
 import { parseScreenExport, decodeScreenExport } from '../../../../web/src/nativeExportComparison.ts'
 
 const originals = {
-  table:'5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c',
-  formulaB:'750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139',
-  formulaC:'ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075',
+  table:'redacted-private-doc-sha256',
+  formulaB:'redacted-private-doc-sha256',
+  formulaC:'redacted-private-doc-sha256',
 }
 // The local originals keep their own file names; locate them by content hash instead of by name.
 const locate=(dir,sha)=>{

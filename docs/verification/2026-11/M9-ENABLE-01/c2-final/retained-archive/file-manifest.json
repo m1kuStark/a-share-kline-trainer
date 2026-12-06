@@ -382,7 +382,7 @@
     },
     {
       "entry": "manual-ui/012.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\manual-ui-35729e4\\builtin-QINIU_B1_SUB-enabled-chart.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\manual-ui-35729e4\\builtin-MACD_CROSS_SUB-enabled-chart.png",
       "bytes": 129201,
       "sha256": "af31e80b53433f66ce31427f48ab4f6e9102b5f676657479716e4c82e5cd1924",
       "required": true,
@@ -1853,32 +1853,32 @@
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/builtin-QINIU_B1_SUB-disabled-chart.dom.txt",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\builtin-QINIU_B1_SUB-disabled-chart.dom.txt",
+      "entry": "packaged-v7/builtin-MACD_CROSS_SUB-disabled-chart.dom.txt",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\builtin-MACD_CROSS_SUB-disabled-chart.dom.txt",
       "bytes": 1136,
       "sha256": "94b5d9cd80c421be31f546e5225e5ba45624804b4204ba6dfc7238af0c7414b2",
       "required": true,
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/builtin-QINIU_B1_SUB-disabled-chart.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\builtin-QINIU_B1_SUB-disabled-chart.png",
+      "entry": "packaged-v7/builtin-MACD_CROSS_SUB-disabled-chart.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\builtin-MACD_CROSS_SUB-disabled-chart.png",
       "bytes": 130367,
       "sha256": "f3ecd91ecbaab01d2f2b5934927593cfcd946ca5bc226a548a8ad3db5e91150d",
       "required": true,
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/builtin-QINIU_B1_SUB-enabled-chart.dom.txt",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\builtin-QINIU_B1_SUB-enabled-chart.dom.txt",
+      "entry": "packaged-v7/builtin-MACD_CROSS_SUB-enabled-chart.dom.txt",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\builtin-MACD_CROSS_SUB-enabled-chart.dom.txt",
       "bytes": 1136,
       "sha256": "94b5d9cd80c421be31f546e5225e5ba45624804b4204ba6dfc7238af0c7414b2",
       "required": true,
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/builtin-QINIU_B1_SUB-enabled-chart.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\builtin-QINIU_B1_SUB-enabled-chart.png",
+      "entry": "packaged-v7/builtin-MACD_CROSS_SUB-enabled-chart.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\builtin-MACD_CROSS_SUB-enabled-chart.png",
       "bytes": 129201,
       "sha256": "af31e80b53433f66ce31427f48ab4f6e9102b5f676657479716e4c82e5cd1924",
       "required": true,
@@ -2461,8 +2461,8 @@
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/training-all-builtins-1008x641-dark-pane-4-QINIU_B1_SUB.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1008x641-dark-pane-4-QINIU_B1_SUB.png",
+      "entry": "packaged-v7/training-all-builtins-1008x641-dark-pane-4-MACD_CROSS_SUB.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1008x641-dark-pane-4-MACD_CROSS_SUB.png",
       "bytes": 9145,
       "sha256": "5d961d8ed7f51f8e9cd5270ad76e1a5cd2cd95d32546b541a42b24383876463e",
       "required": true,
@@ -2533,8 +2533,8 @@
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/training-all-builtins-1008x641-light-pane-4-QINIU_B1_SUB.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1008x641-light-pane-4-QINIU_B1_SUB.png",
+      "entry": "packaged-v7/training-all-builtins-1008x641-light-pane-4-MACD_CROSS_SUB.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1008x641-light-pane-4-MACD_CROSS_SUB.png",
       "bytes": 9544,
       "sha256": "12c783e676ed22e385e457539bcfb6d2aecde4fbcb74992c48373c822ca5dcb6",
       "required": true,
@@ -2605,8 +2605,8 @@
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/training-all-builtins-1024x768-dark-pane-4-QINIU_B1_SUB.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1024x768-dark-pane-4-QINIU_B1_SUB.png",
+      "entry": "packaged-v7/training-all-builtins-1024x768-dark-pane-4-MACD_CROSS_SUB.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1024x768-dark-pane-4-MACD_CROSS_SUB.png",
       "bytes": 10031,
       "sha256": "84eef7b44a4b2a1f956b2ff78202e1a94bc961a123856c37bcb7a34512cb6208",
       "required": true,
@@ -2677,8 +2677,8 @@
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/training-all-builtins-1024x768-light-pane-4-QINIU_B1_SUB.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1024x768-light-pane-4-QINIU_B1_SUB.png",
+      "entry": "packaged-v7/training-all-builtins-1024x768-light-pane-4-MACD_CROSS_SUB.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1024x768-light-pane-4-MACD_CROSS_SUB.png",
       "bytes": 10509,
       "sha256": "2a9fe07fbe4a3b1b403e19405dd045832dd46991c77521a5fbba58f5876b10d6",
       "required": true,
@@ -2749,8 +2749,8 @@
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/training-all-builtins-1366x768-dark-pane-4-QINIU_B1_SUB.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1366x768-dark-pane-4-QINIU_B1_SUB.png",
+      "entry": "packaged-v7/training-all-builtins-1366x768-dark-pane-4-MACD_CROSS_SUB.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1366x768-dark-pane-4-MACD_CROSS_SUB.png",
       "bytes": 15888,
       "sha256": "04ea8b00e453b1d7a2848b51fc3838be4c368ee316601152ab032bb5827123f7",
       "required": true,
@@ -2821,8 +2821,8 @@
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/training-all-builtins-1366x768-light-pane-4-QINIU_B1_SUB.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1366x768-light-pane-4-QINIU_B1_SUB.png",
+      "entry": "packaged-v7/training-all-builtins-1366x768-light-pane-4-MACD_CROSS_SUB.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1366x768-light-pane-4-MACD_CROSS_SUB.png",
       "bytes": 15404,
       "sha256": "d1a4c28ac05dca1df30745fcb85b8eb4ef8e39ccc71cddc4b68c2371f9f3f2bf",
       "required": true,
@@ -2893,8 +2893,8 @@
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/training-all-builtins-1440x900-dark-pane-4-QINIU_B1_SUB.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1440x900-dark-pane-4-QINIU_B1_SUB.png",
+      "entry": "packaged-v7/training-all-builtins-1440x900-dark-pane-4-MACD_CROSS_SUB.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1440x900-dark-pane-4-MACD_CROSS_SUB.png",
       "bytes": 20699,
       "sha256": "648ad888a2ebb0d0182b0583368a3067202bf0316feb7572181666d840ad2418",
       "required": true,
@@ -2965,8 +2965,8 @@
       "note": "Actual final C2 v7 root-level result/log/visual artifact; no profile or DB copy"
     },
     {
-      "entry": "packaged-v7/training-all-builtins-1440x900-light-pane-4-QINIU_B1_SUB.png",
-      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1440x900-light-pane-4-QINIU_B1_SUB.png",
+      "entry": "packaged-v7/training-all-builtins-1440x900-light-pane-4-MACD_CROSS_SUB.png",
+      "source": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\M9-final-run-35729e4\\packaged-v7\\training-all-builtins-1440x900-light-pane-4-MACD_CROSS_SUB.png",
       "bytes": 19796,
       "sha256": "97ec8fdd1a52d6bf0d4ae7512255dc2ee21c88a9a52f60c68beac13f6f3189af",
       "required": true,

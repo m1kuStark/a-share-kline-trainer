@@ -113,11 +113,11 @@ describe('REC-COLLECT-01 收藏目录核心语义（提取执行 web/src/recordi
 
   it('用户目录创建：名称去首尾空格；空白名拒绝；与既有目录重名（含内置收藏名）拒绝', async () => {
     const { service } = await makeService()
-    const created = await service.create('  骑牛1买训练  ')
-    expect(created.name).toBe('骑牛1买训练')
+    const created = await service.create('  训练目录甲  ')
+    expect(created.name).toBe('训练目录甲')
     expect(created.kind).toBe('user')
     await expect(service.create('   ')).rejects.toThrow('名称')
-    await expect(service.create('骑牛1买训练')).rejects.toThrow('已存在同名目录')
+    await expect(service.create('训练目录甲')).rejects.toThrow('已存在同名目录')
     await expect(service.create('收藏')).rejects.toThrow('已存在同名目录')
   })
 
@@ -137,9 +137,9 @@ describe('REC-COLLECT-01 收藏目录核心语义（提取执行 web/src/recordi
   })
 
   it('多对多成员：同一录像可属多个目录；assign 幂等；unassign 后成员清空', async () => {
-    const { service } = await makeService(['骑牛1买训练', '自选股训练'])
+    const { service } = await makeService(['训练目录甲', '自选股训练'])
     const list = await service.list()
-    const a = list.find(row => row.name === '骑牛1买训练')!
+    const a = list.find(row => row.name === '训练目录甲')!
     const b = list.find(row => row.name === '自选股训练')!
     const key = 'local:session-1'
     expect(await service.assign(a.id, [key])).toBe(1)
@@ -164,10 +164,10 @@ describe('REC-COLLECT-01 收藏目录核心语义（提取执行 web/src/recordi
   })
 
   it('删除录像级联清理：cleanupRemovedRecordings 只清对应键的成员关系，其他保留', async () => {
-    const { service } = await makeService(['骑牛1买训练'])
+    const { service } = await makeService(['训练目录甲'])
     const list = await service.list()
     const favorites = list.find(row => row.id === 'favorites')!
-    const user = list.find(row => row.name === '骑牛1买训练')!
+    const user = list.find(row => row.name === '训练目录甲')!
     await service.assign(favorites.id, ['local:s1', 'local:s2'])
     await service.assign(user.id, ['local:s2', 'imported:i1'])
     // 删除 s2（local）与 i1（imported）
@@ -181,10 +181,10 @@ describe('REC-COLLECT-01 收藏目录核心语义（提取执行 web/src/recordi
   })
 
   it('删除用户目录连带其成员关系，不影响其他目录成员', async () => {
-    const { service } = await makeService(['骑牛1买训练', '自选股训练'])
+    const { service } = await makeService(['训练目录甲', '自选股训练'])
     const list = await service.list()
     const favorites = list.find(row => row.id === 'favorites')!
-    const a = list.find(row => row.name === '骑牛1买训练')!
+    const a = list.find(row => row.name === '训练目录甲')!
     const b = list.find(row => row.name === '自选股训练')!
     await service.assign(a.id, ['local:s1'])
     await service.assign(b.id, ['local:s1'])
@@ -196,10 +196,10 @@ describe('REC-COLLECT-01 收藏目录核心语义（提取执行 web/src/recordi
   })
 
   it('导出清单：manifest 携带目录名与成员结构（内置收藏以 builtin 收录）', async () => {
-    const { service } = await makeService(['骑牛1买训练'])
+    const { service } = await makeService(['训练目录甲'])
     const list = await service.list()
     const favorites = list.find(row => row.id === 'favorites')!
-    const user = list.find(row => row.name === '骑牛1买训练')!
+    const user = list.find(row => row.name === '训练目录甲')!
     await service.assign(favorites.id, ['local:s1'])
     await service.assign(user.id, ['local:s1', 'local:s2'])
     const manifest = await service.exportManifest()
@@ -207,39 +207,39 @@ describe('REC-COLLECT-01 收藏目录核心语义（提取执行 web/src/recordi
     expect(manifest.version).toBe(1)
     expect(manifest.collections).toEqual([
       { name: '收藏', kind: 'builtin' },
-      { name: '骑牛1买训练', kind: 'user' },
+      { name: '训练目录甲', kind: 'user' },
     ])
     // 码点序确定性排序（localeCompare 对中文依环境不定，禁止用于断言排序）
     const byCodepoint = (x: { collectionName: string; recordingKey: string }, y: { collectionName: string; recordingKey: string }) =>
       `${x.collectionName}::${x.recordingKey}` < `${y.collectionName}::${y.recordingKey}` ? -1 : 1
     expect([...manifest.members].sort(byCodepoint)).toEqual([
       { collectionName: '收藏', recordingKey: 'local:s1' },
-      { collectionName: '骑牛1买训练', recordingKey: 'local:s1' },
-      { collectionName: '骑牛1买训练', recordingKey: 'local:s2' },
+      { collectionName: '训练目录甲', recordingKey: 'local:s1' },
+      { collectionName: '训练目录甲', recordingKey: 'local:s2' },
     ])
   })
 
   it('导入合并：重名用户目录并集合并；内置收藏映射本机内置；recordingKey 经 originalSessionId 解析导入项', async () => {
-    // 发送端清单：目录「骑牛1买训练」含 local:s1、local:s2；内置收藏含 local:s2
+    // 发送端清单：目录「训练目录甲」含 local:s1、local:s2；内置收藏含 local:s2
     const manifest: ManifestBag = {
       type: 'recording-collections-manifest',
       version: 1,
       collections: [
         { name: '收藏', kind: 'builtin' },
-        { name: '骑牛1买训练', kind: 'user' },
+        { name: '训练目录甲', kind: 'user' },
       ],
       members: [
-        { collectionName: '骑牛1买训练', recordingKey: 'local:s1' },
-        { collectionName: '骑牛1买训练', recordingKey: 'local:s2' },
+        { collectionName: '训练目录甲', recordingKey: 'local:s1' },
+        { collectionName: '训练目录甲', recordingKey: 'local:s2' },
         { collectionName: '收藏', recordingKey: 'local:s2' },
       ],
     }
-    // 接收端：已有同名「骑牛1买训练」且已含 local:s0（既有成员不得丢）；
+    // 接收端：已有同名「训练目录甲」且已含 local:s0（既有成员不得丢）；
     // 录像库中 s1 已作为导入录像存在（sessionId 变为 imported:xyz-1，originalSessionId=s1）→ 按 originalSessionId 解析；
     // s2 既不存在（清单成员跳过并计数）；s0 在本地为 local 记录。
-    const { service } = await makeService(['骑牛1买训练'])
+    const { service } = await makeService(['训练目录甲'])
     const list0 = await service.list()
-    const localUser = list0.find(row => row.name === '骑牛1买训练')!
+    const localUser = list0.find(row => row.name === '训练目录甲')!
     await service.assign(localUser.id, ['local:s0'])
     const libraryItems = [
       { sessionId: 'xyz-1', source: 'imported', originalSessionId: 's1' },
@@ -247,12 +247,12 @@ describe('REC-COLLECT-01 收藏目录核心语义（提取执行 web/src/recordi
     ]
     const summary = await service.importManifest(manifest, libraryItems)
     expect(summary.createdCollections).toBe(0)
-    expect(summary.mergedCollections).toBe(2) // 骑牛1买训练（同名合并）＋收藏（内置映射）
+    expect(summary.mergedCollections).toBe(2) // 训练目录甲（同名合并）＋收藏（内置映射）
     expect(summary.resolvedMembers).toBe(1) // 仅 local:s1 → imported:xyz-1（唯一能解析到录像库的成员）
     expect(summary.skippedMembers).toBe(2) // local:s2 在两条目录成员里都解析不到
     const list = await service.list()
     const favorites = list.find(row => row.id === 'favorites')!
-    const merged = list.find(row => row.name === '骑牛1买训练')!
+    const merged = list.find(row => row.name === '训练目录甲')!
     expect((await service.memberKeys(merged.id)).sort()).toEqual(['imported:xyz-1', 'local:s0'].sort())
     expect(await service.memberKeys(favorites.id)).toEqual([])
   })
@@ -289,7 +289,7 @@ describe('REC-COLLECT-01 接线层（recordingRepository 收藏面真实接线�
     const collectionStorage = new MemoryCollectionStorage()
     const service = new CollectionCatalogService(collectionStorage, () => '2026-10-26T00:00:00Z', () => `wire-${Math.random()}`)
     await service.toggleStar('local:s1')
-    const userDir = await service.create('骑牛1买训练')
+    const userDir = await service.create('训练目录甲')
     await service.assign(userDir.id, ['local:s1', 'local:s2'])
     const repository = new RecordingLibraryRepository(localStorage, new MemoryImportedRecordingStorage(), async () => () => {}, service)
     const result = await repository.remove([{ sessionId: 's1', source: 'local' }])

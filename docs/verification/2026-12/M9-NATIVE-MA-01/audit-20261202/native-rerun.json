@@ -3,7 +3,7 @@
     "exit": 0,
     "observation": {
       "scope": "three independent outputs, not either complete formula",
-      "tableSha256": "5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c",
+      "tableSha256": "redacted-private-doc-sha256",
       "symbol": "600519",
       "from": "2025-03-12",
       "to": "2026-12-01",
@@ -62,7 +62,7 @@
     "exit": 1,
     "observation": {
       "scope": "three independent outputs, not either complete formula",
-      "tableSha256": "5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c",
+      "tableSha256": "redacted-private-doc-sha256",
       "symbol": "600519",
       "from": "2025-03-12",
       "to": "2026-12-01",
@@ -127,7 +127,7 @@
     "exit": 1,
     "observation": {
       "scope": "three independent outputs, not either complete formula",
-      "tableSha256": "5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c",
+      "tableSha256": "redacted-private-doc-sha256",
       "symbol": "600519",
       "from": "2025-03-12",
       "to": "2026-12-01",

@@ -35,6 +35,7 @@
 - [M9-IDE-COMPARE-01](tasks/M9-IDE-COMPARE-01.md)：首页公式设置对照同次通达信日线导出，可定位首个差异；[实测与入口](../verification/2026-12/M9-IDE-COMPARE-01/README.md)。独立于训练、回放及数据取证。
 - [M9-STUDIO-PRIVACY-01](tasks/M9-STUDIO-PRIVACY-01.md)：工作台原件测试报告与公式操作日志脱敏，[取证与复跑](../verification/2026-12/M9-STUDIO-PRIVACY-01/README.md)；不改变公式试算口径。
 - [M9-ACCEPT-HOLD](tasks/M9-ACCEPT-HOLD.md)：公式系统与 2026-12-05 界面重构集成为 1.4.0；推送前已把本机私有公式名换成占位符并改为按 sha256 定位本机原件，[集成与验收记录](../verification/2026-12/M9-ACCEPT-HOLD/README.md)；推送方式与本地安装验收待用户拍板。
+- [PRIVACY-REMOVE-01](tasks/PRIVACY-REMOVE-01.md)：私人公式与私有语料标识前向删除/脱敏＋防再泄露门禁（忽略规则、推送前扫描、截图纪律）；不改写历史，待推送与开 PR。
 - [M9-IDE-01](tasks/M9-IDE-01.md)：训练页公式工作台，编辑与已披露行情同屏；[实现、自测和截图](../verification/2026-12/M9-IDE-01/README.md)。数据取证仍由 M9-DATA-REPORT-01 负责，未合并或发布。
 - [PACK-ZIP-COMPAT-01](tasks/PACK-ZIP-COMPAT-01.md)：PR #59 已合入，Windows 解压修复未混入依赖升级。
 - [ENG-RECON-02](tasks/ENG-RECON-02.md)：#59/#60 的集成与验证收据。

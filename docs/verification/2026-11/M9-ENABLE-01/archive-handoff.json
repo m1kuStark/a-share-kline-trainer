@@ -26,7 +26,7 @@
     },
     "failures": [
       {
-        "title": "公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用",
+        "title": "公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用",
         "file": "formula-enable.spec.ts",
         "line": 170,
         "tests": [
@@ -49,7 +49,7 @@
                 {
                   "name": "error-context",
                   "contentType": "text/markdown",
-                  "path": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\run-6698a681-156b-49c2-956f-edc72f314b56\\artifacts\\test-results\\formula-enable-公式启停：内置-QINIU-B1-SUB-按预设位置显示、刷新和停用\\error-context.md"
+                  "path": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\run-6698a681-156b-49c2-956f-edc72f314b56\\artifacts\\test-results\\formula-enable-公式启停：内置-内置示例-B1-SUB-按预设位置显示、刷新和停用\\error-context.md"
                 }
               ]
             }
@@ -64,7 +64,7 @@
       "wrapperLog": "C:\\Users\\Stark_Du666\\.codex\\headroom-cache\\m9-enable-01-20261118\\green-formula-enable-results.txt",
       "wrapperText": "Command exited with 1"
     },
-    "verdict": "blocked: 4 passed / 1 failed; QINIU_B1_SUB hasResult [true,false,true] instead of [true,true,true]",
+    "verdict": "blocked: 4 passed / 1 failed; MACD_CROSS_SUB hasResult [true,false,true] instead of [true,true,true]",
     "files": [
       {
         "source": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\run-6698a681-156b-49c2-956f-edc72f314b56\\manifest.json",
@@ -144,8 +144,8 @@
         "sha256": "7fc263104a085487eed0d8f819e52953ad686b3e81347a2e0bf1a105c865c32b"
       },
       {
-        "source": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\run-6698a681-156b-49c2-956f-edc72f314b56\\artifacts\\test-results\\formula-enable-公式启停：内置-QINIU-B1-SUB-按预设位置显示、刷新和停用\\error-context.md",
-        "proposedArchiveRelativePath": "final-attempt/artifacts/test-results/formula-enable-公式启停：内置-QINIU-B1-SUB-按预设位置显示、刷新和停用/error-context.md",
+        "source": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\run-6698a681-156b-49c2-956f-edc72f314b56\\artifacts\\test-results\\formula-enable-公式启停：内置-内置示例-B1-SUB-按预设位置显示、刷新和停用\\error-context.md",
+        "proposedArchiveRelativePath": "final-attempt/artifacts/test-results/formula-enable-公式启停：内置-内置示例-B1-SUB-按预设位置显示、刷新和停用/error-context.md",
         "role": "raw final browser/build/server evidence",
         "bytes": 19864,
         "sha256": "060191d4ebeeede89bb3b139a97656a775c09558b8e4081cccaa173e2aa9bc90"

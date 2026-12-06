@@ -20,8 +20,8 @@
   "sha256": "b02a19293828a57d6720c9786d952341d5c1b4d3595bdcad43aa3819c7a75bf2",
   "environment": {
     "TDX_ROOT": "C:\\Users\\Stark_Du666\\.codex\\worktrees\\m9-enable-01\\a-share-kline-trainer\\.runs\\run-6698a681-156b-49c2-956f-edc72f314b56\\tdx-snapshot",
-    "TRAINER_TDX_FORMULA_DIR": "D:\\Superlinear_Academy\\Stock_WorkSpace\\tdx\\选股公式",
-    "TRAINER_FORMULA_CORPUS_DIR": "D:\\Superlinear_Academy\\Stock_WorkSpace\\ai-harness-lab\\formula-recon",
+    "TRAINER_TDX_FORMULA_DIR": "D:\\Superlinear_Academy\\Stock_WorkSpace\\tdx\\<私有公式目录>",
+    "TRAINER_FORMULA_CORPUS_DIR": "D:\\Superlinear_Academy\\Stock_WorkSpace\\ai-harness-lab\\<私有语料目录>",
     "TRAINER_CONTROL_ROOT": null
   },
   "exitCapture": "LASTEXITCODE immediately after native command, no pipeline"

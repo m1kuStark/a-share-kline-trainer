@@ -15,8 +15,8 @@
   "head": "df6cedd82fa3fe591615724259f83d16f6bb70fa",
   "isolatedUnitControl": true,
   "environment": {
-    "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-    "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+    "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+    "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
     "TRAINER_CONTROL_ROOT": null
   }
 }

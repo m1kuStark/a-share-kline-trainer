@@ -10,7 +10,7 @@ M9-04D 已实现：启动幂等 seed 3 个内置示例（builtin=1、默认停�
 
 | 文件 | 内容 |
 |---|---|
-| server/src/formulas/seed.ts | 内置示例定义（WEEK_MACD_SUB/MA_BULL_MAIN/QINIU_B1_SUB）＋seedBuiltinFormulas 幂等写入（name NOCASE 已存在则跳过；builtin=1、enabled=0） |
+| server/src/formulas/seed.ts | 内置示例定义（WEEK_MACD_SUB/MA_BULL_MAIN/MACD_CROSS_SUB）＋seedBuiltinFormulas 幂等写入（name NOCASE 已存在则跳过；builtin=1、enabled=0） |
 | server/src/index.ts | migrateDatabase 之后 seed（try/catch：失败记录日志不阻断启动；journey/desktop 同源） |
 | scripts/formula-agent.mjs | 只读 CLI：list/validate/evaluate；默认 base 8787；JSON 输出；ok:false/请求失败非 0＋stderr 人话；参数互斥与范围校验 |
 | docs/engineering/formula-agent-api.md | 接口契约（list/validate/evaluate、错误码/形状）、随机训练遮蔽、只读边界、curl 与 CLI 示例、内置示例说明 |

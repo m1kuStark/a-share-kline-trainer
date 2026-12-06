@@ -20,8 +20,8 @@
   "sha256": "2ae0d02a3836987517aaa7438f7e477e47bffdf69d661691fdaa81eca588f4d0",
   "head": "df6cedd82fa3fe591615724259f83d16f6bb70fa",
   "environment": {
-    "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-    "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+    "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+    "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
     "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
   }
 }

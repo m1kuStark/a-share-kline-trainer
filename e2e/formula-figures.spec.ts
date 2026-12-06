@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { evidencePath } from './runtime'
+import { loadPrivateCorpus } from '../server/test/support/privateCorpus'
 
 // 本机私有公式文稿按内容哈希定位：文件名不入库，本机也无需改名。
 function corpusFileBySha256(dir: string, sha256: string): string {
@@ -16,7 +17,10 @@ function corpusFileBySha256(dir: string, sha256: string): string {
 
 const main = { name: '主图样本', placement: 'main', enabled: true, source: "长均:MA(CLOSE,144),COLORYELLOW,LINETHICK2; 比率:10000000,NODRAW; STICKLINE(1,LOW,HIGH,1,0),COLORC35D17; DRAWTEXT(ISLASTBAR,HIGH,'末根');" }
 const sub = { name: '量柱样本', placement: 'sub', enabled: true, source: "量:VOL,VOLSTICK; 量比:VOL/MAX(MA(VOL,5),1),NODRAW; STICKLINE(CLOSE>=OPEN,VOL*0.25,VOL*0.75,2,0),COLOR5D17C3; DRAWICON(ISLASTBAR,VOL,1);" }
-const names = [main.name, sub.name, '本机公式B片段', '浪型背离', '图例样本']
+// 私有语料见证的目录、文稿指纹、副图文件名与公式名来自本机配置（不入库）。
+const privateCorpus = loadPrivateCorpus()
+const figures = privateCorpus?.figuresWitness
+const names = [main.name, sub.name, '本机公式B片段', '图例样本', ...(figures ? [figures.subName] : [])]
 async function clean(page: Page) {
   const active = (await (await page.request.get('/api/trainings/active')).json()).training
   if (active) expect((await page.request.post(`/api/trainings/${active.id}/abandon`)).ok()).toBe(true)
@@ -89,13 +93,12 @@ test('FIG-JOURNEY both editor entries preview installed weekly history and displ
 })
 
 // Optional local corpus witness; never vendor private formulas or contact TDX. CI keeps the portable examples above.
-const corpus = process.env.M9_FIGURES_CORPUS_ROOT
-if (corpus) test('FIG-CORPUS paste the unchanged wave source and the documented main-chart excerpt', async ({ page }) => {
-  const dir = join(corpus, 'tdx', '选股公式')
-  const block = readFileSync(corpusFileBySha256(dir, '99b6863fc903ccd73e15e5dbe9740fb4f89837c00f376c909ccb54477f68be78'), 'utf8').match(/```c\r?\n([\s\S]+?)\r?\n```/)![1]
+if (figures) test('FIG-CORPUS paste the unchanged wave source and the documented main-chart excerpt', async ({ page }) => {
+  const dir = privateCorpus!.tdxFormulaDir
+  const block = readFileSync(corpusFileBySha256(dir, figures.docSha256), 'utf8').match(/```c\r?\n([\s\S]+?)\r?\n```/)![1]
   expect(block.indexOf('私列AK:=')).toBeGreaterThan(0)
   const examples = [{ name: '本机公式B片段', placement: 'main', src: block.slice(0, block.indexOf('私列AK:=')).trimEnd(), hidden: 0, line: '私列N' },
-  { name: '浪型背离', placement: 'sub', src: readFileSync(join(dir, 'my_xg', '浪型背离副图_单行粘贴版.txt'), 'utf8'), hidden: 7, line: 'DIF' }]
+  { name: figures.subName, placement: 'sub', src: readFileSync(join(dir, privateCorpus!.singleLineFiles.sub), 'utf8'), hidden: 7, line: 'DIF' }]
   await start(page, false)
   if (await page.locator('.draw-toolbar-toggle').getAttribute('aria-pressed') === 'true') await page.locator('.draw-toolbar-toggle').click()
   for (const sample of examples) {

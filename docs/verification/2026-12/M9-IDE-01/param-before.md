@@ -151,7 +151,7 @@ Call log:
       - listitem:
         - button "MA_BULL_MAIN 内置 已停用 主图叠加"
       - listitem:
-        - button "QINIU_B1_SUB 内置 已停用 副图指标"
+        - button "MACD_CROSS_SUB 内置 已停用 副图指标"
       - listitem:
         - button "WEEK_MACD_SUB 内置 已停用 副图指标"
     - text: "01"
@@ -265,9 +265,9 @@ Call log:
   140 |   await start(page);await setTheme(page,false);const d=await open(page),bars=await readBars(page),receipt:Record<string,unknown>[]=[]
   141 |   await d.getByLabel('公式口径',{exact:true}).selectOption('tdx-a-share-v1')
   142 |   for(const [title,hash,missing] of [
-  143 |     ['本机公式A','ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09',null],
-  144 |     ['本机公式B','750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139','HYBLOCK'],
-  145 |     ['本机公式C','ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075','FROMOPEN'],
+  143 |     ['本机公式A','redacted-private-doc-sha256',null],
+  144 |     ['本机公式B','redacted-private-doc-sha256','HYBLOCK'],
+  145 |     ['本机公式C','redacted-private-doc-sha256','FROMOPEN'],
   146 |   ] as const){
   147 |     const bytes=readFileSync(join(witnessDir,title+'.txt'));expect(createHash('sha256').update(bytes).digest('hex')).toBe(hash)
   148 |     await d.getByLabel('公式名称',{exact:true}).fill(title);await d.getByLabel('公式源码',{exact:true}).fill(new TextDecoder('gb18030',{fatal:true}).decode(bytes))
@@ -278,7 +278,7 @@ Call log:
   153 |     if(!missing){
   154 |       expect(result.ok).toBe(true);expect(result.outputs.map((o:{name:string})=>o.name)).toEqual(['DIFF','DEA','MACD']);expect(result.bars.map((b:{date:string})=>b.date)).toEqual(bars.slice(-120).map(b=>b.date));await expect(preview).toBeVisible()
   155 |       for(const line of result.outputs) await expect(preview).toContainText(`${line.name}（${line.data.at(-1).toFixed(3)}）`)
-  156 |       await preview.screenshot({path:evidencePath('studio-zhixing-chart.png'),animations:'disabled'})
+  156 |       await preview.screenshot({path:evidencePath('studio-private-chart.png'),animations:'disabled'})
   157 |     }else{
   158 |       expect(result.ok).toBe(false);expect(result.dependencies.firstMissing).toBe(missing);const report=d.getByLabel('公式数据依赖');await expect(report).toContainText('实际首个缺项：'+missing);await expect(preview).toHaveCount(0)
   159 |     }

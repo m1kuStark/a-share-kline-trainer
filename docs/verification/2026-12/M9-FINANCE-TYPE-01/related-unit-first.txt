@@ -78,7 +78,7 @@
  ✓ server/test/formula-capabilities.test.ts > DATA-BARE follows provider fallback for unshadowed bare aliases on the right axis 1ms
  ✓ server/test/formula-capabilities.test.ts > DATA-NOCALL bypasses callable claims on a getLine-only provider 0ms
  ✓ server/test/formula-capabilities.test.ts > DATA-BIND-SCOPE never expands a helper used only inside a fixed argument 4ms
- ✓ server/test/formula-seed.test.ts > M9-04D 内置示例公式 seed > 真实 QINIU seed 在引擎和服务端保留 DIF25 DEA33 暖机与线性 B1 全零 10ms
+ ✓ server/test/formula-seed.test.ts > M9-04D 内置示例公式 seed > 真实 BUILTIN seed 在引擎和服务端保留 DIF25 DEA33 暖机与线性 B1 全零 10ms
  ✓ server/test/formula-seed.test.ts > M9-04D 内置示例公式 seed > 空库幂等写入 3 个内置示例，重复 seed 不重复 5ms
  ✓ server/test/formula-seed.test.ts > M9-04D 内置示例公式 seed > 不覆盖已存在的同名公式与既有内置描述（用户数据优先） 5ms
  ✓ server/test/formula-seed.test.ts > M9-04D 内置示例公式 seed > 内置公式不可删除/改源码（服务端 403），可禁用 121ms
@@ -91,7 +91,7 @@
  ✓ server/test/formula-engine/corpus-smoke.test.ts > M9-01 corpus smoke replay > lifts corpus exec passing to at least 13 of 23 with cross period support 36ms
  ✓ server/test/formula-engine/corpus-smoke.test.ts > M9-01 corpus smoke replay > lifts corpus exec passing to at least 16 of 23 with market context injected 25ms
  ✓ server/test/formula-engine/corpus-smoke.test.ts > M9-01 corpus smoke replay > replays fangliang single line formula with market context passing board gate 3ms
- ✓ server/test/formula-engine/corpus-smoke.test.ts > M9-01 corpus smoke replay > replays qiniu1 strict and loose full formulas with cross period references 5ms
+ ✓ server/test/formula-engine/corpus-smoke.test.ts > M9-01 corpus smoke replay > replays builtin1 strict and loose full formulas with cross period references 5ms
  ✓ server/test/formula-page-library.test.ts > retains a successful formula library read when a newer overlapping request fails 66ms
  ✓ server/test/formula-page-library.test.ts > does not let an older late response replace a newer successful formula library read 1ms
  ✓ server/test/formula-page-library.test.ts > merges a confirmed formula update into an earlier library read without dropping other formulas 2ms
@@ -173,7 +173,7 @@ Incremental on 10K+ dataset: 1.89ms
  ✓ server/test/formula-language.test.ts > LANG-NAMESTYLE style-like indicator names stay callable and malformed postfix colors fail 1ms
  ✓ server/test/formula-language.test.ts > LANG-SCALAR positional scalar binding does not require a price bar 0ms
  ✓ server/test/formula-engine/integration/FormulaEngine.test.ts > M9 EMA composition regression > evaluates nested EMA3 with four warmup NaNs then the hand values 3 4 5 4ms
- ✓ server/test/formula-engine/integration/FormulaEngine.test.ts > M9 EMA composition regression > evaluates the real QINIU wave DEA against independent weights and B1 only at 61 and 93 3ms
+ ✓ server/test/formula-engine/integration/FormulaEngine.test.ts > M9 EMA composition regression > evaluates the real BUILTIN wave DEA against independent weights and B1 only at 61 and 93 3ms
  ✓ server/test/formula-engine/integration/FormulaEngine.test.ts > FormulaEngine - End-to-End Integration Tests > MA (Moving Average) Formula > should calculate MA5 correctly 1ms
  ✓ server/test/formula-engine/integration/FormulaEngine.test.ts > FormulaEngine - End-to-End Integration Tests > MA (Moving Average) Formula > should calculate multiple MA lines 0ms
  ✓ server/test/formula-engine/integration/FormulaEngine.test.ts > FormulaEngine - End-to-End Integration Tests > MACD Formula > should calculate simplified MACD 1ms
@@ -506,7 +506,7 @@ Incremental on 10K+ dataset: 1.89ms
  ✓ server/test/formula-engine/unit/parser/Parser.test.ts > Parser > Whitespace and Comments > should handle single-line comments 0ms
  ✓ server/test/formula-engine/unit/parser/Parser.test.ts > Parser > Whitespace and Comments > should handle block comments 0ms
  ✓ server/test/formula-engine/unit/parser/Parser.test.ts > Parser > Whitespace and Comments > should handle mixed spacing 0ms
- ✓ server/test/formula-engine/patches.test.ts > M9-01 patches > parses ne operator inside SUMBARS MONTH REF form from qiniu3 strict formula 2ms
+ ✓ server/test/formula-engine/patches.test.ts > M9-01 patches > parses ne operator inside SUMBARS MONTH REF form from builtin3 strict formula 2ms
  ✓ server/test/formula-engine/patches.test.ts > M9-01 patches > evaluates ne operator as inequality on series and scalars 1ms
  ✓ server/test/formula-engine/patches.test.ts > M9-01 patches > keeps legacy angle bracket neq operator working 0ms
  ✓ server/test/formula-engine/patches.test.ts > M9-01 patches > parses expression statement with color modifier STICKLINE form 1ms
@@ -530,7 +530,7 @@ Incremental on 10K+ dataset: 1.89ms
  ✓ server/test/formula-engine/patches.test.ts > M9-01 patches > returns empty list for formulas without future functions (no false positives) 0ms
  ✓ server/test/formula-engine/patches.test.ts > M9-01 patches > exports FUTURE_FUNCTIONS table containing the starter families 0ms
  ✓ server/test/formula-engine/patches.test.ts > M9-01 patches > scanning does not change execution results 0ms
- ✓ server/test/formula-chart.test.ts > M9-04C 公式图表求值（浏览器侧纯函数） > 真实 QINIU 图表输出 DIF25 DEA33 后为7且前段null与B1全零 8ms
+ ✓ server/test/formula-chart.test.ts > M9-04C 公式图表求值（浏览器侧纯函数） > 真实 BUILTIN 图表输出 DIF25 DEA33 后为7且前段null与B1全零 8ms
  ✓ server/test/formula-chart.test.ts > M9-04C 公式图表求值（浏览器侧纯函数） > 图表 timestamp 统一 UTC 午夜（与 KlineChart dateTimestamp 同源） 0ms
  ✓ server/test/formula-chart.test.ts > M9-04C 公式图表求值（浏览器侧纯函数） > 按 timestamp 对齐 bars，NaN→null（前两根暖机为空） 1ms
  ✓ server/test/formula-chart.test.ts > M9-04C 公式图表求值（浏览器侧纯函数） > 只渲染 enabled 公式；disabled/无 placement 的公式被忽略 0ms

@@ -44,9 +44,9 @@ def scan(paths, markers):
 
 # The local originals keep their own file names; locate them by content hash instead of by name.
 ORIGINAL_HASHES = {
-    '本机公式A': 'ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09',
-    '本机公式B': '750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139',
-    '本机公式C': 'ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075',
+    '本机公式A': 'redacted-private-doc-sha256',
+    '本机公式B': 'redacted-private-doc-sha256',
+    '本机公式C': 'redacted-private-doc-sha256',
 }
 
 
@@ -86,7 +86,7 @@ def required_attachments(mode, artifact_dir, tests):
 
 
 def original_receipt_ok(art, directory):
-    png=art/'screenshots/studio-zhixing-chart.png'; path=art/'screenshots/studio-witness.json'
+    png=art/'screenshots/studio-private-chart.png'; path=art/'screenshots/studio-witness.json'
     if not path.is_file() or not png.is_file() or png.read_bytes()[:8]!=b'\x89PNG\r\n\x1a\n': return False
     doc=json.loads(path.read_bytes()); expected=[('本机公式A',None,['DIFF','DEA','MACD']), ('本机公式B','HYBLOCK',[]), ('本机公式C','FROMOPEN',[])]
     entries=doc.get('receipt',[])
