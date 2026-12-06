@@ -192,10 +192,10 @@ describe('M9-03 market context functions', () => {
     })
     expect(result.drawings.length).toBeGreaterThan(0)
     expect(result.drawings[0].text).toBe('行业酿酒')
-    // 私有语料形态：字符串链式拼接进变量再消费，不抛错
+    // 字符串链式拼接进变量再消费，不抛错（等价形态，独立编写，不取自任何私有语料）
     expect(() =>
       engine.evaluate(
-        "Z10:=STRCAT(' 行业： ',HYBLOCK);Z11:=STRCAT(Z10,' 地域：');Z21:=STRCAT(Z11,DYBLOCK);X:=1;",
+        "L1:=STRCAT('行业',HYBLOCK);L2:=STRCAT(L1,'与');L3:=STRCAT(L2,DYBLOCK);X:=1;",
         bars,
         { stockContext: contextOf({}) },
       ),

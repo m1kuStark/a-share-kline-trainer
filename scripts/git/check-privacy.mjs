@@ -26,7 +26,9 @@ import { gunzipSync } from 'node:zlib'
 import { readZipEntries } from './lib/zip-read.mjs'
 
 const ZERO = /^0+$/
-const MAX_SCAN_BYTES = 8 * 1024 * 1024
+const MAX_SCAN_BYTES = 64 * 1024 * 1024
+const MAX_DEPTH = 6
+const B64_RUN_RE = /[A-Za-z0-9+/]{120,}={0,2}/g
 const MAX_DECODED_BYTES = 64 * 1024 * 1024
 const MAX_ENTRY_BYTES = 32 * 1024 * 1024
 const TEXT_SNIFF_BYTES = 8192
@@ -91,6 +93,15 @@ function looksText(buf) {
   return true
 }
 
+// 容器按魔数识别，不看扩展名：证据里出现过伪装成 .stdout 的 ZIP。
+function isZip(buf) {
+  return buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 || buf[2] === 0x05 || buf[2] === 0x07)
+}
+
+function isGz(buf) {
+  return buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b
+}
+
 // 短 ASCII token（如两三个字符的输出列名）必须按「非标识符边界」匹配，
 // 否则 LINETHICK3、base64 串、完整性哈希里的偶然子串会误报。
 function findToken(text, token) {
@@ -128,16 +139,28 @@ function makeReport() {
   }
 }
 
+// 「单行粘贴版」是通达信导出形态，仓库自有的中性样本（M9FNCHECK_单行粘贴版.txt 等）同名；
+// 私有导出文件名必含私有公式名，故只在文件名含私有标识符时拦截，否则只提示。
+const TOKEN_CONDITIONAL_PATH = /单行粘贴版/
+
 function applyPathRules(rulePath, label, rules, report) {
+  const hasPrivateToken = (rules.tokens ?? []).some((token) => token && rulePath.includes(token))
+  const decide = (rule) => {
+    if (TOKEN_CONDITIONAL_PATH.test(rule.re.source) && !hasPrivateToken) {
+      report.note(label, rule.name, '路径形态命中但文件名不含私有标识符，按仓库自有中性样本处理')
+      return
+    }
+    report.block(label, rule.name, '路径命中')
+  }
   for (const rule of BUILTIN_PATH_DENY) {
-    if (rule.re.test(rulePath)) report.block(label, rule.name, '路径命中')
+    if (rule.re.test(rulePath)) decide(rule)
   }
   for (const rule of rules.pathPatterns) {
-    if (rule.re.test(rulePath)) report.block(label, rule.name, '路径命中')
+    if (rule.re.test(rulePath)) decide(rule)
   }
 }
 
-function scanContent(label, buf, rules, report) {
+function scanContent(label, buf, rules, report, depth = 0) {
   const digest = createHash('sha256').update(buf).digest('hex')
   if (rules.sha256.has(digest)) report.block(label, '私有文稿/语料 sha256 指纹', digest)
   if (!looksText(buf)) return
@@ -160,6 +183,25 @@ function scanContent(label, buf, rules, report) {
     const match = text.match(rule.re)
     if (match) report.note(label, rule.name, match[0].slice(0, 120))
   }
+  // 文本内嵌 base64（HTML 报告附件、data:...;base64, 串）同样解码后再扫。
+  if (depth >= MAX_DEPTH) return
+  B64_RUN_RE.lastIndex = 0
+  let run
+  let runs = 0
+  while ((run = B64_RUN_RE.exec(text)) !== null && runs < 200) {
+    runs += 1
+    const raw = run[0]
+    let decoded
+    try {
+      decoded = Buffer.from(raw, 'base64')
+    } catch {
+      continue
+    }
+    if (decoded.length < 32) continue
+    if (Buffer.from(decoded).toString('base64').replace(/=+$/, '') !== raw.replace(/=+$/, '')) continue
+    scanBlob({ path: label + ' [内嵌base64]', buf: decoded }, rules, report, depth + 1)
+    B64_RUN_RE.lastIndex = run.index + raw.length
+  }
 }
 
 function decodeBase64(buf) {
@@ -168,35 +210,8 @@ function decodeBase64(buf) {
   return Buffer.from(compact, 'base64')
 }
 
-function scanArchive(path, buf, rules, report) {
-  const lower = path.toLowerCase()
-  if (lower.endsWith('.b64')) {
-    const decoded = decodeBase64(buf)
-    if (!decoded) {
-      if (buf.toString('utf8').replace(/\s+/g, '').length > 0) {
-        report.note(path, 'base64 无法解码', '内容未扫描，需人工复核')
-      }
-      return
-    }
-    if (decoded.length > MAX_DECODED_BYTES) {
-      report.note(path, 'base64 解码后过大', '解码后 ' + decoded.length + ' 字节，未扫描，需人工复核')
-      return
-    }
-    scanContent(path + ' [base64 解码]', decoded, rules, report)
-    return
-  }
-  if (lower.endsWith('.gz')) {
-    let decoded
-    try {
-      decoded = gunzipSync(buf, { maxOutputLength: MAX_DECODED_BYTES })
-    } catch (err) {
-      report.note(path, 'gzip 无法解压', err.message + '；需人工复核')
-      return
-    }
-    scanContent(path + ' [gzip 解码]', decoded, rules, report)
-    return
-  }
-  if (lower.endsWith('.zip')) {
+function scanArchive(path, buf, rules, report, depth = 0) {
+  if (isZip(buf)) {
     let entries
     try {
       entries = readZipEntries(buf, { maxEntryBytes: MAX_ENTRY_BYTES })
@@ -222,12 +237,37 @@ function scanArchive(path, buf, rules, report) {
         break
       }
       budget -= entry.data.length
-      scanContent(label, entry.data, rules, report)
+      // 条目本身可能又是 ZIP/gzip/base64，递归扫描（深度受限）。
+      scanBlob({ path: label, buf: entry.data }, rules, report, depth + 1)
     }
+    return
   }
+  if (isGz(buf)) {
+    let decoded
+    try {
+      decoded = gunzipSync(buf, { maxOutputLength: MAX_DECODED_BYTES })
+    } catch (err) {
+      report.note(path, 'gzip 无法解压', err.message + '；需人工复核')
+      return
+    }
+    scanBlob({ path: path + ' [gzip 解码]', buf: decoded }, rules, report, depth + 1)
+    return
+  }
+  const decoded = decodeBase64(buf)
+  if (!decoded) {
+    if (buf.toString('utf8').replace(/\s+/g, '').length > 0) {
+      report.note(path, 'base64 无法解码', '内容未扫描，需人工复核')
+    }
+    return
+  }
+  if (decoded.length > MAX_DECODED_BYTES) {
+    report.note(path, 'base64 解码后过大', '解码后 ' + decoded.length + ' 字节，未扫描，需人工复核')
+    return
+  }
+  scanBlob({ path: path + ' [base64 解码]', buf: decoded }, rules, report, depth + 1)
 }
 
-function scanBlob(entry, rules, report) {
+function scanBlob(entry, rules, report, depth = 0) {
   const { path, buf } = entry
   applyPathRules(path, path, rules, report)
   if (IMAGE_RE.test(path)) {
@@ -238,12 +278,15 @@ function scanBlob(entry, rules, report) {
     report.note(path, '超大对象', '内容未扫描（' + buf.length + ' 字节），仅做了路径与指纹检查')
     return
   }
-  const lower = path.toLowerCase()
-  if (lower.endsWith('.b64') || lower.endsWith('.gz') || lower.endsWith('.zip')) {
-    scanArchive(path, buf, rules, report)
+  if (depth > MAX_DEPTH) {
+    report.note(path, '嵌套过深', '超过 ' + MAX_DEPTH + ' 层未继续扫描，需人工复核')
     return
   }
-  scanContent(path, buf, rules, report)
+  if (isZip(buf) || isGz(buf) || path.toLowerCase().endsWith('.b64')) {
+    scanArchive(path, buf, rules, report, depth)
+    return
+  }
+  scanContent(path, buf, rules, report, depth)
 }
 
 function readBlobs(shas) {
@@ -280,7 +323,8 @@ function blobTypes(shas) {
 }
 
 function objectsFromRevList(args) {
-  const out = git(['rev-list', '--objects', ...args])
+  // core.quotePath=false：默认会把非 ASCII 路径转义成 "...\345\215\225..."，路径规则会全部失效。
+  const out = git(['-c', 'core.quotePath=false', 'rev-list', '--objects', ...args])
   const entries = []
   for (const line of out.split('\n')) {
     if (!line.trim()) continue
@@ -293,7 +337,7 @@ function objectsFromRevList(args) {
 }
 
 function objectsFromTree(ref) {
-  const out = git(['ls-tree', '-r', ref])
+  const out = git(['-c', 'core.quotePath=false', 'ls-tree', '-r', ref])
   const entries = []
   for (const line of out.split('\n')) {
     if (!line.trim()) continue
