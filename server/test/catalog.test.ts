@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { migrateDatabase } from '../src/db.js'
 import { refreshStockCatalog } from '../src/tdx/catalog.js'
+import { fixtureStockName, stockNameTnf } from './helpers/stock-name-fixtures.js'
 
 function dayRecord(date: number): Buffer {
   const buffer = Buffer.alloc(32)
@@ -17,6 +18,27 @@ function dayRecord(date: number): Buffer {
 }
 
 describe('SQLite stock catalog cache', () => {
+  it('repairs and updates a 92 stock name while reusing the unchanged day file', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bj-catalog-'))
+    const directory = join(root, 'vipdoc', 'bj', 'lday')
+    const cache = join(root, 'T0002', 'hq_cache')
+    await mkdir(directory, { recursive:true })
+    await mkdir(cache, { recursive:true })
+    await writeFile(join(directory, 'bj920002.day'), dayRecord(20260901))
+    const database = new DatabaseSync(':memory:')
+    migrateDatabase(database)
+    try {
+      const first = await refreshStockCatalog(database, root)
+      expect(first.stocks[0]).toMatchObject({ code:'920002', name:'920002', bars:1 })
+      for (const [bytes, name] of [[stockNameTnf(), fixtureStockName], [stockNameTnf('920002', Buffer.from('Renamed Fixture')), 'Renamed Fixture']] as const) {
+        await writeFile(join(cache, 'bjs.tnf'), bytes)
+        const next = await refreshStockCatalog(database, root)
+        expect(next.stats).toEqual({ refreshed:0, reused:1, removed:0 })
+        expect(next.stocks[0]).toMatchObject({ code:'920002', market:'bj', name, bars:1, mtime:first.stocks[0].mtime })
+        expect(database.prepare('SELECT name FROM stocks WHERE code = ?').get('920002')).toMatchObject({ name })
+      }
+    } finally { database.close(); await rm(root, { recursive:true, force:true }) }
+  })
   it('refreshes the first scan, reuses unchanged files, and refreshes one changed mtime', async () => {
     const root = await mkdtemp(join(tmpdir(), 'tdx-catalog-'))
     const directory = join(root, 'vipdoc', 'sh', 'lday')
