@@ -1,5 +1,7 @@
 # 任务与阶段
 
+- [CHART-CATALOG-01](tasks/CHART-CATALOG-01.md)：修复 92 开头北交所股票名称解析遗漏；仅涉及名称与回归，不包含价格尺改动。
+
 - [PACK-SMOKE-01](tasks/PACK-SMOKE-01.md)：修正 1.3.8 NSIS 冒烟安装/卸载命令与环境，真实安装/启动/退出/卸载通过（`SMOKE_PASS` 388.1s，exit 0）；安装包未重建，待集成人提交与主线验收，未推送、未发布。
 
 - [PORT-FALLBACK-01](tasks/PORT-FALLBACK-01.md)：发布启动器与桌面端端口回退预算 40→200，跨过 WinNAT 整段 40 口保留区。 已提交候选 `a57a354`，14 项门禁通过；待合入 main；未推送、未发布。

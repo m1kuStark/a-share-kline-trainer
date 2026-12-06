@@ -3,6 +3,37 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadStockNames, parseBaseDbf, parsePttabFile, parseTnfFile } from '../src/tdx/names.js'
+import { fixtureStockName, stockNameTnf, stockNameDbf, stockNamePttab } from './helpers/stock-name-fixtures.js'
+
+describe('Beijing stock names', () => {
+  it.each(['tnf', 'dbf', 'pttab'] as const)('classifies 92 codes as bj in %s and isolates other markets', async format => {
+    const root = await mkdtemp(join(tmpdir(), 'bj-name-'))
+    const cache = join(root, 'T0002', 'hq_cache')
+    await mkdir(cache, { recursive: true })
+    const file = join(cache, { tnf:'bjs.tnf', dbf:'base.dbf', pttab:'pttab.dat' }[format])
+    await writeFile(file, { tnf:stockNameTnf, dbf:stockNameDbf, pttab:stockNamePttab }[format]())
+    try {
+      const parsed = format === 'tnf' ? await parseTnfFile(file, 'bj') : format === 'dbf' ? await parseBaseDbf(file) : await parsePttabFile(file)
+      expect(parsed).toContainEqual({ code:'920002', market:'bj', name:fixtureStockName })
+      expect(await loadStockNames(root, 'bj')).toContainEqual({ code:'920002', market:'bj', name:fixtureStockName })
+      expect(await loadStockNames(root, 'sz')).not.toContainEqual(expect.objectContaining({ code:'920002' }))
+    } finally { await rm(root, { recursive:true, force:true }) }
+  })
+
+  it('preserves TNF priority and legacy bj prefixes without treating all 9 codes as bj', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'bj-priority-'))
+    const cache = join(root, 'T0002', 'hq_cache')
+    await mkdir(cache, { recursive:true })
+    await writeFile(join(cache, 'bjs.tnf'), Buffer.concat(['920002','430001','830001','900002'].map(code => stockNameTnf(code))))
+    await writeFile(join(cache, 'base.dbf'), stockNameDbf('920002', Buffer.from('DBF fixture')))
+    await writeFile(join(cache, 'pttab.dat'), stockNamePttab('920002', Buffer.from('PTTAB fixture')))
+    try {
+      const names = await loadStockNames(root, 'bj')
+      expect(names).toContainEqual({ code:'920002', market:'bj', name:fixtureStockName })
+      expect(names.map(item => item.code).sort()).toEqual(['430001','830001','920002'])
+    } finally { await rm(root, { recursive:true, force:true }) }
+  })
+})
 
 describe('TDX TNF names', () => {
   it('reads a GBK stock name at the byte offset used by the local TNF files', async () => {

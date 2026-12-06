@@ -1,0 +1,9 @@
+{
+  "base": "70dec3d",
+  "files": {
+    "server/src/tdx/names.ts": "24b2631c6ecd47e33381c0c8dc2db148b7a76e29e233df6618b2f01c2cf25f73",
+    "server/test/names.test.ts": "6d2f64ca75f06208b03aa1e73454a8d9695266079e1344dac5621ed1dc9035a3",
+    "server/test/catalog.test.ts": "377430f611cb4c82232b9f118d389da9c7a790a4b878336abe3074ce7a588701",
+    "server/test/helpers/stock-name-fixtures.ts": "dc4a6ddca15422c501ed640ff1b4d481882ef040d9d9032c2d78381bbcbf3013"
+  }
+}

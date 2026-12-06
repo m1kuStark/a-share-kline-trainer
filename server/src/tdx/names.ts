@@ -14,7 +14,7 @@ function decodeText(bytes: Uint8Array): string {
 
 function marketFromCode(code: string): TdxMarket {
   if (code.startsWith('6') || code.startsWith('68')) return 'sh'
-  if (code.startsWith('8') || code.startsWith('4')) return 'bj'
+  if (code.startsWith('8') || code.startsWith('4') || code.startsWith('92')) return 'bj'
   return 'sz'
 }
 
