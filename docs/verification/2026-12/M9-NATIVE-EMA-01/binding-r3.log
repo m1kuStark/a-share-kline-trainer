@@ -1,3 +1,0 @@
-矩阵: 5 行 | covered=5 open(未闭合)=0 RED=0
-测试索引: 3017 用例 + 659 describe 组（工作树）
-结论: 所有 covered 行的 test_ids 均可解析（组名绑定仅提示不算 RED）✓

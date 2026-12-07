@@ -1,6 +1,6 @@
 # Codex CLI 实测经验（GPT 会话中枢桥）
 
-2026-09-25 实测，宿主 Windows + Git Bash；npm `@openai/codex` 升级后 **0.157.0**（从 0.145.0，`codex doctor` 主动提示可升级），Codex Desktop 写入版本 0.155.0-alpha.16.4。凭据在 `~/.codex/config.toml` 的自定义 provider（`requires_openai_auth = false`，无需 `codex login`）；该文件内容不进日志、prompt 或 Git。配套派发工具：[run_codex.py](../../scripts/agent-monitor/run_codex.py)（与 run_glm.py 同目录同构，验证记录见 [GPT-WAKE-01](../verification/2026-09/GPT-WAKE-01/report.md)）。
+2026-09-25 实测，宿主 Windows + Git Bash；npm `@openai/codex` 升级后 **0.157.0**（从 0.145.0，`codex doctor` 主动提示可升级），Codex Desktop 写入版本 0.155.0-alpha.16.4。凭据在 `~/.codex/config.toml` 的自定义 provider（`requires_openai_auth = false`，无需 `codex login`）；该文件内容不进日志、prompt 或 Git。配套派发工具：[run_codex.py](../../scripts/agent-monitor/run_codex.py)（与 run_glm.py 同目录同构，验证记录见 GPT-WAKE-01）。
 
 ## 会话模型（与 ZCode CLI 的关键差异）
 
@@ -66,13 +66,13 @@
 
 ## App-Server 协议调研结论（GPT-VIS-01，2026-09-25）
 
-调研已完成（见 [GPT-VIS-01 记录](../verification/2026-09/GPT-VIS-01/report.md)）：**写入者锁在共享线程存储层，对所有写入面一致生效**——app-server 协议 `thread/resume` 对 Desktop 打开的会话报同一个 `already has an active writer`（-32600）。"注入正打开的会话且 Desktop 实时可见"不可行；可见性二选一：现行排队＋通知协议，或 Desktop UI 自动化。App-Server 的真实价值在别处：流式增量通知可被客户端实时消费、`turn/steer`/`turn/interrupt` 转轮中途干预、三类审批回调客户端化（worker 可免 yolo）、持久 daemon——适合作为 run_codex 的下一代传输层，接入与否另行拍板。
+调研已完成（见 GPT-VIS-01 记录）：**写入者锁在共享线程存储层，对所有写入面一致生效**——app-server 协议 `thread/resume` 对 Desktop 打开的会话报同一个 `already has an active writer`（-32600）。"注入正打开的会话且 Desktop 实时可见"不可行；可见性二选一：现行排队＋通知协议，或 Desktop UI 自动化。App-Server 的真实价值在别处：流式增量通知可被客户端实时消费、`turn/steer`/`turn/interrupt` 转轮中途干预、三类审批回调客户端化（worker 可免 yolo）、持久 daemon——适合作为 run_codex 的下一代传输层，接入与否另行拍板。
 
 ## 桥工具用法（交互协议）
 
 ```powershell
-py -3.9 -B scripts/agent-monitor/run_codex.py pin --cwd D:\Superlinear_Academy\Stock_WorkSpace   # 发现并 pin 中枢会话
-py -3.9 -B scripts/agent-monitor/run_codex.py list --cwd D:\Superlinear_Academy\Stock_WorkSpace  # 列候选会话
+py -3.9 -B scripts/agent-monitor/run_codex.py pin --cwd <工作区根目录>   # 发现并 pin 中枢会话
+py -3.9 -B scripts/agent-monitor/run_codex.py list --cwd <工作区根目录>  # 列候选会话
 py -3.9 -B scripts/agent-monitor/run_codex.py wake --prompt-file <决策请求.txt> --timeout-minutes 15
 ```
 

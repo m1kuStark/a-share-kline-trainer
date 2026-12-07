@@ -1,4 +1,0 @@
-
-> a-share-kline-trainer@1.3.9 typecheck:web
-> vue-tsc --noEmit -p web/tsconfig.json
-

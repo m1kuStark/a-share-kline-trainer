@@ -100,15 +100,15 @@ describe('M9-01 corpus smoke replay', () => {
   })
 
   // ---------- M9-02（XPER-CORPUS-LIFT）：跨周期支持后的执行提升 ----------
-  // 口径披露：三块私有语料为抽取剥离块——除裸 MACD 引用外还依赖 N/M（通达信参数区，
-  // 抽取时被剥）与紧邻块 1 的 RED_MAX_144/GRE_MIN_144。此处按「主体块＋前奏」重组重放：
-  // 参数前奏 N:=144;M:=144;BIG_RATIO:=0.75;MID_RATIO:=0.3（取自同源文稿的参数区取值与
-  // 144 周期主题，N/M 为参数区默认的等价值——proposed_default 待拍板）；块 2/3 另前置块 1
-  // 原文（同公式紧邻块，非跨公式）。裸重放口径（无前奏）＝11/23（新增两块），见
-  // docs/verification/2026-10/M9-02。不计入执行提升的块：M9-03 板块函数域两块与一块跨块
-  // 用户变量定义块（语料抽取伪影，豁免）；语料伪影另含三块 parse 编码伪影。
+  // 口径披露：三块私有语料为抽取剥离块——除裸指标引用外还依赖通达信参数区（抽取时被剥）
+  // 与紧邻块 1 的用户变量。此处按「主体块＋参数前奏」重组重放；参数前奏的原文与取值属于
+  // 私有公式正文，不入库，由本机配置 server/test/private-corpus.local.json 的 paramPrelude
+  // 提供（缺省＝空前奏，断言口径随之降级并显式失败，不静默通过）；块 2/3 另前置块 1 原文
+  // （同公式紧邻块，非跨公式）。裸重放口径（无前奏）＝11/23（新增两块）。不计入执行提升的
+  // 块：M9-03 板块函数域两块与一块跨块用户变量定义块（语料抽取伪影，豁免）；语料伪影另含
+  // 三块 parse 编码伪影。
 
-  const PARAM_PRELUDE = 'N:=144;M:=144;BIG_RATIO:=0.75;MID_RATIO:=0.3;'
+  const PARAM_PRELUDE = config?.paramPrelude ?? ''
 
   function composedPreludeSources(): Array<{ sha256: string; source: string }> {
     const block1 = readBlock(config!.blockSha256.D1)

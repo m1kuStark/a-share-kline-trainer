@@ -1,6 +1,6 @@
 GLM5.3Flash max。本次只处理通用命令取消的挂起路径；不做训练器退出UI，也不改发布启动器。
 
-工作树 D:/Superlinear_Academy/Stock_WorkSpace/trainer-worktrees/RUN-CANCEL-01，分支task/RUN-CANCEL-01，基线9ed2e723c6796d48a376782e2ecb80d022e1fb34。读取AGENTS、任务RUN-CANCEL-01、scripts/runtime/run.ts、相关runtime测试。cwd保持此根。
+工作树 <工作区根目录>/trainer-worktrees/RUN-CANCEL-01，分支task/RUN-CANCEL-01，基线9ed2e723c6796d48a376782e2ecb80d022e1fb34。读取AGENTS、任务RUN-CANCEL-01、scripts/runtime/run.ts、相关runtime测试。cwd保持此根。
 
 允许：scripts/runtime/run.ts、可选scripts/runtime/process-stop.ts、server/test/runtime-cancel.test.ts、server/test/runtime-isolation.test.ts、server/test/runtime-shutdown.test.ts、自己的任务卡。其他文件均不改。临时夹具必须隔离，禁止操作个人库、通达信、8787/7529进程或无关进程。
 

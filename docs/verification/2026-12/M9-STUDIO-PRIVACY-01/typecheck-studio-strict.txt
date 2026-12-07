@@ -1,3 +1,0 @@
-e2e/support/studio-witness.ts(109,17): error TS7022: 'values' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.
-scripts/runtime/run.ts(184,110): error TS2345: Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
-  Type 'undefined' is not assignable to type 'number'.

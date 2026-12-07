@@ -31,7 +31,7 @@ function definition(name: string, source: string, dialect?: 'tdx-a-share-v1'|'tr
   return { id,name,source,dialect,description:'',placement:'sub',enabled:true,builtin:false,futureFunctions:[],createdAt:'',updatedAt:'' }
 }
 function historical(name:string, sha:string, dateHeader:string) {
-  const bytes=readFileSync(new URL('../../docs/verification/tdx-export/'+name, import.meta.url)); expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha)
+  const bytes=readFileSync(new URL('./fixtures/tdx-export/'+name, import.meta.url)); expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha)
   const lines=new TextDecoder('gb18030').decode(bytes).split(/\r?\n/).map(l=>l.trim().split('\t').map(x=>x.trim()))
   const header=lines.find(cols=>cols[0]===dateHeader && cols.includes('开盘'))!
   return {header,rows:lines.filter(cols=>/^\d{4}\/\d{2}\/\d{2}$/.test(cols[0]))}

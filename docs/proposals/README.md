@@ -4,7 +4,7 @@
 
 - [涨停起点训练](limit-up-start-training.md)：不新增独立模式，作为随机模式创建页的可选条件；训练从涨停日 E 收盘开始，E+1 只做次日可交易性校验，训练时长复用随机模式周期，不额外限制事件前可见 K 线；已在 `task/LIMIT-UP-START-01` 实现，待合入、未发布。
 
-- [2026-11 后续开发计划（阶段0—2已批准）](development-plan-2026-11.md)：对账已集成、待验收及真实缺口；按已批准顺序处理任务对账、本地取消失败、构建依赖维护及M9启停保存与整批验收；[首批步骤](development-batch-2026-11.md)、[批准记录](../verification/2026-11/ENG-PLAN-01/approval.md)。
+- [2026-11 后续开发计划（阶段0—2已批准）](development-plan-2026-11.md)：对账已集成、待验收及真实缺口；按已批准顺序处理任务对账、本地取消失败、构建依赖维护及M9启停保存与整批验收；[首批步骤](development-batch-2026-11.md)、批准记录。
 
 - [主图均线参数设置](ma-settings.md)：固定八条周期/颜色、日周月共用配置；实施及验证见 MA-01。
 
@@ -17,8 +17,8 @@
 
 - [工程架构及并行开发建议](engineering-parallel.md)：工作副本和候选集成已实施（DEV-01）；共享合约、图表适配层及来源版本等仍有未落地部分。现行协作步骤见[并行开发协议](../engineering/parallel-development.md)。
 - [并行实施细节](parallel-development.md)：目标运行隔离、任务所有权与候选集成步骤。
-- [GPT 与 GLM 协作框架改进](zcode-orchestration-v2.md)：目标架构与落地顺序；统一文件状态、CLI 与适配已有候选实现，余下边界和验收以[ORCH-STATE-01](../work-items/tasks/ORCH-STATE-01.md)及[控制循环](../engineering/controller-loop.md)为准，不代表公开发布。
+- [GPT 与 GLM 协作框架改进](zcode-orchestration-v2.md)：目标架构与落地顺序；统一文件状态、CLI 与适配已有候选实现，余下边界和验收以ORCH-STATE-01及[控制循环](../engineering/controller-loop.md)为准，不代表公开发布。
 
 - [M9-04 公式系统产品化](M9-04-formula-product-ui.md)：SQLite 公式库、只读 validate/evaluate API、主图/副图挂载与内置示例；A—D 已合入 main，启停保存缺口与整批验收见[后续计划](development-plan-2026-11.md)。
 
-文档治理设计已接受并实施，现行规则见[工程协议](../engineering/README.md)，原稿移入[历史](../archive/2026-09/documentation-proposal/README.md)。提案描述目标，不代表当前实现或用户已验收。
+文档治理设计已接受并实施，现行规则见[工程协议](../engineering/README.md)，原稿移入历史。提案描述目标，不代表当前实现或用户已验收。

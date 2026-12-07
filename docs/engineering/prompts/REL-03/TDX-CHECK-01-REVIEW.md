@@ -1,6 +1,6 @@
 GLM5.3Flash max 开发Agent。本次只修TDX-CHECK-01的三个审查缺口，不接UI/API。
 
-工作树 D:/Superlinear_Academy/Stock_WorkSpace/trainer-worktrees/TDX-CHECK-01，分支task/TDX-CHECK-01，HEAD4e640a5。旧job已completed，保留现有未提交实现。先读AGENTS、server/AGENTS、任务卡与release-032-contracts候选诊断合同。
+工作树 <工作区根目录>/trainer-worktrees/TDX-CHECK-01，分支task/TDX-CHECK-01，HEAD4e640a5。旧job已completed，保留现有未提交实现。先读AGENTS、server/AGENTS、任务卡与release-032-contracts候选诊断合同。
 
 唯一写范围：server/src/tdx/inspect.ts、server/test/tdx-inspect.test.ts、docs/work-items/tasks/TDX-CHECK-01.md。
 

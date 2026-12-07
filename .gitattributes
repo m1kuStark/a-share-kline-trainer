@@ -9,7 +9,11 @@ scripts/git/*.mjs text eol=lf
 tools/diagnostics/kline-diagnostic-v1/*.txt -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 tools/diagnostics/kline-diagnostic-v1/*.cmd whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 # Archived terminal exports are byte-preserved originals; trailing spaces belong to the export format.
-docs/verification/tdx-export/*.xls -text whitespace=-blank-at-eol
+# 常驻测试夹具（原 docs/verification/tdx-export/）：.xls 必须 -text，否则 autocrlf 会改写字节。
+server/test/fixtures/tdx-export/*.xls -text whitespace=-blank-at-eol
+# 日线导出同样是采集原件：只放宽空白检查，不设 -text——formula-dialect.test.ts 断言的是
+# 按默认换行规则检出后的字节哈希（blob 为 LF，Windows 检出为 CRLF），改动会直接打破断言。
+server/test/fixtures/tdx-export/*.txt whitespace=-blank-at-eol,-blank-at-eof
 # Captured evidence under docs/verification is stored as captured: command receipts (*.log, *.txt) and saved
 # diffs keep their trailing spaces and final blank lines. Source files and authored documents stay checked.
 docs/verification/**/*.log whitespace=-blank-at-eol,-blank-at-eof

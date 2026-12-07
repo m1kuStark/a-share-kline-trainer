@@ -1,7 +1,0 @@
-First full group 40/41, exit=1. Existing race test tried to check a removed checkbox after a 201 active-training POST.
-Final accessibility snapshot from its own isolated run:
-- alert [ref=e200]: 训练进行中，外部导出对照已关闭。
-A status poll can revoke access before a second form configuration; neither the alert nor removal is a product failure. Do not increase timeouts or disable the guard.
-Follow-up: prepare the unchanged fields before holding GETs, submit through an actual click, change basis while pending; a separate pending submit is released to the real server after the training POST. Independent unmocked polling and hanging-request cases remain intact.
-The first revised preparation still held a status GET across a real stock-snapshot POST. Its 3 runs (race-rerun-detail.txt) closed as unknown: real POST durations (race-held-posts.json) exceeded the product deadline of 2500 ms. This is the expected different fail-closed path, covered by the hanging-request test; do not increase the timeout.
-Final preparation: the first submit still holds GET across the basis edit; restore the confirmed basis and require visible output, then POST from outside and use the real unmodified polling path without extra clicks. Assert the specific active-training reason plus file and result removal.

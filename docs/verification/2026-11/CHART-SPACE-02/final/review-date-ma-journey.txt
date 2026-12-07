@@ -1,9 +1,0 @@
-
-Running 2 tests using 1 worker
-
-(node:37304) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
-(Use `node --trace-warnings ...` to show where the warning was created)
-  ok 1 e2e\ma-settings.spec.ts:24:1 › MA drafts validate and cancel; presets, colors and shared preferences apply without changing the viewport or drawings (17.6s)
-  ok 2 e2e\random-mask-axis.spec.ts:108:3 › random mask axis and settle stock (RF2-02/03) › mask axis: hidden while running, revealed by eye toggle with constant offset, restorable (13.3s)
-
-  2 passed (32.6s)

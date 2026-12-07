@@ -1,1 +1,0 @@
-Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-d14e891e-f330-40d0-8257-cd669711d30f\manifest.json

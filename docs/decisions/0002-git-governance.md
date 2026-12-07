@@ -1,6 +1,6 @@
 # 0002 Git 与发布治理
 
-状态：accepted；日期：2026-11-11；执行：[ENG-GOV-01](../work-items/tasks/ENG-GOV-01.md)；验证：[ENG-GOV-01 记录](../verification/2026-11/ENG-GOV-01/README.md)。
+状态：accepted；日期：2026-11-11；执行：ENG-GOV-01；验证：ENG-GOV-01 记录。
 
 ## 背景
 

@@ -28,7 +28,7 @@
 - 文件指纹层：每路径最近一次记录的 `{rows, sha256}`，下一次扫描叠加进基线做内容校验；已移除路径的指纹保留（present=0），供文件再现时校验改写。
 - 保留版存储：按需保留个股 `.day` 原始字节与权息事件（`retainStockVersion`），保留时点固定，之后现势文件如何被改写都不影响这份副本。
 
-对读取方（训练、结算、复盘）的只读契约：`readRetainedStock` 返回可读取的旧版行情；没有保留版时返回 `unavailable` 并给出中文原因，调用方必须明确阻断，不得以现势数据顶替（那是改写语义）。`verifyRetainedStock` 只读比对现势文件与保留版指纹，漂移即报 drifted，不换数据。市场版本 lineage 读取（`listMarketVersions`/`getMarketVersion`）同样只读。本层不负责按版本恢复训练读取——统一行情读取入口归 [DATA-04](../../../../docs/work-items/tasks/DATA-04.md)。
+对读取方（训练、结算、复盘）的只读契约：`readRetainedStock` 返回可读取的旧版行情；没有保留版时返回 `unavailable` 并给出中文原因，调用方必须明确阻断，不得以现势数据顶替（那是改写语义）。`verifyRetainedStock` 只读比对现势文件与保留版指纹，漂移即报 drifted，不换数据。市场版本 lineage 读取（`listMarketVersions`/`getMarketVersion`）同样只读。本层不负责按版本恢复训练读取——统一行情读取入口归 DATA-04。
 
 实现测试入口为 [data-refresh.test.ts](../../../test/data-refresh.test.ts) 与 [history-protection.test.ts](../../../test/history-protection.test.ts)；格式边界见 [TDX 格式](../../tdx/docs/formats.md)。
 
@@ -43,8 +43,8 @@
 
 ## 接入来源时必须面对的边界
 
-训练引擎的同步段（replayState 旧流水兼容、buildChartSpace 画线基准）仍直接读 `adj_factors` 持久缓存——这是同步 API 无法经 async 读取器的既有边界；缓存新鲜度由读取器 `ensureCaches` 保障，替代来源须在 ensureCaches 中把权息镜像进缓存，否则这两处的画线基准与 legacy 兼容读不到事件。`registerMarketReader` 注册后 [api.ts](../../api.ts) 的路由级 `tdxRoot` 503 守卫与 /api/kline 直读、env/stocks 独立刷新仍在（api.ts 为集成人单写文件），替代来源经 API 创建训练需集成接线放开该守卫；引擎层已可全程非 TDX 运行（服务级验证归集成阶段）。统一读取合约见 [DATA-04](../../../../docs/work-items/tasks/DATA-04.md)，历史修订与版本保护见 [DATA-03](../../../../docs/work-items/tasks/DATA-03.md)（已实施，见上节）。
+训练引擎的同步段（replayState 旧流水兼容、buildChartSpace 画线基准）仍直接读 `adj_factors` 持久缓存——这是同步 API 无法经 async 读取器的既有边界；缓存新鲜度由读取器 `ensureCaches` 保障，替代来源须在 ensureCaches 中把权息镜像进缓存，否则这两处的画线基准与 legacy 兼容读不到事件。`registerMarketReader` 注册后 [api.ts](../../api.ts) 的路由级 `tdxRoot` 503 守卫与 /api/kline 直读、env/stocks 独立刷新仍在（api.ts 为集成人单写文件），替代来源经 API 创建训练需集成接线放开该守卫；引擎层已可全程非 TDX 运行（服务级验证归集成阶段）。统一读取合约见 DATA-04，历史修订与版本保护见 DATA-03（已实施，见上节）。
 
-扫描元数据不能替代个股区间完整性，结算守卫见 [DATA-02](../../../../docs/work-items/tasks/DATA-02.md)。提交成功也不能替代整批版本发布，事务说明见 [publication](./publication.md)。
+扫描元数据不能替代个股区间完整性，结算守卫见 DATA-02。提交成功也不能替代整批版本发布，事务说明见 [publication](./publication.md)。
 
 实现测试入口为 [data-refresh.test.ts](../../../test/data-refresh.test.ts)；格式边界见 [TDX 格式](../../tdx/docs/formats.md)。

@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { assessFreshness } from '../src/data/freshness.js'
 import { SSE_CALENDAR_2026, SSE_CALENDAR_2026_SOURCE } from '../src/data/calendar.js'
 
-// 离线2026上交所日历模块：与已验收证据快照（docs/verification/2026-09/DATA-05/calendar-source.json）
+// 离线2026上交所日历模块：与已验收证据快照（server/test/fixtures/data/calendar-source.json）
 // 逐字段一致，并把"单源、发布日期未知、不宣称双源"的口径钉死在测试里。
 // 全部时间用固定 UTC 时刻表达，不依赖运行主机时区。
 
-const evidencePath = new URL('../../docs/verification/2026-09/DATA-05/calendar-source.json', import.meta.url)
+const evidencePath = new URL('./fixtures/data/calendar-source.json', import.meta.url)
 
 describe('离线2026上交所日历模块', () => {
   it('与已验收证据快照逐字段一致（closedDates/from/through/来源元信息）', async () => {

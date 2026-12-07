@@ -1,2 +1,0 @@
-已记录 → ../../../ai-harness-lab/harness-state.jsonl
-{"ts":"2026-12-02T02:23:43.296Z","task":"M9-IDE-COMPARE-01","event":"gates","gates":{"unit":"0","journey":"0","build":"0","strict":"0","privateEvidence":"0","docsCheck":"1","docsStatus":"1","docsImpact":"1"},"note":"本卡105/105单测、同次Edge29/29、8行严格绑定；原件420/420与21天，0.01负控只定位1格；目录选择请求0。全版未重跑，暂不发布。"}

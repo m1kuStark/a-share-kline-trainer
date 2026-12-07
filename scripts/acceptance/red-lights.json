@@ -15,7 +15,7 @@
       "evidence": [
         "exitCode=1；Duration 48.61s；18 tests，1 failed / 17 passed",
         "FAIL cancels an owned child command and preserves its failure log",
-        "AssertionError: expected [Function] to throw error matching /abort/i but got 'cleanup incomplete; see C:\\Users\\Star…'",
+        "AssertionError: expected [Function] to throw error matching /abort/i but got 'cleanup incomplete; see C:\\Users\\<本机用户>…'",
         "cleanupError: Process tree for 70804 was not confirmed terminated; cleanup incomplete（scripts/runtime/run.ts:169）",
         "log: 'child alive' + 'cleanup incomplete: Process tree for 70804 was not confirmed terminated; cleanup incomplete'",
         "独立探针：taskkill /PID <parent> /T /F 108181ms；单独 taskkill 35.6–39.5s；Get-CimInstance Win32_Process 38.2s"
@@ -34,7 +34,7 @@
       "summary": "共享矩阵 conditional-orders.yaml 共 24 行：covered 13、uncovered 10、proposed_default 1。本任务已补 6 个创建快照测试（tier close-only off/on、tier open off、range close-only off/on、range open off、bars open on）与 1 个已有覆盖的显式绑定（tier open on），矩阵由集成人回填 test_ids/status。",
       "command": "node node_modules/vitest/vitest.mjs run server/test/conditional-orders.test.ts server/test/train-range-preview.test.ts --config server/vitest.config.ts --reporter=verbose",
       "evidence": [
-        "FILE: D:\\Superlinear_Academy\\Stock_WorkSpace\\.zcode\\skills\\ai-harness\\matrix\\conditional-orders.yaml（只读，未编辑）",
+        "FILE: D:\\<工作区根目录>\\.zcode\\skills\\ai-harness\\matrix\\conditional-orders.yaml（只读，未编辑）",
         "uncovered: CREATE-TIER-CLOSE-OFF, CREATE-TIER-OPEN-OFF, CREATE-TIER-OPEN-ON, CREATE-RANGE-CLOSE-OFF, CREATE-RANGE-CLOSE-ON, CREATE-RANGE-OPEN-OFF, ORDER-DOWN-LIMIT-REACHED, ORDER-RESOURCE-REJECT, ORDER-RAW-ADJUST, RANGE-BARS-OPEN-ORDERS-ON",
         "proposed_default: ORDER-TPLUS1-SELL（approval_required: true，3 条 proposed_assertions，未经用户确认）",
         "新增测试：conditional-orders.test.ts 3 个 tier 创建快照；train-range-preview.test.ts 4 个 range/bars 创建快照"
@@ -71,7 +71,7 @@
         "本次未启动浏览器：按任务边界，Journey 由 root 串行执行"
       ],
       "impact": "E2E 存量失败可能仍包含真实 UI 缺陷；本任务只提供最小 spec 模板与运行器，不替代整轮 Journey。",
-      "nextStep": "root 串行运行：node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root D:\\MySoftWares\\TDX --spec e2e/<最小spec>.ts --title \"E2E 最小门禁\"；整轮用 npm run journey -- --retries=0。",
+      "nextStep": "root 串行运行：node node_modules/tsx/dist/cli.mjs scripts/acceptance/gate.ts --branch task/ENG-ACCEPT-01 --tdx-root <TDX_ROOT> --spec e2e/<最小spec>.ts --title \"E2E 最小门禁\"；整轮用 npm run journey -- --retries=0。",
       "changedCode": false
     },
     {

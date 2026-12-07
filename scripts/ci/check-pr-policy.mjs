@@ -35,9 +35,15 @@ if (sameRepo && headRef.startsWith('task/')) {
     const bodyTask = body.match(/^Task:\s*([A-Z][A-Z0-9-]+)\s*$/m)
     if (!bodyTask) errors.push('PR 正文必须包含 Task: ' + id)
     else if (bodyTask[1] !== id) errors.push('正文 Task (' + bodyTask[1] + ') 与分支 ID (' + id + ') 不一致')
-    const card = 'docs/work-items/tasks/' + id + '.md'
-    if (!existsSync(card)) errors.push('任务卡不存在：' + card)
-    else if (!new RegExp('"id"\\s*:\\s*"' + id + '"').test(readFileSync(card, 'utf8'))) {
+    const cardDir = 'docs/work-items/tasks'
+    const card = cardDir + '/' + id + '.md'
+    if (!existsSync(cardDir)) {
+      // 任务卡按「GitHub 只留干净工程」口径只留本地：干净检出（如 CI）没有该目录，
+      // 无从核对任务卡存在性，只记录不失败；带任务卡的本地工作区仍按文件系统校验。
+      console.log('任务卡目录未随仓库分发（docs/work-items/ 只留本地），跳过任务卡校验：' + card)
+    } else if (!existsSync(card)) {
+      errors.push('任务卡不存在：' + card)
+    } else if (!new RegExp('"id"\\s*:\\s*"' + id + '"').test(readFileSync(card, 'utf8'))) {
       errors.push('任务卡 id 与分支不一致：' + card)
     }
   }

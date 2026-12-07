@@ -1,6 +1,6 @@
 # Git并行开发
 
-模型职责按[四路协作](model-delegation.md)分配；[ORCH-04](../work-items/tasks/ORCH-04.md)已提供v2分类候选门禁。旧v1证明保留原验证与visual要求，影子建议或worker自评不能豁免。
+模型职责按[四路协作](model-delegation.md)分配；ORCH-04已提供v2分类候选门禁。旧v1证明保留原验证与visual要求，影子建议或worker自评不能豁免。
 
 现行主线流程以 [Git 工作流](git-workflow.md) 为准：单任务通常在主检出使用短期 `task/<ID>` 分支，经 PR 合入 main；需要并行时才建独立 worktree，约定目录为工作区 `.control/worktrees/<ID>`。每个任务从已提交基线出发，交付提交 SHA 和证据，不在他人的工作副本中切分支。以下保留 `npm run task -- <命令>` 的工作副本与历史候选工具说明。
 

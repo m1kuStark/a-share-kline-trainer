@@ -59,10 +59,13 @@ export async function snapshotTdx(source: string, destination: string, cutoff = 
 }
 
 /** M9 candidate worktree only: a developer input, never a product setting or a saved choice. */
-export function localTdxCandidates(explicit?: string, platform = process.platform): string[] {
+export function localTdxCandidates(explicit?: string): string[] {
   const root = explicit?.trim()
   if (root) return [root]
-  return platform === 'win32' ? [String.raw`D:\MySoftWares\TDX`] : defaultTdxCandidates()
+  // 本机 TDX 根目录不进仓库：未显式指定时先读 TRAINER_TDX_LOCAL_DEFAULT，
+  // 未设置则退回标准安装位置探测（与其它平台一致），不写死任何本机路径。
+  const local = process.env.TRAINER_TDX_LOCAL_DEFAULT?.trim()
+  return local ? [local] : defaultTdxCandidates()
 }
 
 /** Freeze the existing real-data browser samples; no download and no source writes. */

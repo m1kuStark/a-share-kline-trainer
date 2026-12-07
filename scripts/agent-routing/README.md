@@ -1,6 +1,6 @@
 # 四路影子路由
 
-Python 3.9+ 标准库工具。route生成影子建议；verify独立执行固定验收配置并认证报告。二者均不调用模型或合入。后续见[ORCH阶段](../../docs/work-items/milestones/ORCH.md)。
+Python 3.9+ 标准库工具。route生成影子建议；verify独立执行固定验收配置并认证报告。二者均不调用模型或合入。后续见ORCH阶段。
 
 ## 使用
 
@@ -22,7 +22,7 @@ ORCH-03 的持久登记、事件及所有权接口见 [TaskStore](controller_sta
 
 ## 验证
 
-离线策略对照使用[evaluation_metrics.py](evaluation_metrics.md)：完整运行成本、成对质量及测量缺失均显式报告。它不认证输入、不生成候选证明，也不估计价格；没有匹配的强模型计量时不输出节省结论。
+离线策略对照使用evaluation_metrics.py：完整运行成本、成对质量及测量缺失均显式报告。它不认证输入、不生成候选证明，也不估计价格；没有匹配的强模型计量时不输出节省结论。
 
 ~~~powershell
 py -3.9 -B -m unittest discover -s scripts/agent-routing -p "test_*.py" -q

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { repoPath } from '../docs/validate.js'
 import { type WorkItem } from '../docs/metadata.js'
 import { git, resolveCommit } from './git.js'
@@ -7,12 +9,16 @@ export function validateId(id: string): void {
 }
 export function taskAt(root: string, commit: string, id: string): WorkItem {
   validateId(id)
+  const relative = `docs/work-items/tasks/${id}.md`
   let task: WorkItem
   try {
-    const text = git(root, 'show', `${commit}:docs/work-items/tasks/${id}.md`)
+    // 任务卡按「GitHub 只留干净工程」口径只留本地：基线提交里没有该文件时退回工作区文件。
+    let text: string
+    try { text = git(root, 'show', `${commit}:${relative}`) }
+    catch { text = readFileSync(join(root, relative), 'utf8') }
     const block = /^\s*```json\s*\r?\n([\s\S]*?)^\s*```\s*$/m.exec(text)
     task = JSON.parse(block?.[1] ?? '') as WorkItem
-  } catch { throw new Error(`Task card ${id} is missing or invalid on committed baseline ${commit}`) }
+  } catch { throw new Error(`Task card ${id} is missing or invalid on committed baseline ${commit} and in the working tree`) }
   if (task.id !== id || !Array.isArray(task.allowed_paths) || !task.allowed_paths.length || !task.allowed_paths.every(repoPath) || !Array.isArray(task.depends_on) || !task.depends_on.every(item => typeof item === 'string')) {
     throw new Error(`Invalid task card scope or dependencies: ${id}`)
   }

@@ -16,7 +16,7 @@ import type { AppConfig } from '../src/config.js'
 //
 // 可移植性：fixture 轨用纯 ASCII 合成的 tdxzs3.cfg/tdxhy.cfg（industry.ts 按
 // gb18030 解码，纯 ASCII 字节两侧等价）＋合成 .day 记录；真机轨（env TRAINER_TDX_ROOT_TEST
-// 或默认 D:/MySoftWares/TDX）按存在性守卫内联跳过并醒目告警（环境守卫＝普通 it＋内联 return）。
+// 或 TRAINER_TDX_ROOT_TEST）按存在性守卫内联跳过并醒目告警（环境守卫＝普通 it＋内联 return）。
 //
 // blockCode→880 映射规则（worker 实测披露）：tdxzs3.cfg type=2 行 parts[1] 即 880
 // 指数代码、parts[5] 为 T 根 blockCode；industry.ts tRoots 路径下 IndustryEntry.id
@@ -211,9 +211,10 @@ describe('formula context API', () => {
   // 真机数据轨：真实 GBK 行业文件与 880 指数日线（TDX_ROOT 真实数据；缺失时醒目跳过并披露）。
   // 真机全目录扫描（5566+ 只 stat＋tnf 解析）超默认 5s——按 api.test.ts 既有先例显式 30s 等待预算，断言语义不变。
   it('returns real tdx context for 600519 with industry niangjiu and sh880380 bars', { timeout: 30_000 }, async () => {
-    const realRoot = process.env.TRAINER_TDX_ROOT_TEST?.trim() || 'D:/MySoftWares/TDX'
-    if (!existsSync(join(realRoot, 'vipdoc', 'sh', 'lday', 'sh880380.day'))) {
-      console.warn(`[formula-context-api] 真机 TDX 数据缺失，跳过真机轨：${realRoot}`)
+    // 本机 TDX 根目录不进仓库：只经 TRAINER_TDX_ROOT_TEST 传入，未设置即跳过真机轨（不写死本机路径）。
+    const realRoot = process.env.TRAINER_TDX_ROOT_TEST?.trim()
+    if (!realRoot || !existsSync(join(realRoot, 'vipdoc', 'sh', 'lday', 'sh880380.day'))) {
+      console.warn(`[formula-context-api] 真机 TDX 数据缺失或未配置 TRAINER_TDX_ROOT_TEST，跳过真机轨：${realRoot ?? '(未设置)'}`)
       return
     }
     const { app, database } = await createApp(realRoot)

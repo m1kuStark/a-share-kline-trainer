@@ -34,4 +34,4 @@ SessionReplay.vue props:{recording:RecordingFile} emit close:[]。单独只读�
 
 ## 本人训练的理由与回放（REPLAY-FACTS-02 候选）
 
-手动买卖的可选 `reason` 与 `training.trade` 的 started 参数同源，属于当笔成交，不是事后的逐笔笔记。回放区分用户提交理由与系统拒绝／终止原因，未知方向和阶段不从现势行情或后续步骤推断。旧文件的缺失订单状态不是「零订单」；具体证据见[候选收据](../verification/2026-11/REPLAY-FACTS-02/README.md)。
+手动买卖的可选 `reason` 与 `training.trade` 的 started 参数同源，属于当笔成交，不是事后的逐笔笔记。回放区分用户提交理由与系统拒绝／终止原因，未知方向和阶段不从现势行情或后续步骤推断。旧文件的缺失订单状态不是「零订单」；具体证据见候选收据。

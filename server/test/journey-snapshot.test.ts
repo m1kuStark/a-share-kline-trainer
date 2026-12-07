@@ -44,18 +44,22 @@ it('never overwrites an existing snapshot', async () => {
   await expect(snapshotTdx(src, dest, 20260916)).rejects.toThrow(/exist/i)
 })
 
-it('uses the branch Windows source only when no explicit source was supplied', async () => {
-  const pinned = String.raw`D:\MySoftWares\TDX`
+it('uses the configured local source only when no explicit source was supplied', async () => {
   const run = await createRun(root, 'journey')
   // Observe the real snapshot entry, without looking for data on the test host.
   const probe = vi.spyOn(discovery, 'discoverTdxRoot').mockResolvedValue(null)
   vi.stubEnv('TDX_ROOT', '   ')
+  vi.stubEnv('TRAINER_TDX_LOCAL_DEFAULT', '   ')
   try {
     await expect(prepareJourneySnapshot(run)).rejects.toThrow(/TDX_ROOT/)
-    expect(probe).toHaveBeenCalledWith(process.platform === 'win32' ? [pinned] : discovery.defaultTdxCandidates())
-    expect(localTdxCandidates(undefined, 'win32')).toEqual([pinned])
-    expect(localTdxCandidates('  fixture  ', 'win32')).toEqual(['fixture'])
-    expect(localTdxCandidates(undefined, 'linux')).toEqual(discovery.defaultTdxCandidates())
+    // 两个环境变量都未设置时退回标准安装位置探测，不写死任何本机路径。
+    expect(probe).toHaveBeenCalledWith(discovery.defaultTdxCandidates())
+    expect(localTdxCandidates()).toEqual(discovery.defaultTdxCandidates())
+    expect(localTdxCandidates('  fixture  ')).toEqual(['fixture'])
+    // 本机根目录只经环境变量进入仓库外的运行配置。
+    vi.stubEnv('TRAINER_TDX_LOCAL_DEFAULT', '  D:\\somewhere\\tdx  ')
+    expect(localTdxCandidates()).toEqual(['D:\\somewhere\\tdx'])
+    expect(localTdxCandidates('  fixture  ')).toEqual(['fixture'])
   } finally {
     probe.mockRestore()
     vi.unstubAllEnvs()
@@ -125,12 +129,13 @@ it('normalizes a blank verify source before anchoring a manifest', async () => {
 it('preview probes the same local default and seeds only its own saved choice', async () => {
   const fixture = await source()
   vi.stubEnv('TDX_ROOT', '   ')
+  vi.stubEnv('TRAINER_TDX_LOCAL_DEFAULT', '   ')
   const probe = vi.spyOn(discovery,'discoverTdxRoot').mockResolvedValue({root:fixture, source:'candidate'})
   // Stop after actual preview discovery, run allocation and save, before allocating a browser/server.
   const build = vi.spyOn(managed,'buildRun').mockRejectedValue(new Error('stop after preview seed'))
   try {
     await expect(runRuntime(root,['preview'])).rejects.toThrow('stop after preview seed')
-    expect(probe).toHaveBeenCalledWith(process.platform === 'win32' ? [String.raw`D:\MySoftWares\TDX`] : discovery.defaultTdxCandidates())
+    expect(probe).toHaveBeenCalledWith(discovery.defaultTdxCandidates())
     const [id] = await readdir(join(root,'.runs'))
     const run = await readRun(join(root,'.runs',id,'manifest.json'))
     expect(run.mode).toBe('dev')

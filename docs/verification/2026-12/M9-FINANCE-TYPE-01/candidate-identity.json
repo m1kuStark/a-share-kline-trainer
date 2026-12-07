@@ -1,8 +1,0 @@
-{
-  "proofKind": "local targeted engineering evidence only, not a sealed release/candidate proof or TDX screen export",
-  "scopedDiffSha256": "c922766664e20b145962d8a9e7774adeb34ed1d4c3ebab6245872d9ab4750e76",
-  "sourceLiteralScanLines": 97,
-  "scopeDigest": "0968fafff6a754a9f8619ae51092946b416076666b2a289553ae7e02362b40be",
-  "head": "d7cf295990f27df273f2514382bb40a838c9db1c",
-  "engineBundleSha256": "c459d4af0cead0f88a92faafd4e420562294b83bfdae62b3bd34672c19030d9f"
-}

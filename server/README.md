@@ -22,4 +22,4 @@ Fastify 提供行情、训练和画线 API，SQLite 保存业务记录及数据�
 
 Vite 的普通 `/api` 同源代理保留原 Host/Origin，因此可用；受控重启等 setup/control 路径继续遵守其独立守卫，调试时从服务端同源页面操作。此边界不是用户登录，也不授权把服务部署到公网。真实服务回归见 [local-request-guard.test.ts](test/local-request-guard.test.ts)，浏览器证据见 [local-origin.spec.ts](../e2e/local-origin.spec.ts)。
 
-跨模块依赖见 [架构入口](../docs/architecture/README.md)；任务与阶段进度统一查 [状态页](../docs/status.md)。
+跨模块依赖见 [架构入口](../docs/architecture/README.md)；任务与阶段进度统一查 状态页。

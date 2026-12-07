@@ -1,5 +1,5 @@
 你是GLM5.3Flash开发Agent，模型最高思考档，1M配置。本任务只有一个独立模块，禁止自行扩展到界面/API/发布。
-工作树：D:/Superlinear_Academy/Stock_WorkSpace/trainer-worktrees/TDX-CHECK-01
+工作树：<工作区根目录>/trainer-worktrees/TDX-CHECK-01
 分支 task/TDX-CHECK-01；基础提交 4e640a5431b4cca8f7a96a7c174be271306134f9。所有命令的cwd必须保持此工作树根，以免Mimosa基线错位。
 目标：实现给定通达信候选目录的只读诊断。
 先读取 AGENTS.md、server/AGENTS.md、模块目录适用AGENTS（存在才读）、docs/work-items/tasks/TDX-CHECK-01.md，以及docs/engineering/release-032-contracts.md中的“TDX-CHECK-01：候选诊断”和共同交付。此合同定义准确的导出名、参数和行为，不自行改接口。不要读取历史长日志、个人库或无关文件。

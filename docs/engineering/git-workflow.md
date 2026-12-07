@@ -26,7 +26,7 @@ worktree 只在需要并行时使用：目录 `.control/worktrees/<ID>`，一个
 ## 日常循环
 
 ```powershell
-$repo = "D:\Superlinear_Academy\Stock_WorkSpace\a-share-kline-trainer"
+$repo = "<仓库根目录>"
 git -C $repo fetch origin --prune
 git -C $repo switch main
 git -C $repo pull --ff-only

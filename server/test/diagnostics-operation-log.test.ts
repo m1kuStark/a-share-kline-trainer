@@ -40,7 +40,7 @@ describe('操作日志脱敏与写入', () => {
     const sanitized = sanitizeOperationData({
       token: 'abc', password: '123', authorization: 'Bearer x', cookie: 'sid=1',
       nested: { secret: 's', note: 'private note', keep: 'ok' },
-      windowsPath: 'C:\\Users\\stark\\private\\vipdoc',
+      windowsPath: 'C:\\Users\\tester\\private\\vipdoc',
       uncPath: '\\\\server\\share\\file',
       long: 'x'.repeat(900),
       deep: { a: { b: { c: { d: { e: 'too deep' } } } } },

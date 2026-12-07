@@ -29,6 +29,6 @@
 
 ## 明确不做
 
-排行（`GET /api/rankings`）、最大回撤、胜率、盈亏比、沪深300超额/基准接入由 [M4-01](../../work-items/tasks/M4-01.md) 交付；成绩单 K 线复盘已暂停，待重新设计后再恢复。本片仍不做训练时钟、成交理由、条件单；历史列表不重建/清空既有表，不改变账户算法、录像 schema 与结算/放弃语义。
+排行（`GET /api/rankings`）、最大回撤、胜率、盈亏比、沪深300超额/基准接入由 M4-01 交付；成绩单 K 线复盘已暂停，待重新设计后再恢复。本片仍不做训练时钟、成交理由、条件单；历史列表不重建/清空既有表，不改变账户算法、录像 schema 与结算/放弃语义。
 
-回归与证据：[M4-HISTORY-01 验证记录](../../verification/2026-09/M4-HISTORY-01/server-red-green.md)、[Journey 记录](../../verification/2026-09/M4-HISTORY-01/journey-red-green.md)。
+回归与证据：M4-HISTORY-01 验证记录、Journey 记录。

@@ -24,7 +24,7 @@ it('EMA-EXPR accepts deterministic fixed functions without inferring from flat p
   for(const n of ['C','MAX(2,C)','REF(C,0)'])expect(()=>eng.evaluate(`A:EMA(C,${n});`,bars([3,3,3]),tdx)).toThrow(/固定正整数/)
 })
 it('EMA-GATE rejects a displaced printed value, mask or trigger date', async () => {
-  const {assertNativeParity} = await import('../../docs/verification/2026-12/M9-NATIVE-EMA-01/native-gate.mjs')
+  const {assertNativeParity} = await import('./fixtures/native-ema/native-gate.mjs')
   const rows=[{date:'d1',native:[0,0,0],candidate:[0,0,0],nativeFlags:[0,0,0,0],rendered:[]},
     {date:'d2',native:[1.23,1.4,null],candidate:[1.2349,1.4,null],nativeFlags:[1,0,0,0],rendered:[{}]}]
   expect(()=>assertNativeParity(rows)).not.toThrow()

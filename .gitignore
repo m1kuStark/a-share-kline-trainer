@@ -16,8 +16,8 @@ playwright-report/
 desktop/dist/
 desktop/release/
 
-# Local diagnostic reports may contain machine paths; keep only reviewed tools.
-tools/diagnostics/**/Kline-Diagnostic-*.txt
+# 用户提供的诊断工具原包含硬编码本机 TDX 路径（用户 2026-12-07 拍板）：只留本地，不进 GitHub。
+tools/diagnostics/
 .control/
 desktop/release2/
 output-*/
@@ -51,3 +51,23 @@ server/test/private-corpus.local.json
 # 脱敏扫描草稿（含私有 token，不入库）
 .privacy-candidates.json
 .privacy-refs.json
+
+# ── 工程过程文件：只留本地，不进 GitHub（用户 2026-12-07 拍板）─────────────
+# 任务卡与矩阵、进度状态、验收截图与验证记录、历史归档与计划稿一律只在本地保留。
+# 本地流程（npm run docs:check / docs:status / docs:impact / task）按文件系统读取，不受影响。
+docs/work-items/
+docs/status.md
+docs/archive/
+docs/superpowers/
+docs/*开发计划.md
+.control/
+docs/verification/**
+# 原先放在 docs/verification/ 下、被 server/test 常驻用例直接读取的 6 个测试夹具已迁到
+# server/test/fixtures/（非过程文件目录），本目录不再有任何需要放行的内容。
+# 含本机绝对路径 / 本机用户名 / sha256 指纹的一次性脚本与记录
+scripts/final-pack-p04.sh
+scripts/final-pack2.sh
+scripts/journey-batch3.sh
+scripts/pack-final3.sh
+scripts/pack-nsis.sh
+scripts/agent-routing/evaluation_metrics.md
