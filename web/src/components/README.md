@@ -20,4 +20,4 @@
 
 行为定义只维护在 [交互规格](../../../docs/specs/chart/interaction.md) 与 [显示规格](../../../docs/specs/chart/display.md)；此处记录当前接线方式和维护风险。页面输入由 [Training.vue](../views/Training.vue) 编排，交易/推进成功后同步账户成本，再读取行情。
 
-回归入口是 [前端契约测试](../../../server/test/frontend-contract.test.ts) 和 [E2E 套件](../../../e2e/README.md)。查完成状态或验收结果时转到 [status](../../../docs/status.md)，不要从实现清单推断用户验收。
+回归入口是 [前端契约测试](../../../server/test/frontend-contract.test.ts) 和 [E2E 套件](../../../e2e/README.md)。查完成状态或验收结果时转到 status，不要从实现清单推断用户验收。

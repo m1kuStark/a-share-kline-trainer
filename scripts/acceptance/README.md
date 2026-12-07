@@ -5,7 +5,7 @@
 `gate.ts` 是面向任意 worktree 的最小验收运行器：显式绑定分支与提交，清理继承的 `TRAINER_*` 环境，创建独立 run/SQLite/端口，校验 manifest 所有权、个人库隔离与冻结样本 SHA-256，完成构建、health、`data-dir` 和可选的最小 Playwright 冒烟，最后停止进程并复核个人库指纹。证据写 `gate.json`/`gate.md`，浏览器跑法见 [最小 spec 模板](templates/minimal-smoke.spec.ts)。
 
 ```powershell
-npm run acceptance:gate -- --branch task/<ID> --tdx-root D:\MySoftWares\TDX --no-browser
+npm run acceptance:gate -- --branch task/<ID> --tdx-root <TDX_ROOT> --no-browser
 npm run acceptance:report   # 127.0.0.1:4789，展示门禁与 red-lights.json
 npm run acceptance:test     # 纯函数单测
 ```
@@ -22,4 +22,4 @@ npm run acceptance:test     # 纯函数单测
 
 `zip-smoke.ps1 -ExtractedPackage <path>` 只允许 `.runs/` 下的全新解压目录。经真实 `Start-Acceptance.cmd` 启动，核对可见窗口、进程/health 身份、数据库与 Chromium profile 路径，再原生关窗验证进程退出，写独立收据。它不覆盖已有验收数据。
 
-验收详情见[任务证据](../../docs/verification/2026-10/BUILDER-ACCEPT-01/README.md)。
+验收详情见任务证据。

@@ -22,7 +22,7 @@ SQLite 存训练事实及库命名空间，本人录像正文在 [IndexedDB](../
 
 [v1 校验](../../web/src/recording/validation.ts) `assertEvent/assertTrade/assertTrainingMeta` 与 [紧凑校验](../../web/src/recording/compactValidation.ts)检查 JSON、动作配对、资源引用和未来检查点；不等于对可选理由类型/长度、交易阶段枚举或订单关联都做了领域校验。
 
-[RF-02](../work-items/tasks/RF-02.md)冻结用户挂/撤与向后兼容，排除自动 fill。[TRAIN-03](../work-items/tasks/TRAIN-03.md)的 planned 不代表时钟未做；卡上按阶段的权益曲线也不是当前 schema（主键仍是 `training_id,date`，收盘按日更新）。[REC-04](../work-items/tasks/REC-04.md)的 `order.place/cancel/fill` 和 advance 转场参数是旧设想，不据此改白名单、撮合或数据库。
+RF-02冻结用户挂/撤与向后兼容，排除自动 fill。TRAIN-03的 planned 不代表时钟未做；卡上按阶段的权益曲线也不是当前 schema（主键仍是 `training_id,date`，收盘按日更新）。REC-04的 `order.place/cancel/fill` 和 advance 转场参数是旧设想，不据此改白名单、撮合或数据库。
 
 **本轮实际核对**（Node 24.15.0，只用内存 Blob，exit 0）：构造 v1，两笔不同事实分别是含 `理由甲/open/conditional/orderId=9` 的成交和 ID 10 的 pending 卖出限价单，另有仅带 ID 的拒撤事件对。经 `readRecordingFile(v1) → writeRecordingFile(v2 gzip) → readRecordingFile → checkpointAt(0)`，四个成交字段、`open_close/open`、事件对原值保留；**订单 1 → 0**。`DailyReplaySession.businessItems` 给出「撤条件单 买入限价」。把成交资源的 reason 换成 JSON 对象后紧凑校验仍接受。这证明编解码和标签行为，不证明任一真实老文件的内容。
 

@@ -19,12 +19,15 @@
 - 通用词「选股公式」「单行粘贴版」；通达信标准函数名、标准相对路径与接口名。
 - 源码、构建配置、README，以及必要的工程说明（隐私门禁脚本与说明、架构与使用文档）。
 
-**过程文件例外**
+**测试夹具已迁出过程文件目录**
 
-- `docs/verification/` 下 6 个被 `server/test` 常驻用例直接读取的夹具必须随仓库分发，否则 `npm test` 失败：
-  `tdx-export/tdx_{qfq,weekly,monthly}_600519.{txt,xls}`、`2026-09/DATA-05/calendar-source.json`、
-  `2026-12/M9-NATIVE-EMA-01/native-gate.mjs`、`2026-12/M9-NATIVE-MA-01/native.mjs`。
-  门禁与 `.gitignore` 都对它们单独放行。
+- 6 个被 `server/test` 常驻用例直接读取的夹具必须随仓库分发，否则 `npm test` 失败。它们原先放在
+  `docs/verification/` 下、需要门禁与 `.gitignore` 逐条放行，现已迁到非过程文件目录 `server/test/fixtures/`：
+  `tdx-export/tdx_{qfq,weekly,monthly}_600519.{txt,xls}`、`data/calendar-source.json`、
+  `native-ema/native-gate.mjs`、`native-ma/native.mjs`。
+- 因此 `docs/verification/**` 下**不再有任何放行内容**，门禁的路径例外已清空，`docs/verification/` 在
+  GitHub 上为 0 个文件。夹具仍是采集原件：`formula-dialect.test.ts` 对其字节哈希做断言，`.gitattributes`
+  的换行与空白规则必须与迁移前保持一致。
 
 ## 三道闸
 

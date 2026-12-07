@@ -25,7 +25,7 @@ run返回receipt路径、status与failure_fingerprint；passed退出0、failed�
 - 新报告使用independent-verification类别，不冒充现有candidate-proof；当前TS候选合入格式和完整门禁保持兼容。
 - 验证成功说明既定检查通过；不能证明任务语义完整、同OS用户绝对隔离或已获得用户功能验收。
 
-内部工具测试用临时Git仓库和短Python命令，不需要npm安装，不写个人训练数据库。设计：[验证器合同](independent-verifier.md)；任务：[ORCH-02](../work-items/tasks/ORCH-02.md)。
+内部工具测试用临时Git仓库和短Python命令，不需要npm安装，不写个人训练数据库。设计：[验证器合同](independent-verifier.md)；任务：ORCH-02。
 
 ## 路由消费
 

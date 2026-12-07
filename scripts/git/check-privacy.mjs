@@ -55,14 +55,10 @@ const BUILTIN_PATH_DENY = [
   { name: '过程文件：开发计划文档 docs/*开发计划.md', re: /^docs\/[^/]*开发计划\.md$/ },
 ]
 
-// 例外：常驻测试直接读取的夹具。删除它们会让 npm test 失败，因此按
-// 「只有删除会破坏必需测试的位置才保留」的边界留在仓库，需用户确认。
-const BUILTIN_PATH_ALLOW = [
-  /^docs\/verification\/tdx-export\/tdx_(?:qfq|weekly|monthly)_600519\.(?:txt|xls)$/,
-  /^docs\/verification\/2026-09\/DATA-05\/calendar-source\.json$/,
-  /^docs\/verification\/2026-12\/M9-NATIVE-EMA-01\/native-gate\.mjs$/,
-  /^docs\/verification\/2026-12\/M9-NATIVE-MA-01\/native\.mjs$/,
-]
+// 例外：常驻测试直接读取的夹具。原本这 6 个夹具放在 docs/verification/ 下，需要按路径放行；
+// 现已迁到 server/test/fixtures/（非过程文件目录），因此不再需要路径例外——docs/verification/
+// 下不再有任何放行内容。保留空数组以维持 applyPathRules 的调用形态。
+const BUILTIN_PATH_ALLOW = []
 
 const BUILTIN_CONTENT_DENY = [
   { name: '本机私有公式目录绝对路径', re: /[A-Za-z]:[\\/]{1,2}[^\s"'<>|]*选股公式/ },
@@ -80,7 +76,7 @@ const HEX64_PATH_ALLOW = [
   /^tools\/diagnostics\//,
   /^server\/src\/data\/calendar\.ts$/,
   /^server\/test\/formula-dialect\.test\.ts$/,
-  /^docs\/verification\/2026-09\/DATA-05\/calendar-source\.json$/,
+  /^server\/test\/fixtures\/data\/calendar-source\.json$/,
 ]
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i

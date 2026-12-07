@@ -26,8 +26,8 @@ c = (dividend - rightsPrice × rightsShares) / 10
 
 [adjustment-cache.ts](../adjustment-cache.ts) 以 gbbq 的 size 与 mtime ISO 字符串组成指纹；相同则复用 adj_factors。变化时读取并解析文件，以 market+code+date 比较事件，删除消失项、更新变化项，再与指纹一起在独立事务提交。
 
-该指纹没有内容哈希，读取前后也没有完整的稳定性对照；它不是可恢复的历史版本。权息缓存事务不包含股票目录或文件快照，且训练/普通行情查询仍可独立刷新缓存。整批发布与统一入口见 [DATA-01](../../../../docs/work-items/tasks/DATA-01.md)、[DATA-04](../../../../docs/work-items/tasks/DATA-04.md)，读侧版本隔离见 [DATA-03](../../../../docs/work-items/tasks/DATA-03.md)。
+该指纹没有内容哈希，读取前后也没有完整的稳定性对照；它不是可恢复的历史版本。权息缓存事务不包含股票目录或文件快照，且训练/普通行情查询仍可独立刷新缓存。整批发布与统一入口见 DATA-01、DATA-04，读侧版本隔离见 DATA-03。
 
-raw 图表不做价格复权，但账户仍应反映真实权息；当前 raw 推进漏入账是 [TRAIN-01](../../../../docs/work-items/tasks/TRAIN-01.md) 的已知缺口。
+raw 图表不做价格复权，但账户仍应反映真实权息；当前 raw 推进漏入账是 TRAIN-01 的已知缺口。
 
 验证入口：[gbbq.test.ts](../../../test/gbbq.test.ts)、[adjustment-cache.test.ts](../../../test/adjustment-cache.test.ts)、[chart-cost-basis.test.ts](../../../test/chart-cost-basis.test.ts)；真实数据对照见 [scripts](../../../../scripts/README.md)。

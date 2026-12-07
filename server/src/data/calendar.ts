@@ -1,5 +1,5 @@
 // 离线交易日历与来源元信息：上交所2026年全年休市安排（年度公告口径），生产不联网。
-// 证据与快照哈希见 docs/verification/2026-09/DATA-05/calendar-source.json；
+// 证据与快照哈希见 server/test/fixtures/data/calendar-source.json；
 // 本文件是 19 个工作日闭市日的内嵌副本，两处由 server/test/data-calendar.test.ts 强制一致。
 // 限制（不得对外宣称超出）：仅上交所单源，未完成深交所独立交叉核验；
 // 官方年度总览未注明发布日期（publishedDate 保持 null）；仅覆盖 2026 年度，

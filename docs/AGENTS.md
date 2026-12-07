@@ -10,4 +10,4 @@
 - 删除旧文档先确认规则迁移与引用处理；兼容页仅跳转。正式证据不按年龄自动删除。
 - 完成编辑运行docs:check；改任务/阶段则docs:status，提交前docs:status -- --check。
 
-细则：[更新协议](engineering/documentation.md)、[读取协议](engineering/reading.md)、[证据格式](verification/README.md)。
+细则：[更新协议](engineering/documentation.md)、[读取协议](engineering/reading.md)、证据格式。

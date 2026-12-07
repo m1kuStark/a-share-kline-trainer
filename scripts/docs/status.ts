@@ -6,6 +6,15 @@ import { readWorkflowState, type WorkflowState } from '../workflow/state.js'
 
 const START = '<!-- generated:status:start -->'
 const END = '<!-- generated:status:end -->'
+// 状态页按「GitHub 只留干净工程」口径只留本地：空检出里没有该文件。
+// 生成模式用这份模板建页（不引用任何只留本地的过程文件），保证本地流程仍能产出状态页。
+const TEMPLATE = `# 当前开发状态
+
+本页从工作空间 \`.control/trainer-state.json\` 的统一当前状态及任务和阶段卡生成，是状态视图；不要手改生成区。实现、自测、集成和用户验收是不同事实，证据必须匹配提交/数据范围。状态文件与卡片漂移时先对账，再生成本页。整体目录由[文档索引](README.md)导航。
+
+${START}
+${END}
+`
 const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ')
 const link = (path: string, label = path) => `[${cell(label)}](<${posix.relative('docs', path)}>)`
 const evidence = (paths: string[]) => paths.length ? paths.map((path, index) => link(path, `证据${index + 1}`)).join('；') : '未记录'
@@ -30,7 +39,10 @@ export async function updateStatus(root: string, cards: Card[], check: boolean, 
   const path = 'docs/status.md'
   let source: string
   try { source = await readFile(join(root, path), 'utf8') } catch (error) {
-    return [{ level: 'ERROR', path, message: `无法读取状态页：${String(error)}` }]
+    // 状态页只留本地：干净检出（如 CI）没有该文件，无从核对生成区。
+    // --check 只告警不失败；生成模式按模板建页，本地流程照常产出与更新状态页。
+    if (check) return [{ level: 'WARN', path, message: `状态页不存在（按「GitHub 只留干净工程」口径只留本地），跳过生成区核对：${String(error)}` }]
+    source = TEMPLATE
   }
   if (source.split(START).length !== 2 || source.split(END).length !== 2 || source.indexOf(START) > source.indexOf(END)) {
     return [{ level: 'ERROR', path, message: '缺少、重复或倒置生成区标记，不覆盖手写内容。' }]

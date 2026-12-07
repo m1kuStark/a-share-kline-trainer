@@ -316,4 +316,4 @@ event = (E.close × 100 == limitCents)
 - [Issue #8](https://github.com/m1kuStark/a-share-kline-trainer/issues/8)；#12 为涨停起点建议。
 - [现有随机模式](../../server/src/train/random-mode.ts)；[训练引擎](../../server/src/train/engine.ts)；[通达信日线读取](../../server/src/tdx/dayfile.ts)。
 - [训练规格](../specs/training/rules.md)；[图表显示规格](../specs/chart/display.md)。
-- [Issue #8 只读分诊](../verification/2026-11/M9-ENABLE-01/issue8/triage.md)；[本任务卡](../work-items/tasks/ISSUE8-REMAINING.md)。
+- Issue #8 只读分诊；本任务卡。

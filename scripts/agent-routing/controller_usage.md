@@ -1,6 +1,6 @@
 # ORCH-03 控制器使用
 
-当前为试验闭环。核心状态、runner、控制循环和显式恢复已通过回归，真实试点经人工接管后已认证verified并验证重复run幂等；具体干预与能力边界见[ORCH-03任务](../../docs/work-items/tasks/ORCH-03.md)。不要将工作批次的completed或退出0当成独立验收通过。
+当前为试验闭环。核心状态、runner、控制循环和显式恢复已通过回归，真实试点经人工接管后已认证verified并验证重复run幂等；具体干预与能力边界见ORCH-03任务。不要将工作批次的completed或退出0当成独立验收通过。
 
 ## 登记与执行
 
@@ -30,4 +30,4 @@ worker自行正常提交，结束时必须干净并满足原范围。完整报�
 
 ## 验证
 
-新增测试用临时Git仓库、SQLite及短Python假runner；不调用模型，不读个人训练库。开发验证入口为test_controller*.py，整体验证还需保留既有test_*.py。真实机械试点与当前状态见[ORCH-03任务](../../docs/work-items/tasks/ORCH-03.md)。
+新增测试用临时Git仓库、SQLite及短Python假runner；不调用模型，不读个人训练库。开发验证入口为test_controller*.py，整体验证还需保留既有test_*.py。真实机械试点与当前状态见ORCH-03任务。

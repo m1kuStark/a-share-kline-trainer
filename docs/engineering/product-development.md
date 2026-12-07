@@ -29,4 +29,4 @@ zcode desktop仍可作为GLM执行入口。任务边界已经冻结时，用户�
 
 这一方案优先减少强模型用量，但当前没有可比的完整GPT计量基线，不宣称已节省多少。下一阶段以用户可见功能的合格交付数、返工和必要介入记录检验分工，不继续扩建ORCH。
 
-证据：[两项提交复核](../verification/2026-09/PRODUCT-RESUME-01/report.md)；任务：[DATA-05](../work-items/tasks/DATA-05.md)、[TRAIN-02](../work-items/tasks/TRAIN-02.md)、[SETUP-01](../work-items/tasks/SETUP-01.md)；已有规则：[模型协作](model-delegation.md)、[候选验证](testing.md)。
+证据：两项提交复核；任务：DATA-05、TRAIN-02、SETUP-01；已有规则：[模型协作](model-delegation.md)、[候选验证](testing.md)。

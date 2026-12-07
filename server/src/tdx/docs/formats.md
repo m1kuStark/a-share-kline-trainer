@@ -26,7 +26,7 @@
 
 名称读取在 [names.ts](../names.ts)，目录缓存由 [catalog.ts](../catalog.ts) 写 stocks。目录扫描失败会重试一次；ENOENT 且该市场没有旧缓存时记 absentMarkets，其余目录故障记 failures 并保留该市场缓存。文件级失败丢弃该市场本次待写集合；成功市场可更新。
 
-成功扫描的市场变更与删除集中在 catalog 自己的事务中提交。既有调用方有的只使用 stocks 而忽略 failures，因此返回旧股票集合不代表刷新完整成功。整批一致性缺口见 [DATA-01](../../../../docs/work-items/tasks/DATA-01.md)。
+成功扫描的市场变更与删除集中在 catalog 自己的事务中提交。既有调用方有的只使用 stocks 而忽略 failures，因此返回旧股票集合不代表刷新完整成功。整批一致性缺口见 DATA-01。
 
 ## 聚合
 

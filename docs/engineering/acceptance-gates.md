@@ -16,10 +16,10 @@
 
 ```powershell
 # 只看服务端：生产构建 + 独立库 + 冻结样本 + health/effectiveDir + 清理
-npm run acceptance:gate -- --branch task/ENG-ACCEPT-01 --tdx-root D:\MySoftWares\TDX --title "ENG-ACCEPT-01 server gate" --no-browser
+npm run acceptance:gate -- --branch task/ENG-ACCEPT-01 --tdx-root <TDX_ROOT> --title "ENG-ACCEPT-01 server gate" --no-browser
 
 # 追加最小浏览器冒烟（由主代理串行执行）
-npm run acceptance:gate -- --branch task/ENG-ACCEPT-01 --tdx-root D:\MySoftWares\TDX --title "ENG-ACCEPT-01 browser gate"
+npm run acceptance:gate -- --branch task/ENG-ACCEPT-01 --tdx-root <TDX_ROOT> --title "ENG-ACCEPT-01 browser gate"
 
 # 查看当前门禁与红灯（独立端口，默认 4789）
 npm run acceptance:report

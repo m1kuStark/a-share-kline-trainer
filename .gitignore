@@ -62,32 +62,12 @@ docs/superpowers/
 docs/*开发计划.md
 .control/
 docs/verification/**
-# 常驻测试夹具：以下 6 个文件被 server/test 直接读取，必须随仓库分发，否则 npm test 失败。
-# 保留它们是「删除会破坏必需测试」的唯一例外，需用户确认。
-# 注意：Git 不会进入被排除的目录评估后代否定规则，所以下面的 ! 逐条否定对
-# docs/verification/** 并不生效；这 6 个夹具是靠「已跟踪」状态保住的（已跟踪文件不受
-# .gitignore 影响）。若将来被误删，必须用 `git add -f <路径>` 重新纳入。
-# 不要改为放行父目录：那会激活这些目录自带的嵌套 .gitignore，让证据日志重新变成未跟踪。
-!docs/verification/tdx-export/
-!docs/verification/tdx-export/tdx_qfq_600519.txt
-!docs/verification/tdx-export/tdx_weekly_600519.xls
-!docs/verification/tdx-export/tdx_monthly_600519.xls
-!docs/verification/2026-09/DATA-05/
-!docs/verification/2026-09/DATA-05/calendar-source.json
-!docs/verification/2026-12/M9-NATIVE-EMA-01/
-!docs/verification/2026-12/M9-NATIVE-EMA-01/native-gate.mjs
-!docs/verification/2026-12/M9-NATIVE-MA-01/
-!docs/verification/2026-12/M9-NATIVE-MA-01/native.mjs
+# 原先放在 docs/verification/ 下、被 server/test 常驻用例直接读取的 6 个测试夹具已迁到
+# server/test/fixtures/（非过程文件目录），本目录不再有任何需要放行的内容。
 # 含本机绝对路径 / 本机用户名 / sha256 指纹的一次性脚本与记录
 scripts/final-pack-p04.sh
 scripts/final-pack2.sh
 scripts/journey-batch3.sh
 scripts/pack-final3.sh
 scripts/pack-nsis.sh
-scripts/acceptance/red-lights.json
 scripts/agent-routing/evaluation_metrics.md
-scripts/workflow/README.md
-docs/engineering/codex-cli.md
-docs/engineering/git-workflow.md
-docs/engineering/prompts/
-docs/release/M9-ENABLE-01.md

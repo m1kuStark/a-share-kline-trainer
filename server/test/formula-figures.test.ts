@@ -196,7 +196,7 @@ it('FIG-KDJ-EXPORT quoted KDJ starts at the first observed RSV and tracks archiv
   const { readFileSync } = await import('node:fs')
   const source = 'K:"KDJ.K"(9,3,3); D:"KDJ.D"(9,3,3); J:"KDJ.J"(9,3,3);'
   for (const [name, period, size, tolerance] of [['weekly', '1W', 420, 0.00500001], ['monthly', '1M', 301, 0.01]] as const) {
-    const path = new URL(`../../docs/verification/tdx-export/tdx_${name}_600519.xls`, import.meta.url)
+    const path = new URL(`./fixtures/tdx-export/tdx_${name}_600519.xls`, import.meta.url)
     const lines = new TextDecoder('gb18030', { fatal: true }).decode(readFileSync(path)).split(/\r?\n/)
     const header = lines.find(line => line.trimStart().startsWith('时间'))!.split('\t').map(s => s.trim())
     const rows = lines.filter(line => /^\s*\d{4}\/\d{2}\/\d{2}\t/.test(line)).map(line => line.split('\t').map(s => s.trim()))

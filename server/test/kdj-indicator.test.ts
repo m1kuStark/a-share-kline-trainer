@@ -292,12 +292,12 @@ describe('M6-01 KDJ indicator (TDX semantics)', () => {
   })
 
   it('KDJ-ARCHIVE-MONTH reproduces the archived 600519 month table on every row and rejects a displaced print', async () => {
-    // 归档客户端导出（版本未知）已随仓库保存：docs/verification/tdx-export/tdx_{monthly,weekly}_600519.xls（GB18030 文本）。
+    // 归档客户端导出（版本未知）已随仓库保存：server/test/fixtures/tdx-export/tdx_{monthly,weekly}_600519.xls（GB18030 文本）。
     // 月表 301 行走显式月轴的原生口径（两条路线逐行同符，修前双精度错 7 格）；周表 420 行仍是公式路线的原口径。
     // 判据沿用原印两位小数的半个末位（printedDifference），不放宽。
     const { readFileSync } = await import('node:fs')
     const read = (name: string) => {
-      const lines = new TextDecoder('gb18030', { fatal: true }).decode(readFileSync(new URL(`../../docs/verification/tdx-export/tdx_${name}_600519.xls`, import.meta.url))).split(/\r?\n/)
+      const lines = new TextDecoder('gb18030', { fatal: true }).decode(readFileSync(new URL(`./fixtures/tdx-export/tdx_${name}_600519.xls`, import.meta.url))).split(/\r?\n/)
       const header = lines.find(line => line.trimStart().startsWith('时间'))!.split('\t').map(s => s.trim())
       const cell = (row: string[], column: string) => { const text = row[header.indexOf(column)]; if (!text || !Number.isFinite(Number(text))) throw new Error(`Missing ${column} on ${row[0]}`); return Number(text) }
       return lines.filter(line => /^\s*\d{4}\/\d{2}\/\d{2}\t/.test(line)).map(line => line.split('\t').map(s => s.trim()))

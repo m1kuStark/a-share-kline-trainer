@@ -1,12 +1,12 @@
 # 按判断需求进行模型协作
 
-用户2026-09-24认可原则：strong models decide，cheap models discover and execute，deterministic systems verify。按判断密度、oracle可靠性与失败代价选路，不按文件数量固定GPT→GLM→GPT。设计及实施状态见[自适应路由](../proposals/adaptive-model-routing.md)、[ORCH阶段](../work-items/milestones/ORCH.md)。
+用户2026-09-24认可原则：strong models decide，cheap models discover and execute，deterministic systems verify。按判断密度、oracle可靠性与失败代价选路，不按文件数量固定GPT→GLM→GPT。设计及实施状态见[自适应路由](../proposals/adaptive-model-routing.md)、ORCH阶段。
 
 ## 当前能力与过渡
 
 route.py仍生成四路影子建议；controller CLI可对显式登记的GLM Direct和已设计合同执行任务，真实试点已完成（含人工接管），旧候选证明继续兼容原门禁。[独立verifier](verifier-usage.md)已接入固定配置、提交/字节绑定、日志校验和认证收据；run_glm的completed仍只表示执行完成。路由可消费有效收据决定修复或风险审查。ORCH-03提供显式执行闭环，ORCH-04增加受控分类门禁；具体行为见[测试门禁](testing.md)。
 
-ORCH-03控制器、恢复入口及真实试点已完成本地验收，见[最终记录](../verification/2026-09/ORCH-03/final-report.md)。试点经历人工GPT Direct收尾，不能据此声称零干预。2026-09-25新增[会话中枢桥](codex-cli.md)：run_codex.py可程序化唤醒pinned的Codex会话续接同一对话（续接与缓存命中已实测，Desktop打开会话的写入者锁为硬约束），交互式强模型决策不再依赖人工搬运；GPT-WAKE-02后控制器在policy `gpt_dispatch=true`＋runner config gpt段双旗标齐备时自动派发gpt_direct/take_over到该会话，其余升级（plan_contract、缺oracle、scope扩大、保护测试变化）仍waiting_control；Scout的OS只读隔离仍未实现，需要该能力时保守交接。
+ORCH-03控制器、恢复入口及真实试点已完成本地验收，见最终记录。试点经历人工GPT Direct收尾，不能据此声称零干预。2026-09-25新增[会话中枢桥](codex-cli.md)：run_codex.py可程序化唤醒pinned的Codex会话续接同一对话（续接与缓存命中已实测，Desktop打开会话的写入者锁为硬约束），交互式强模型决策不再依赖人工搬运；GPT-WAKE-02后控制器在policy `gpt_dispatch=true`＋runner config gpt段双旗标齐备时自动派发gpt_direct/take_over到该会话，其余升级（plan_contract、缺oracle、scope扩大、保护测试变化）仍waiting_control；Scout的OS只读隔离仍未实现，需要该能力时保守交接。
 
 ## 路由与职责
 
@@ -21,7 +21,7 @@ ORCH-03控制器、恢复入口及真实试点已完成本地验收，见[最终
 
 ## Worker Contract与证据
 
-ORCH-04的候选门禁和离线效果对照已通过[本地验收](../verification/2026-09/ORCH-04/final-report.md)，实现边界见[分类审查计划](classified-review.md)。旧candidate-proof仍保留原门禁；新文档豁免须由控制代码根据实际Git变化决定。对照记录区分系统放行与独立质量真值，未知强模型计量不进入“节省”计算。
+ORCH-04的候选门禁和离线效果对照已通过本地验收，实现边界见[分类审查计划](classified-review.md)。旧candidate-proof仍保留原门禁；新文档豁免须由控制代码根据实际Git变化决定。对照记录区分系统放行与独立质量真值，未知强模型计量不进入“节省”计算。
 
 采用[版本化合同](worker-contract.md)：goal、验收、相关上下文、invariants、允许范围、禁止变化、验证和已知风险。首次worker自主实施，修复时补已证实的反例和约束，不把猜测写成逐行实现指令。
 
@@ -41,7 +41,7 @@ GPT在这里承担教师职责：把反复出现的问题转成合同字段、�
 
 ## 执行与配置边界
 
-2026-09-25用户明确授权关闭Z code的Mimosa插件，已通过用户配置开关停用并留存备份。该授权不改变独立verifier、任务范围及预算；外部问题解除后的继续使用显式resume检查点，保留历史。处置证据见[Mimosa关闭与恢复](../verification/2026-09/ORCH-03/mimosa-resolution.md)。
+2026-09-25用户明确授权关闭Z code的Mimosa插件，已通过用户配置开关停用并留存备份。该授权不改变独立verifier、任务范围及预算；外部问题解除后的继续使用显式resume检查点，保留历史。处置证据见Mimosa关闭与恢复。
 
 - 保留独立worktree、基础SHA、allowed_paths、独立TRAINER_DB和端口；通达信只读。worker不push主干、不改个人库、不降低门禁。
 - 从实际Git根启动Z code，Mimosa基线与任务根一致。同一拦截只交接一次，不使用--no-verify或其他绕过方式；集成人按已有授权审查。

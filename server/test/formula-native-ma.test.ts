@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { tdxMA } from '../../web/src/formula-engine/interpreter/functions/math'
 import { FormulaEngine } from '../../web/src/formula-engine/FormulaEngine'
-import { auditColumn, witness } from '../../docs/verification/2026-12/M9-NATIVE-MA-01/native.mjs'
+import { auditColumn, witness } from './fixtures/native-ma/native.mjs'
 
 const engine = new FormulaEngine()
 const tdx = { dialect: 'tdx-a-share-v1' as const }

@@ -41,11 +41,11 @@ Journey每run独立端口/SQLite/前后端构建/证据，内部仍单worker。�
 
 `npm run verify:baseline`执行文档、单测、类型、独立生产构建、样本M2和全量Journey，不修改个人库、原dist或历史报告。`npm run verify:candidate -- --base SHA --task ID`额外运行impact；所有检查通过且提交/工作树不变才产生候选proof。M1在改解析/复权时额外执行，旧导出差异不能当作通过。主代理视觉记录是promote前的独立条件，不等于用户验收。
 
-新增bug先有失败回归再改生产逻辑；低影响文档编辑不写镜像测试。源码形状断言逐步迁移到行为测试时，先补等价保护再移除旧断言。测试数仅在[证据记录](../verification/README.md)维护。
+新增bug先有失败回归再改生产逻辑；低影响文档编辑不写镜像测试。源码形状断言逐步迁移到行为测试时，先补等价保护再移除旧断言。测试数仅在证据记录维护。
 
 隔离服务器在IPC关闭宽限后直接终止自身Node进程（OPEN_BROWSER=0，无子进程），避免Windows taskkill进程树扫描拖住验收清理；通用构建/浏览器命令仍清理其进程树。候选失败优先读取本次verification.json的失败检查与日志，proof仅在全通过时存在，不能用缺失proof覆盖真实错误。
 
-Windows 真实进程树用例必须先确认父进程、detached 孙进程和树外哨兵都存活，再验证取消理由/日志、受管进程退出、临时目录即时释放及哨兵继续存活。夹具按所有权登记，`finally` 与 `afterEach` 共用幂等清理，先等待命令和 ChildProcess close，再删目录；最终夹具回收可对 Windows EBUSY 做有界重试，成功路径的目录释放断言不重试。RUNTIME-CANCEL-02 的 runtime 单例预算为45s（8s就绪＋20s taskkill＋两段5s退出确认＋余量），desktop 为60s（5s就绪＋30s taskkill＋15s注入退出确认＋3s孙进程确认＋余量）；生产等待上限保持原值。测试应能在撤去 `/T` 时因孙进程仍存活而失败，不能只靠附着子进程随父进程退出。诊断、原失败和每次复跑见[验证记录](../verification/2026-11/RUNTIME-CANCEL-02/validation.md)。
+Windows 真实进程树用例必须先确认父进程、detached 孙进程和树外哨兵都存活，再验证取消理由/日志、受管进程退出、临时目录即时释放及哨兵继续存活。夹具按所有权登记，`finally` 与 `afterEach` 共用幂等清理，先等待命令和 ChildProcess close，再删目录；最终夹具回收可对 Windows EBUSY 做有界重试，成功路径的目录释放断言不重试。RUNTIME-CANCEL-02 的 runtime 单例预算为45s（8s就绪＋20s taskkill＋两段5s退出确认＋余量），desktop 为60s（5s就绪＋30s taskkill＋15s注入退出确认＋3s孙进程确认＋余量）；生产等待上限保持原值。测试应能在撤去 `/T` 时因孙进程仍存活而失败，不能只靠附着子进程随父进程退出。诊断、原失败和每次复跑见验证记录。
 
 verify job 的测试命令经 scripts/ci/run-tests-with-retry.mjs：仅在“非 0 退出且无 Vitest 失败摘要”时重试一次（基础设施崩溃），真实断言失败不重试；重试记录打 GitHub warning，断言/用例集合/数据范围不变。desktop 全套在 desktop/vitest.config.ts 设 testTimeout 30s（TEST-BUDGET-04）；server 保持既有默认预算，个别用例的显式预算以测试声明为准。详见 [CI 门禁](ci.md)。
 

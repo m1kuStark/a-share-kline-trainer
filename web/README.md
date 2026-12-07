@@ -23,9 +23,9 @@ Vue 3 页面和 klinecharts 图表运行在此目录。API 类型与请求封装
 
 ### 训练步公式工作台
 
-训练页把已装载的 `Bar[]` 放进浏览器内的 `FormulaPreviewContext`；发往 `/api/formulas/evaluate` 的是 `trainingId`、周期和观察凭据，不是 OHLCV 数组。`FormulaSettings.vue` 仍拥有草稿、校验、试算版本与保存。训练专用编辑器、纯算窗和源码定位由 `TrainingSettings.vue` 传给同一个编辑面板；普通 SQLite 设置不依赖训练专用适配。直达时用 `FormulaSourceEditor.vue` 显示原文本的行号和着色，用 `formulaStudio.ts` 核对返回窗口；普通设置保留原编辑方式。`indicators.ts` 中的 `chartMacd` 是训练内置 MACD 与参考层共用的递推；`FormulaPlotPreview.vue` 用同一横轴显示已披露量价、参考 MACD 和草稿，草稿图元沿用挂图的 `formulaPlot.ts` 画法。详见[公式规格](../docs/specs/formulas.md)和[工作台证据](../docs/verification/2026-12/M9-IDE-01/README.md)。
+训练页把已装载的 `Bar[]` 放进浏览器内的 `FormulaPreviewContext`；发往 `/api/formulas/evaluate` 的是 `trainingId`、周期和观察凭据，不是 OHLCV 数组。`FormulaSettings.vue` 仍拥有草稿、校验、试算版本与保存。训练专用编辑器、纯算窗和源码定位由 `TrainingSettings.vue` 传给同一个编辑面板；普通 SQLite 设置不依赖训练专用适配。直达时用 `FormulaSourceEditor.vue` 显示原文本的行号和着色，用 `formulaStudio.ts` 核对返回窗口；普通设置保留原编辑方式。`indicators.ts` 中的 `chartMacd` 是训练内置 MACD 与参考层共用的递推；`FormulaPlotPreview.vue` 用同一横轴显示已披露量价、参考 MACD 和草稿，草稿图元沿用挂图的 `formulaPlot.ts` 画法。详见[公式规格](../docs/specs/formulas.md)和工作台证据。
 
-无训练的首页设置还可选择[本机导出对照](../docs/verification/2026-12/M9-IDE-COMPARE-01/README.md)。`FormulaExportCompare.vue` 只持有临时文件、口径与观察柱；`nativeExportComparison.ts` 校验屏幕表、复用现有 FormulaEngine 重算、按日期和具名输出比较。终端未写入表头的口径由人核对，不能拿当前训练行情补齐。 身份公式只用人工核对的交易所＋原表代码；[逐列证据](../docs/verification/2026-12/M9-IDE-COMPARE-01/output-evidence/README.md)区分有限数值、空值位置和差异，条件日期与绘图外观另列。两股[四份原表复核](../docs/verification/2026-12/M9-IDE-COMPARE-01/output-evidence/native-capture/batch-01-report.md)分别记录裸量与月 KDJ 的修前差异；[同批复跑](../docs/verification/2026-12/M9-NATIVE-PARITY-01/README.md)留有各步骤结果，不覆盖旧报告。
+无训练的首页设置还可选择本机导出对照。`FormulaExportCompare.vue` 只持有临时文件、口径与观察柱；`nativeExportComparison.ts` 校验屏幕表、复用现有 FormulaEngine 重算、按日期和具名输出比较。终端未写入表头的口径由人核对，不能拿当前训练行情补齐。 身份公式只用人工核对的交易所＋原表代码；逐列证据区分有限数值、空值位置和差异，条件日期与绘图外观另列。两股四份原表复核分别记录裸量与月 KDJ 的修前差异；同批复跑留有各步骤结果，不覆盖旧报告。
 
 图表相关纯函数目前仍在 `src/`：几何、overlay 注册、画线快照、工具偏好、周期导航和成交聚合各自独立。`components/` 当前只有图表组件，尚无独立 chart adapter 目录。
 

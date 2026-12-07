@@ -1,6 +1,6 @@
 # GLM派发工具：用量、额度与执行能力改进
 
-2026-09-25，首批看板改进已实现并安装，工程验收见[GLM-MONITOR-02](../verification/2026-09/GLM-MONITOR-02.md)，用户验收待确认。本项不重开已关闭的ORCH阶段。
+2026-09-25，首批看板改进已实现并安装，工程验收见GLM-MONITOR-02，用户验收待确认。本项不重开已关闭的ORCH阶段。
 
 当前实施边界以[用量说明](../../scripts/agent-monitor/usage.md)为准：直接调用CLI原生`session/usage`，直接查询当前delegate使用的Coding Plan官方额度；Desktop独立活动套餐使用带原始时间的官方余额快照。没有本地token费用测算、余额反推或跨续接重复求和。下面的本地数据库聚合方案未采用。
 

@@ -12,6 +12,6 @@
 | [操作录制](recording.md) | 默认开启、开关、状态提示、导出分享与回放；已交付并验收 |
 | [v0.4 设计提案](../proposals/v0.4-training-clock-orders-notes.md) | 开盘/收盘训练时钟与价格型条件单已在 v1.2.7 部分交付；成交理由和完整回放兼容仍待实现 |
 
-规则定义应有行为；实现缺口见[任务](../work-items/README.md)。既有M0/M1/M2验收见[基线阶段](../work-items/milestones/BASE.md)。
+规则定义应有行为；实现缺口见任务。既有M0/M1/M2验收见基线阶段。
 
-2026-11-30：在 `task/M9-ACCEPT-HOLD` 以 `v1.3.9@9215b88` 为基线恢复公式开发；公开的 v1.3.9 不含公式功能，原 C2 候选不是本轮验收包。 当前范围见[公式规格](formulas.md)与[接续任务](../work-items/tasks/M9-RESUME-01.md)；旧候选及首次失败继续由[历史工程交接](../verification/2026-11/M9-ENABLE-01/engineering-handoff.md)留档。
+2026-11-30：在 `task/M9-ACCEPT-HOLD` 以 `v1.3.9@9215b88` 为基线恢复公式开发；公开的 v1.3.9 不含公式功能，原 C2 候选不是本轮验收包。 当前范围见[公式规格](formulas.md)与接续任务；旧候选及首次失败继续由历史工程交接留档。

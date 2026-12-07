@@ -1,6 +1,6 @@
 # GLM后台任务的人工观察入口
 
-当前看板已增加CLI原生会话统计、官方Coding Plan额度及独立桌面套餐快照，新任务明确显示new/resume和附件信息。[数据来源与限制](../../scripts/agent-monitor/usage.md)；[2026-09-25工程验收](../verification/2026-09/GLM-MONITOR-02.md)。会话token使用Zcode去重口径，不是账单；桌面快照并非实时余额。用户验收仍以任务卡为准。
+当前看板已增加CLI原生会话统计、官方Coding Plan额度及独立桌面套餐快照，新任务明确显示new/resume和附件信息。[数据来源与限制](../../scripts/agent-monitor/usage.md)；2026-09-25工程验收。会话token使用Zcode去重口径，不是账单；桌面快照并非实时余额。用户验收仍以任务卡为准。
 
 ## 2026-09-19首次交付记录
 

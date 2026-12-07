@@ -52,4 +52,4 @@ promote的visual参数只对被重算确认为docs-only的v2证明可省略；v1
 
 来源：GLM侦查原件及逐事实散列审计存控制层ORCH-04-scout-report.json/ORCH-04-scout-fact-audit.json。现有流程见[并行开发](parallel-development.md)、[测试协议](testing.md)；候选代码入口[proof与visual](../../scripts/worktree/evidence.ts)，相关模型边界见[协作协议](model-delegation.md)。
 
-完成证据：[ORCH-04本地验收](../verification/2026-09/ORCH-04/final-report.md)。效果对照只报告已知数据，未声称模型成本收益。
+完成证据：ORCH-04本地验收。效果对照只报告已知数据，未声称模型成本收益。

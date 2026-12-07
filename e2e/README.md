@@ -6,12 +6,12 @@
 
 | 套件 | 覆盖 |
 |---|---|
-| [formula-studio](formula-studio.spec.ts) | 工作台编辑、试算与缺项。三份授权原件只进[独立 Edge 进程](support/studio-witness.ts)，不进测试报告页；人工核对可看预览裁图。成功和强制失败的报告/日志复查见[脱敏门禁](../docs/verification/2026-12/M9-STUDIO-PRIVACY-01/README.md)。 |
+| [formula-studio](formula-studio.spec.ts) | 工作台编辑、试算与缺项。三份授权原件只进[独立 Edge 进程](support/studio-witness.ts)，不进测试报告页；人工核对可看预览裁图。成功和强制失败的报告/日志复查见脱敏门禁。 |
 | [formula-enable](formula-enable.spec.ts) | 自定义启停持久化、三个内置按预设位置挂载/刷新/停用、保存失败清除旧成功提示；真实设置事件与只读图表核验 |
 | [chart-analysis](chart-analysis.spec.ts) | 常驻行情、右键区间统计；Shift两点测量五字段、双向/同根价格与数量、取消/边界/绘图多选优先、无写请求和视窗画线保持；只读回放、随机日期遮蔽及双主题桌面截图 |
 | [report-narrow](report-narrow.spec.ts) | 真实买入后固定本局报告，390/1024/1440 深浅主题无对话框横向溢出，成交全部列支持键盘与鼠标滚动查看 |
 | [local-origin](local-origin.spec.ts) | 应用同源读写成功；独立高端口外站夹具确认页面与来源后，真实浏览器读取和写入被拒，偏好保持不变 |
-| [chart-space](chart-space.spec.ts)、[chart-space-visibility](chart-space-visibility.spec.ts) | 从常显 B2/S 徽标进入，按实际成交序号验证笔记、遮蔽和窄屏图例；平移到裁剪边界后核对列表顺序并逐笔切换；离屏解除固定，再仅靠键盘把徽标移回来，断言面板不会自行重开。运行成绩见[回归证据](../docs/verification/2026-12/M9-JOURNEY-REGRESSION-01/README.md)。 |
+| [chart-space](chart-space.spec.ts)、[chart-space-visibility](chart-space-visibility.spec.ts) | 从常显 B2/S 徽标进入，按实际成交序号验证笔记、遮蔽和窄屏图例；平移到裁剪边界后核对列表顺序并逐笔切换；离屏解除固定，再仅靠键盘把徽标移回来，断言面板不会自行重开。运行成绩见回归证据。 |
 | [chart-space-note-races](chart-space-note-races.spec.ts)、[trade-marker-details](trade-marker-details.spec.ts) | 笔记 GET/PUT 乱序、缓存回退与重试；离线回放撤回未来成交和固定面板，且不产生业务写请求。 |
 | [backup-restore](backup-restore.spec.ts) | 已结算训练：仅恢复主库保留成交/画线、历史 K 线返回 503；同时恢复 `history-versions/history.sqlite` 后逐项核对训练、成交、画线、报告与 K 线。新浏览器另行导入录像并只读回放；不覆盖桌面安装或自动归档 |
 | [formula-resume](formula-resume.spec.ts) | 恢复公式库入口、保留应用偏好入口；确认成交后刷图期间结束按钮不可用，刷新后仍经确认弹窗 |
@@ -23,7 +23,7 @@
 | [recording](recording.spec.ts) | 默认录制、交易拒单、周期/绘图、暂停刷新、导出与只读回放 |
 | [recording-long](recording-long.spec.ts) | v2 gzip、两年真实推进/交易/画线/周期/刷新、离线回放与体积/耗时 |
 | [recording-migration](recording-migration.spec.ts) | v1存储保留及迁移、损坏导入、旧JSON、复制标签页独立录制 |
-| [replay-phase-gap](replay-phase-gap.spec.ts) | 先验证导入控件可用，再点击并通过浏览器文件选择器递交录像。盲训录像从开盘推进到收盘、再回到开盘；分别核对可见成交与遮蔽日期。导入未进入回放与事实断言失败分开记录；[整版失败与独立单跑](../docs/verification/2026-12/M9-JOURNEY-REGRESSION-01/phase-gap-pair.json) 不拼接计分。 |
+| [replay-phase-gap](replay-phase-gap.spec.ts) | 先验证导入控件可用，再点击并通过浏览器文件选择器递交录像。盲训录像从开盘推进到收盘、再回到开盘；分别核对可见成交与遮蔽日期。导入未进入回放与事实断言失败分开记录；整版失败与独立单跑 不拼接计分。 |
 | [recording-orders](recording-orders.spec.ts) | 条件单挂单/撤单录制进录像、结算后回放业务列表可见（RF-02） |
 | [recording-bulk](recording-bulk.spec.ts) | 录像库全部导出为合并包、新环境批量导入恢复与回放、多选容错/去重（REC-BULK-01） |
 | [archive-recording](archive-recording.spec.ts) | 训练结束自动归档：浏览器环境降级控制台提示＋结算面板手动导出零回归；Electron IPC 写入由 desktop/test/archive-ipc.test.ts 覆盖（DATA-ARCH-01） |
@@ -53,4 +53,4 @@
 
 真实鼠标/键盘与只读hooks纪律见[断言](docs/assertions.md)、[AGENTS](AGENTS.md)。主代理视觉检查后将选定证据归档，不能只凭浏览器命令通过替代人工阅读截图或用户验收。
 
-旧候选 [M9-ENABLE-01](../docs/verification/2026-11/M9-ENABLE-01/README.md) 的记录只证明相应提交；本分支的全量/定向实测及用户验收边界见 [M9-RESUME-01](../docs/verification/2026-11/M9-RESUME-01/README.md)。
+旧候选 M9-ENABLE-01 的记录只证明相应提交；本分支的全量/定向实测及用户验收边界见 M9-RESUME-01。
