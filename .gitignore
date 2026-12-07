@@ -64,6 +64,10 @@ docs/*开发计划.md
 docs/verification/**
 # 常驻测试夹具：以下 6 个文件被 server/test 直接读取，必须随仓库分发，否则 npm test 失败。
 # 保留它们是「删除会破坏必需测试」的唯一例外，需用户确认。
+# 注意：Git 不会进入被排除的目录评估后代否定规则，所以下面的 ! 逐条否定对
+# docs/verification/** 并不生效；这 6 个夹具是靠「已跟踪」状态保住的（已跟踪文件不受
+# .gitignore 影响）。若将来被误删，必须用 `git add -f <路径>` 重新纳入。
+# 不要改为放行父目录：那会激活这些目录自带的嵌套 .gitignore，让证据日志重新变成未跟踪。
 !docs/verification/tdx-export/
 !docs/verification/tdx-export/tdx_qfq_600519.txt
 !docs/verification/tdx-export/tdx_weekly_600519.xls
