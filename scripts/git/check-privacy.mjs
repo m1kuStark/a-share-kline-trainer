@@ -53,6 +53,7 @@ const BUILTIN_PATH_DENY = [
   { name: '过程文件：历史归档 docs/archive/', re: /^docs\/archive\// },
   { name: '过程文件：计划稿 docs/superpowers/', re: /^docs\/superpowers\// },
   { name: '过程文件：开发计划文档 docs/*开发计划.md', re: /^docs\/[^/]*开发计划\.md$/ },
+  { name: '本地诊断工具原包 tools/diagnostics/', re: /^tools\/diagnostics\// },
 ]
 
 // 例外：常驻测试直接读取的夹具。原本这 6 个夹具放在 docs/verification/ 下，需要按路径放行；
@@ -73,7 +74,6 @@ const HEX64_PATH_ALLOW = [
   /^package-lock\.json$/,
   /^THIRD-PARTY-NOTICES\.md$/,
   /^third-party\//,
-  /^tools\/diagnostics\//,
   /^server\/src\/data\/calendar\.ts$/,
   /^server\/test\/formula-dialect\.test\.ts$/,
   /^server\/test\/fixtures\/data\/calendar-source\.json$/,

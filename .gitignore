@@ -16,8 +16,8 @@ playwright-report/
 desktop/dist/
 desktop/release/
 
-# Local diagnostic reports may contain machine paths; keep only reviewed tools.
-tools/diagnostics/**/Kline-Diagnostic-*.txt
+# 用户提供的诊断工具原包含硬编码本机 TDX 路径（用户 2026-12-07 拍板）：只留本地，不进 GitHub。
+tools/diagnostics/
 .control/
 desktop/release2/
 output-*/

@@ -11,7 +11,8 @@
 - 指向私有公式目录或私有语料目录的路径串，以及本机用户名与本机绝对路径。
 - **工程过程文件**：任务卡与矩阵 `docs/work-items/**`、进度状态 `docs/status.md` 与 `.control/**`、
   验收截图与验证记录 `docs/verification/**`、历史归档 `docs/archive/**`、计划稿 `docs/superpowers/**`、
-  `docs/*开发计划.md`；以及非产品资源、非用户文档配图的截图。
+  `docs/*开发计划.md`、用户提供的诊断工具原包 `tools/diagnostics/**`（内含硬编码本机 TDX 路径）；
+  以及非产品资源、非用户文档配图的截图。
 
 **按用户拍板继续保留的内容**
 
