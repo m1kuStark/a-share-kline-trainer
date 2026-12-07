@@ -355,7 +355,7 @@ export class Parser {
     }
 
     // String literal — M9-02 patch: quoted cross-period / cross-formula reference
-    // ("MACD.DEA#WEEK", "W144UP.UP#WEEK") upgrades to a PeriodReference node; every
+    // ("MACD.DEA#WEEK", "AUX.UP#WEEK") upgrades to a PeriodReference node; every
     // other string keeps its text-literal semantics (DRAWTEXT payloads etc.).
     if (this.check(TokenType.STRING)) {
       const token = this.advance();

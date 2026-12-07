@@ -8,7 +8,7 @@ $d = "$env:LOCALAPPDATA\KLineTrainer\FormulaSamples\2026-12-01-M9"
 node --import tsx "$v/native.mjs" $d       # 0，三条独立原生列
 node --import tsx "$v/native.mjs" $d cent  # 1，内存候选第 10 根 MA2 +0.01
 node --import tsx "$v/native.mjs" $d mask  # 1，内存候选第 1 根私列AH 把空值换成 0
-py "$v/report.py" "$d/600519-zx-daily-1936.txt" "$v/reviewed-after.json" "$v/native-ma.png"  # Windows / Pillow
+py "$v/report.py" "$d/600519-private-daily.txt" "$v/reviewed-after.json" "$v/native-ma.png"  # Windows / Pillow；本机原件按内容哈希定位，仓库不记录其真实文件名
 $env:M9_NATIVE_MA_DIR = $d; $env:M9_COMPARE_WITNESS_DIR = $d
 node node_modules/vitest/vitest.mjs run --config server/vitest.config.ts server/test/formula-native-ma.test.ts server/test/formula-dialect.test.ts
 node ../../../.zcode/skills/ai-harness/scripts/check-binding.mjs --repo . --matrix "$v/matrix.yaml" --include-untracked --strict

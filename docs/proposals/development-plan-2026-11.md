@@ -91,7 +91,7 @@ Windows；通达信只读；独立测试库/端口/浏览器存储；防未来�
 
 前文“当前基线”表与完整测试失败数为立项快照，保留作来源。最新main为df6cedd82fa3fe591615724259f83d16f6bb70fa，PR50任务对账、PR51取消测试生命周期、PR52依赖安全维护已合入；告警48自动fixed。完整本机3023项通过及CI尝试/语料缺失边界均有原始收据，不把旧失败继续列作未修实现。
 
-公式保存候选已修enabled请求、内置受保护字段和旧成功提示，新增旅程4通过/1失败。QINIU的DEA全空/B1漏信号归公共EMA前导NaN暖机；独立最小修复范围等待用户决定，当前M9 blocked/draft，尚未完整候选、Windows包或人工验收。具体检查与待审补丁见[诊断](../verification/2026-11/M9-ENABLE-01/review/ema-diagnosis.md)。
+公式保存候选已修enabled请求、内置受保护字段和旧成功提示，新增旅程4通过/1失败。内置示例的DEA全空/B1漏信号归公共EMA前导NaN暖机；独立最小修复范围等待用户决定，当前M9 blocked/draft，尚未完整候选、Windows包或人工验收。具体检查与待审补丁见[诊断](../verification/2026-11/M9-ENABLE-01/review/ema-diagnosis.md)。
 
 Issue8浅色白线已复现归内置MACD/KDJ，不是M9用户公式；安装器与涨停起点仅留分诊/方案，未实施或回复。PR43保持开放等待main集成与新Electron包验证；不把安全维护PR52的收据转移为PR43通过。
 

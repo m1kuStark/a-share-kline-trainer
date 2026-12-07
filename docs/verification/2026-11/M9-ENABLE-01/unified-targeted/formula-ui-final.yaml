@@ -22,7 +22,7 @@ rows:
     test_ids:
       - "e2e/formula-enable.spec.ts::公式启停：内置 MA_BULL_MAIN 按预设位置显示、刷新和停用"
       - "e2e/formula-enable.spec.ts::公式启停：内置 WEEK_MACD_SUB 按预设位置显示、刷新和停用"
-      - "e2e/formula-enable.spec.ts::公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用"
+      - "e2e/formula-enable.spec.ts::公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用"
       - "server/test/formulas/formula-storage.test.ts::内置公式不可改名/改源码/删除（M9-04D 预留保护）"
       - "server/test/formula-seed.test.ts::内置公式不可删除/改源码（服务端 403），可禁用"
     status: "covered"
@@ -34,7 +34,7 @@ rows:
       - "server/test/formula-seed.test.ts::空库幂等写入 3 个内置示例，重复 seed 不重复"
       - "e2e/formula-enable.spec.ts::公式启停：内置 MA_BULL_MAIN 按预设位置显示、刷新和停用"
       - "e2e/formula-enable.spec.ts::公式启停：内置 WEEK_MACD_SUB 按预设位置显示、刷新和停用"
-      - "e2e/formula-enable.spec.ts::公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用"
+      - "e2e/formula-enable.spec.ts::公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用"
     status: "covered"
   - id: "FORMULA-UI-SAVE-FAILURE"
     ears: "WHEN 公式保存被服务端拒绝 THE SYSTEM SHALL 显示失败原因，不报告保存成功，也不将未保存的启停状态冒充为已持久化"

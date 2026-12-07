@@ -22,7 +22,7 @@ async function privateComparisonWitness(input:{directory:string}|{canary:string;
   try{
     let raw:Buffer,src:string,name:string,mutated:Buffer, rows=420, seed='2025-03-12', label='DIFF', trigger='原表 21 天 · 草稿 21 天', second='2025-03-13',printed='-0.37',calculated='-0.383666'
     if('directory' in input){
-      stage='original-hashes';raw=await locate(input.directory,'5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c');const code=await locate(input.directory,'ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09');
+      stage='original-hashes';raw=await locate(input.directory,'redacted-private-doc-sha256');const code=await locate(input.directory,'redacted-private-doc-sha256');
       const decode=(b:Buffer)=>new TextDecoder('gb18030',{fatal:true}).decode(b);src=decode(code);name='本机公式A';const data=decode(raw).split(/\r?\n/).map(l=>l.split('\t')),col=data.find(a=>a[0].trim()==='时间')!.findIndex(h=>h.trim()==='本机公式A.DIFF');if(col<0)throw Error('header');const bar=data.find(a=>a[0].trim()==='2025/03/13')!;if(bar[col].trim()!=='-0.38')throw Error('sample');bar[col]='-0.37';mutated=Buffer.from(data.map(a=>a.join('\t')).join('\n'))
     }else{
       name='练习';src=`{${input.canary}}\nX:C;`; rows=2;label='X';printed='10.21';calculated='10.20'; trigger='无名条件列未对照';raw=Buffer.from(`${input.canary} (600519)\n时间\t开盘\t最高\t最低\t收盘\t成交量\t练习.X\n2025/03/12\t10\t11\t9\t10\t100\t10.00\n2025/03/13\t10\t11\t9\t10.2\t100\t10.20\n#数据来源:通达信`);mutated=Buffer.from(raw.toString().replace('100\t10.20','100\t10.21'))

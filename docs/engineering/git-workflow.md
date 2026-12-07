@@ -58,6 +58,7 @@ git -C $repo pull --ff-only
 ## 保护与审计
 
 - main Ruleset 已启用：Require a pull request、required checks `docs` / `verify` / `pr-policy`、block force pushes、restrict deletions、required signatures；无 bypass actor。
+- 推送前隐私门禁（`scripts/git/check-privacy.mjs`）与忽略规则见[隐私门禁](privacy-gate.md)：私有公式名称、源码、语料指纹与私有目录路径不得进入推送。
 - Secret scanning + push protection；自动删除头分支；**required signatures 已启用**（2026-11-11，SSH 签名，未签名提交不能合入）。
 - 每个 commit 可追溯：`Task` trailer → PR → 合并提交 → 任务卡 `integration_ref` → 签名 tag/Release → 验证记录。
 - 每周体检：`git fetch -p`、`git branch -vv`、`git worktree list`、`gh pr list`、`gh release list`、main CI 状态、Dependabot/Scorecard。

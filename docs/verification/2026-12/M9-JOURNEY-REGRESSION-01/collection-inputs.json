@@ -7,8 +7,8 @@
   "unexpectedFiles": 0,
   "publishedArchiveReceiptSHA256": "704cfa03f2a13bdcab70e7e32ffd475760ab92f4a3b6eb46fbcccc63fd8d05a5",
   "privateOriginalSHA256": [
-    "5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c",
-    "ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09"
+    "redacted-private-doc-sha256",
+    "redacted-private-doc-sha256"
   ],
   "privateWorkerSHA256": "98db14a10c0842644c6cd1e7fe7daeb9ac4dc8c2e7dd9a2aaa1a67e65abf74b1"
 }

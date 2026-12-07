@@ -164,11 +164,11 @@ describe('bulkImportRecordingFiles（批量导入编排：多选/单条兼容/�
       version: 1,
       collections: [
         { name: '收藏', kind: 'builtin' },
-        { name: '骑牛1买训练', kind: 'user' },
+        { name: '训练目录甲', kind: 'user' },
       ],
       members: [
         { collectionName: '收藏', recordingKey: 'local:a' },
-        { collectionName: '骑牛1买训练', recordingKey: 'local:a' },
+        { collectionName: '训练目录甲', recordingKey: 'local:a' },
       ],
     }
     const bundle = buildRecordingBundle([recording('a')], new Date('2026-10-26T08:00:00.000Z'), manifest)
@@ -211,8 +211,8 @@ describe('bulkImportRecordingFiles（批量导入编排：多选/单条兼容/�
     const { repository } = await repositoryWith()
     const manifest: CollectionsManifest = {
       type: 'recording-collections-manifest', version: 1,
-      collections: [{ name: '收藏', kind: 'builtin' }, { name: '骑牛1买训练', kind: 'user' }],
-      members: [{ collectionName: '骑牛1买训练', recordingKey: 'local:a' }],
+      collections: [{ name: '收藏', kind: 'builtin' }, { name: '训练目录甲', kind: 'user' }],
+      members: [{ collectionName: '训练目录甲', recordingKey: 'local:a' }],
     }
     const withManifest = buildRecordingBundle([recording('a', 'a.key')], new Date('2026-10-26T08:00:00.000Z'), manifest)
     const without = buildRecordingBundle([recording('b', 'b.key')])

@@ -103,4 +103,4 @@ curl -s -X POST http://127.0.0.1:8787/api/formulas/evaluate \
 
 ## 内置示例
 
-启动时幂等写入 3 个内置示例（builtin=1，UI 显示「内置」徽标，禁止改名/改源码/删除）：`WEEK_MACD_SUB`（周线 MACD 跨周期）、`MA_BULL_MAIN`（MA5/10/20/60 主图）、`QINIU_B1_SUB`（DIF/DEA 金叉 B1）。默认 `enabled=false`，避免开箱改变既有图表布局；可在设置 → 公式指标中查看、预览并保存启停状态；接口为 `PUT /api/formulas/:id {"enabled":true}`（停用传 `false`）。
+启动时幂等写入 3 个内置示例（builtin=1，UI 显示「内置」徽标，禁止改名/改源码/删除）：`WEEK_MACD_SUB`（周线 MACD 跨周期）、`MA_BULL_MAIN`（MA5/10/20/60 主图）、`MACD_CROSS_SUB`（DIF/DEA 金叉 B1）。默认 `enabled=false`，避免开箱改变既有图表布局；可在设置 → 公式指标中查看、预览并保存启停状态；接口为 `PUT /api/formulas/:id {"enabled":true}`（停用传 `false`）。

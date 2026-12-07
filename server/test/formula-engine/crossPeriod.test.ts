@@ -7,18 +7,21 @@ import {
   type MarketData,
   resampleBars,
 } from '../../../web/src/formula-engine/index'
+import { loadPrivateCorpus, privateCorpusConfigPath } from '../support/privateCorpus'
 
 // M9-02 跨周期/跨公式引用测试（RED 先行）。
 // 独立 oracle 原则：期望值全部为手算内嵌常量或测试内按《通达信函数速查表》
 // 文档口径独立复写的参考实现（refEMA：前 N-1 项 NaN、种子=SMA、系数 2/(N+1)），
 // 不调用被测引擎生成期望。语义依据＝任务卡冻结判断：
 //   · 周值广播到该周全部日 bar；当周（数据末组）未走完＝按截至当日的部分周聚合、
-//     组内随日线推进；前序周＝单值广播（骑牛买1 注释「确保取的是上周五数据」）。
+//     组内随日线推进；前序周＝单值广播（实盘公式注释「确保取的是上周五数据」）。
 //   · 自然周周一始、节假日周＝实际交易日聚合；自然月按日历月。
 //   · 通达信 MACD：DIF=EMA(C,12)−EMA(C,26)、DEA=EMA(DIF,9)、柱=2×(DIF−DEA)。
 //   · 跨公式引用＝注入式注册表（递归、环检测、深度上限 8、人话错误）。
 
-const TDX_FORMULA_DIR = process.env.TRAINER_TDX_FORMULA_DIR ?? 'D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式'
+// 私有语料的目录与文件名来自本机配置（不入库）；缺失时相关用例醒目跳过。
+const privateCorpus = loadPrivateCorpus()
+const TDX_FORMULA_DIR = privateCorpus?.tdxFormulaDir ?? ''
 
 /** 手造日线：三元组显式给出，oracle 全部手算 */
 function bar(y: number, m: number, d: number, o: number, h: number, l: number, c: number, v: number): MarketData {
@@ -249,7 +252,7 @@ describe('M9-02 cross period references', () => {
   })
 
   it('resolves bare MACD DIF DEA identifiers as current period builtin lines', () => {
-    // 本机公式D形态：裸 MACD 引用（当前周期＝日线）
+    // 私有语料形态：裸 MACD 引用（当前周期＝日线）
     const daily = threeWeeksPlusTrailingWeek()
     const result = engine.evaluate('D:=DIF; E:=DEA; M:=MACD;', daily)
     const closes = daily.map((b) => b.close)
@@ -326,12 +329,16 @@ describe('M9-02 cross period references', () => {
     expect(v.slice(15, 18)).toEqual([25, 25.5, 26])
   })
 
-  it('replays weekly144 helper and stock picker formulas end to end', () => {
-    // 实盘公式（工作区惯例：纯英文辅助公式名 W144UP）
-    const helperPath = join(TDX_FORMULA_DIR, '周线144MA上翘辅助公式.txt')
-    const pickerPath = join(TDX_FORMULA_DIR, '周线144MA上翘日线25MA之上选股公式.txt')
-    // 实盘公式语料在工作区（不随仓库分发）；CI 无该目录时醒目跳过。
+  it('replays weekly helper and stock picker formulas end to end', () => {
+    // 实盘公式的辅助公式名与文件名都来自本机配置，不入库。
+    // 实盘公式语料在工作区（不随仓库分发）；CI 无该配置/目录时醒目跳过。
     // 跨周期/跨公式语义仍由本文件其余合成夹具覆盖，公式引擎交付需在有语料的机器跑全量。
+    if (!privateCorpus) {
+      console.warn(`[crossPeriod] 私有语料配置缺失，跳过该用例：${privateCorpusConfigPath()}`)
+      return
+    }
+    const helperPath = join(TDX_FORMULA_DIR, privateCorpus.weeklyFiles.helper)
+    const pickerPath = join(TDX_FORMULA_DIR, privateCorpus.weeklyFiles.picker)
     if (!existsSync(helperPath) || !existsSync(pickerPath)) {
       console.warn(`[crossPeriod] 实盘公式语料缺失，跳过该用例：${TDX_FORMULA_DIR}`)
       return
@@ -358,7 +365,8 @@ describe('M9-02 cross period references', () => {
       bars.push({ open, close, high, low, volume: 1e6 + rnd() * 5e6, amount: 0, timestamp: day })
       price = close
     }
-    const result = engine.evaluate(picker, bars, { auxiliaryFormulas: { W144UP: helper } })
+    const auxName = privateCorpus.weeklyFiles.helperAuxName
+    const result = engine.evaluate(picker, bars, { auxiliaryFormulas: { [auxName]: helper } })
     const xg = result.outputs.find((o) => o.name === 'XG')?.data
     expect(xg).toBeDefined()
     expect(xg).toHaveLength(800)
@@ -375,9 +383,9 @@ describe('M9-02 cross period references', () => {
 
   it('raises human readable error for unregistered auxiliary formula', () => {
     const daily = threeWeeksPlusTrailingWeek()
-    expect(() => engine.evaluate('RV:"W144UP.UP#WEEK";', daily))
-      .toThrow(/W144UP.*未注册|未注册.*W144UP/)
-    expect(() => engine.evaluate('RV:"W144UP.UP#WEEK";', daily)).toThrow(/auxiliaryFormulas/)
+    expect(() => engine.evaluate('RV:"AUX.UP#WEEK";', daily))
+      .toThrow(/AUX.*未注册|未注册.*AUX/)
+    expect(() => engine.evaluate('RV:"AUX.UP#WEEK";', daily)).toThrow(/auxiliaryFormulas/)
   })
 
   it('raises human readable error for missing output line in auxiliary formula', () => {

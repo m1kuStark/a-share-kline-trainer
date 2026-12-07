@@ -8,10 +8,10 @@
 
 | 维度 | 结论及依据 |
 | --- | --- |
-| 计划对齐 | `math.ts:38-61` 仅寻找首个非 NaN 位置并平移原 SMA 的 seedIndex。保持逆序求和、原系数及递推；没有修改 CROSS/IF、QINIU seed、其他 EMA helper 或内置 MACD。任务允许的四个测试文件和引擎 README 为关联变更。 |
+| 计划对齐 | `math.ts:38-61` 仅寻找首个非 NaN 位置并平移原 SMA 的 seedIndex。保持逆序求和、原系数及递推；没有修改 CROSS/IF、内置示例 seed、其他 EMA helper 或内置 MACD。任务允许的四个测试文件和引擎 README 为关联变更。 |
 | 代码质量 | 正整数 N 下，首个非 NaN 前缀、余量不足、全 NaN、内部空洞和 ±Infinity 边界均符合批准契约。首个有效位置为 0 时，原运算和比较边界原样保留；N=1 的旧浮点取消效应也刻意保留。 |
 | 架构一致性 | 改动留在公共数值函数；无产品层、指标 provider、seed 或渲染逻辑补偿。README 已限定本契约适用于正整数周期，未假称引擎已经校验非法周期。 |
-| 测试真实性 | 10 个新增字面用例；手算向量、嵌套 EMA3、真实 DB seed/服务端纯求值、图表纯求值及实际 QINIU 波形均检查数值。波形预期用显式种子位置的闭式权重，未调用生产 EMA 或同一递推；B1 检查完整数组，仅索引 61/93 为 1。 |
+| 测试真实性 | 10 个新增字面用例；手算向量、嵌套 EMA3、真实 DB seed/服务端纯求值、图表纯求值及实际 内置示例 波形均检查数值。波形预期用显式种子位置的闭式权重，未调用生产 EMA 或同一递推；B1 检查完整数组，仅索引 61/93 为 1。 |
 | Harness 收据 | 已独立核对所有现有 receipt 的日志 SHA256/字节长度、命令、原生退出码及 base HEAD。RED/回退变异均为同样 8 条 AssertionError；恢复后测试 SHA256 全匹配。5 个新矩阵行仍 planned/空绑定，由 root 收尾；未将手工子集检查当作全局 strict 通过。 |
 
 ## 独立复核
@@ -19,7 +19,7 @@
 - 从基点 `git show` 抽取旧 EMA，6 组冻结测试预期均逐项 `Object.is` 一致；另对 900 组连续有限输入、正整数周期 1..30 比较 old/candidate，0 差异。原实现周期 1 的取消效应是既定兼容约束。
 - 线性输入 1..120：EMA12=C−5.5、EMA26=C−12.5，所以 DIF 从索引 25 起恒为 7；9 个 DIF 的 SMA 在索引 33 播种，因此 DEA 前 33 项空、后 87 项为 7。
 - 真实语料 manifest 的 29 份输入（6 文件、23 块）均实存，字节和 SHA256 全部吻合。43 项语料/跨周期/市场上下文用例的日志没有缺语料 guard 警告；未删除既有豁免和断言。
-- `vitest list` 实际发现“preserves exact frozen old vectors for uninterrupted valid inputs”和“evaluates the real QINIU wave DEA against independent weights and B1 only at 61 and 93”，原生退出码 0；证据见本目录 `vitest-discovery.*`。
+- `vitest list` 实际发现“preserves exact frozen old vectors for uninterrupted valid inputs”和“evaluates the real 内置示例 wave DEA against independent weights and B1 only at 61 and 93”，原生退出码 0；证据见本目录 `vitest-discovery.*`。
 
 ## 已核收据与后继门禁
 

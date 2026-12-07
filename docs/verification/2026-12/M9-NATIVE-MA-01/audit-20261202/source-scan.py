@@ -8,7 +8,7 @@ paths=sorted((p for root in roots for p in root.rglob('*') if p.is_file() and p.
 patterns={
   'sample_identity':r'600519|本机公式B|本机公式C|本机公式A\s*MACD|2025[-/]03[-/]12|2026[-/]01[-/]29|2026[-/]12[-/]01',
   'sample_shape':r'(?<!\d)(?:420|520)(?!\d)',
-  'private_file_and_hash':r'FormulaSamples|M9_NATIVE|M9_COMPARE_WITNESS|5c468427|750bd635|ab744e1d|ce148938|zx-daily-1936',
+  'private_file_and_hash':r'FormulaSamples|M9_NATIVE|M9_COMPARE_WITNESS|PRIVATEHASH|private-daily',
   'sample_values':r'189[_,]?534\.(?:4(?:0|1)?)|18[_,]?953[_,]?440|46[_,]?908\.81(?:6)?|-0\.38366699',
 }
 hits={k:[] for k in patterns}; manifest=sha256()

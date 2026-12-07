@@ -8,7 +8,7 @@
 
 | 门禁 | 命令 | exit | 结果 |
 |---|---|---|---|
-| 基线复现（探针，HEAD=99311dc） | corpus 逐块执行 | — | parse 22/23、exec **9/23**（9＝M9-01 BASELINE_EXEC_OK 8＋六龙连山-1，后者系 M9-01 语句修饰补丁增益、未入名单）；执行失败 14 块分类见下表 |
+| 基线复现（探针，HEAD=99311dc） | corpus 逐块执行 | — | parse 22/23、exec **9/23**（9＝M9-01 BASELINE_EXEC_OK 8＋语料块F-1，后者系 M9-01 语句修饰补丁增益、未入名单）；执行失败 14 块分类见下表 |
 | RED | `vitest … crossPeriod.test.ts`（新增，先于实现） | 1 | **20 失败/2 通过**——失败原因逐类核对为缺功能（`resampleBars is not a function`×4、`must be numeric`×引用仍是字符串、裸写不 throw 等）；2 通过＝既有行为回归守卫（用户局部 MACD 定义优先、DRAWTEXT 字符串文本），属预期绿 |
 | GREEN 定向（全套件） | `npx vitest run --config server/vitest.config.ts server/test/formula-engine/` | 0 | **25 文件 768/768**（上游 717 移植＋M9-01 patches/corpus＋M9-02 新增 22＋corpus 新增 2） |
 | typecheck | `npm run typecheck:web` | 0 | vue-tsc 零错误 |
@@ -30,18 +30,18 @@
 
 | 块 | 基线 | 本轮 | 归属说明 |
 |---|---|---|---|
-| 乖离度×2、六龙连山-1/2、骑牛买1×2、骑牛买3-1/2/4 | OK | OK | 基线 9 块零损失（测试逐名断言） |
-| 骑牛买2-1 | FAIL（周线C must be numeric） | **OK** | 跨周期引用 `"MACD.MACD#WEEK"` 等 5 处（裸重放通过） |
-| 骑牛买3-5 | FAIL（周DIF must be numeric） | **OK** | 严格口径 REF(周DIF,WEEKDAY)＋SUMBARS(MONTH!=…) 形态（裸重放通过） |
-| 分金定穴-1/2/3 | FAIL（Undefined identifier MACD） | 仍 FAIL | 裸 `MACD` 已解析为内置线，但块内另有 N/M（参数区被语料抽取剥除）与块1 的 RED_MAX_144/GRE_MIN_144——**组装前奏后 OK**（前奏值与归属见 corpus-smoke.test.ts 头注；N/M=144 属 proposed_default 待拍板） |
-| 分金定穴-4 | FAIL | FAIL | 跨块伪影（IS_RED）——豁免口径不变 |
-| 六龙连山-3/4/7 | FAIL | FAIL | M9-03 板块函数域（HYBLOCK/INBLOCK/HY_INDEXC 族） |
-| 六龙连山-6 | FAIL | FAIL | INDEC——M9-03 域（侦察归伪影，本卡维持不计） |
-| 六龙连山-5/8 | FAIL | FAIL | 跨块伪影——豁免口径不变 |
-| 骑牛买3-3 | FAIL | FAIL | 跨块伪影（峰距）——豁免口径不变 |
-| 万能过左峰-1 | parse FAIL | parse FAIL | 语料编码伪影——豁免口径不变 |
+| 乖离度×2、语料块F-1/2、语料块A×2、语料块C-1/2/4 | OK | OK | 基线 9 块零损失（测试逐名断言） |
+| 语料块B-1 | FAIL（周线C must be numeric） | **OK** | 跨周期引用 `"MACD.MACD#WEEK"` 等 5 处（裸重放通过） |
+| 语料块C-5 | FAIL（周DIF must be numeric） | **OK** | 严格口径 REF(周DIF,WEEKDAY)＋SUMBARS(MONTH!=…) 形态（裸重放通过） |
+| 语料块E-1/2/3 | FAIL（Undefined identifier MACD） | 仍 FAIL | 裸 `MACD` 已解析为内置线，但块内另有 N/M（参数区被语料抽取剥除）与块1 的 RED_MAX_144/GRE_MIN_144——**组装前奏后 OK**（前奏值与归属见 corpus-smoke.test.ts 头注；N/M=144 属 proposed_default 待拍板） |
+| 语料块E-4 | FAIL | FAIL | 跨块伪影（IS_RED）——豁免口径不变 |
+| 语料块F-3/4/7 | FAIL | FAIL | M9-03 板块函数域（HYBLOCK/INBLOCK/HY_INDEXC 族） |
+| 语料块F-6 | FAIL | FAIL | INDEC——M9-03 域（侦察归伪影，本卡维持不计） |
+| 语料块F-5/8 | FAIL | FAIL | 跨块伪影——豁免口径不变 |
+| 语料块C-3 | FAIL | FAIL | 跨块伪影（峰距）——豁免口径不变 |
+| 语料块D-1 | parse FAIL | parse FAIL | 语料编码伪影——豁免口径不变 |
 
-额外实盘重放（不计入 /23 分母）：骑牛买1 **严格版/宽松版**全文执行通过（WEEKDAY/SUMBARS 严格口径＋REF 近似口径；源文件运行时节选、注释由 lexer 跳过）；**周线144选股＋W144UP 辅助公式**端到端通过（注册表注入、800 根合成日线、预热边界=第 145 周组处 XG 首次可真）。
+额外实盘重放（不计入 /23 分母）：语料块A **严格版/宽松版**全文执行通过（WEEKDAY/SUMBARS 严格口径＋REF 近似口径；源文件运行时节选、注释由 lexer 跳过）；**语料块J＋AUX 辅助公式**端到端通过（注册表注入、800 根合成日线、预热边界=第 145 周组处 XG 首次可真）。
 
 ## oracle 独立性声明
 
@@ -54,9 +54,9 @@
 
 - 新增 `web/src/formula-engine/crossPeriod.ts`（纯函数＋类型，零引擎反向依赖）；`lexer/TokenType.ts`+`lexer/Lexer.ts` 增 DOT/HASH 两 token；`parser/ast/nodes.ts` 增 PeriodReference；`parser/Parser.ts` 两形态解析＋周期校验；`interpreter/Context.ts` 增 resolver 注入与 `getMarketData()`；`interpreter/Interpreter.ts` 增 PeriodReference 求值＋裸 MACD/DIF/DEA 兜底（变量优先）；`FormulaEngine.ts` evaluate 第三可选参数＋引用栈递归（环/深度）。上游逻辑零改动（见 README 补丁清单 #7~#10）。
 - **移植基线测试单点更新**：`unit/lexer/Token.test.ts` 的枚举计数断言 31→33（DOT/HASH 注入所致），断言保留、注记 M9-02——非删除断言换绿；formula-engine 矩阵 8 行绑定用例不受影响（check-binding exit 0 证实）。
-- 语料夹具既知形态披露：corpus syntheticBars 首根 bar 落在周二（`new Date('2025-01-06')` 按 UTC 解析＋本地时区后移），首周组=4 根；周线144 测试的预热边界按 resampleBars 组结构推导而非硬编码。
+- 语料夹具既知形态披露：corpus syntheticBars 首根 bar 落在周二（`new Date('2025-01-06')` 按 UTC 解析＋本地时区后移），首周组=4 根；语料块J 测试的预热边界按 resampleBars 组结构推导而非硬编码。
 
 ## 待拍板（needs_user_decision / proposed_default，见收尾报告）
 
-1. 分金定穴 1~3 的「主体块＋参数前奏」组装重放口径（裸重放 11/23 不达 ≥13，组装 14/23 达标；前奏含 N/M=144 取值）。
+1. 语料块E 1~3 的「主体块＋参数前奏」组装重放口径（裸重放 11/23 不达 ≥13，组装 14/23 达标；前奏含 N/M=144 取值）。
 2. 任务卡内嵌 JSON summary 含未转义直引号致 task-manifest.mjs 解析失败（立卡时既有，本卡仅追加「本轮交付」未修）。

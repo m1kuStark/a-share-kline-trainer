@@ -2,7 +2,8 @@
 // 扫描已暂存改动中的高置信密钥。宁可少量误报，也不把真实凭据带进历史。
 import { execFileSync } from 'node:child_process'
 
-const git = (args) => execFileSync('git', args, { encoding: 'utf8' })
+// 大批量改动（如整目录脱敏）会让暂存 diff 超过默认 1MB 输出上限，必须显式放宽。
+const git = (args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 })
 const staged = git(['diff', '--cached', '--name-only', '--diff-filter=ACM'])
   .split('\n').map((line) => line.trim()).filter(Boolean)
 

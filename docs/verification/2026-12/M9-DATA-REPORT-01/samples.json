@@ -10,7 +10,7 @@
   "samples": [
     {
       "name": "本机公式B",
-      "sha256": "750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139",
+      "sha256": "redacted-private-doc-sha256",
       "parse": true,
       "ok": false,
       "firstMissing": "HYBLOCK",
@@ -120,7 +120,7 @@
     },
     {
       "name": "本机公式C",
-      "sha256": "ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075",
+      "sha256": "redacted-private-doc-sha256",
       "parse": true,
       "ok": false,
       "firstMissing": "FROMOPEN",
@@ -180,7 +180,7 @@
     },
     {
       "name": "本机公式A",
-      "sha256": "ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09",
+      "sha256": "redacted-private-doc-sha256",
       "parse": true,
       "ok": true,
       "firstMissing": null,

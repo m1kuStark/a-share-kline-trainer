@@ -10,7 +10,7 @@ def locate(directory, digest):
         if hashlib.sha256(data).hexdigest() == digest: return data
     raise FileNotFoundError(f'local original not found in {directory}: sha256 {digest}')
 markers=set()
-for digest in ['ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09','750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139','ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075']:
+for digest in ['redacted-private-doc-sha256','redacted-private-doc-sha256','redacted-private-doc-sha256']:
     source=locate(src,digest).decode('gb18030'); lines={l.strip() for l in source.splitlines() if len(l.strip())>=24};assert lines
     for l in lines:
         markers.update([l,json.dumps(l,ensure_ascii=False)[1:-1],json.dumps(l,ensure_ascii=True)[1:-1]])

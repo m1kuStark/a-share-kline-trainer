@@ -52,9 +52,9 @@
 
 冻结范围：首个非NaN输入位置后累积原连续N个位置，沿用逆序SMA种子、alpha=2/(N+1)和原递推。只跳过前导NaN；不跨内部空洞收集有效值，不重启内部NaN后的递推，不跳过Infinity，不改CROSS/IF、示例源码、其他EMA helper或内置MACD。
 
-独立预期：EMA([NaN,NaN,2,4,6,8],3)在索引4/5为4/6；嵌套EMA3在CLOSE=1..7上前4项为空、后3项为3/4/5；120根CLOSE=1..120的QINIU DIF从25起95值、DEA从33起87值且为7；固定起伏样本的B1在索引61/93。正常连续有效输入必须逐项保持旧数值，新增测试不能调用修改后的函数计算expected。
+独立预期：EMA([NaN,NaN,2,4,6,8],3)在索引4/5为4/6；嵌套EMA3在CLOSE=1..7上前4项为空、后3项为3/4/5；120根CLOSE=1..120的内置示例 DIF 从25起95值、DEA从33起87值且为7；固定起伏样本的B1在索引61/93。正常连续有效输入必须逐项保持旧数值，新增测试不能调用修改后的函数计算expected。
 
-矩阵由root预登记FE-EMA-LEADING-NAN、FE-EMA-FINITE-COMPAT、FE-EMA-NESTED、FE-EMA-QINIU-DEA、FE-EMA-QINIU-CROSS；worker不编辑矩阵或共享状态。保留旧FE-VENDOR-BASELINE和FE-CORPUS-SMOKE断言，冻结基线仅新增这项明确例外。
+矩阵由root预登记FE-EMA-LEADING-NAN、FE-EMA-FINITE-COMPAT、FE-EMA-NESTED、FE-EMA-MACD-DEA、FE-EMA-MACD-CROSS；worker不编辑矩阵或共享状态。保留旧FE-VENDOR-BASELINE和FE-CORPUS-SMOKE断言，冻结基线仅新增这项明确例外。
 
 TDD和验证：先保存专项原生RED，修复后执行函数/引擎/seed/chart测试；真实6文件和23语料不可跳过，独立npm ci/build后跑完整server+desktop。定向变异验证只回退本次EMA补丁，保留所有断言；确认RED后复原精确候选再绿。最终M9完整Journey、深浅主题视觉、Windows实包训练/公式/录像回放由root在合入后的统一候选执行。
 

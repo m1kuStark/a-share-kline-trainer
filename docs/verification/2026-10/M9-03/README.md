@@ -25,7 +25,7 @@ RED 阶段同时钉死一个实现需求：`IC:HY_INDEXC;`（无括号）解析�
 
 | 变异 | 注入点 | 杀手（用例全文） | 结果 |
 |---|---|---|---|
-| MUT1 FINANCE 前缀表反转（60↔688：688/689→1、60/00→3） | `marketContext.ts boardTypeOfCode` | `marketContext.test.ts::derives FINANCE 3 board type by code prefix truth table`＋`marketContext.test.ts::replays fangliang formula with mainboard context passing BD gate` | `MUT1_EXIT=1`（2 用例击杀：600519 期望 1 得 3、688981 期望 3 得 1；放量解放 BD 闸门随 FINANCE(3) 翻转）→还原后 `RESTORE_EXIT=0`（14/14 复绿） |
+| MUT1 FINANCE 前缀表反转（60↔688：688/689→1、60/00→3） | `marketContext.ts boardTypeOfCode` | `marketContext.test.ts::derives FINANCE 3 board type by code prefix truth table`＋`marketContext.test.ts::replays fangliang formula with mainboard context passing BD gate` | `MUT1_EXIT=1`（2 用例击杀：600519 期望 1 得 3、688981 期望 3 得 1；语料块I BD 闸门随 FINANCE(3) 翻转）→还原后 `RESTORE_EXIT=0`（14/14 复绿） |
 | MUT2 HY_INDEXC 对齐改按数组下标（错位对齐，非日历日映射） | `marketContext.ts alignIndexField` | `marketContext.test.ts::aligns industry index series to stock daily dates with NaN for missing days` | `MUT2_EXIT=1`（手算 oracle [10,NaN,11,12] vs 错位 [9,10,NaN,11]，多余日/缺失日双轴差异被识别）→还原复绿 |
 
 ## 四、门禁
@@ -53,7 +53,7 @@ RED 阶段同时钉死一个实现需求：`IC:HY_INDEXC;`（无括号）解析�
 - HY_INDEX 日期对齐：显式四日股票轴×四日指数（一缺失日＋一多余日）手算矩阵（C/O/H/L/V/A 六线＋GATE 比较线 [0,0,1,1]）。
 - 未注入上下文人话错误：冻结语义断言（/StockContext|上下文/）。
 - 服务端接口：fixture 轨合成 56 行业 ASCII 配置＋手写 .day 记录（期望值含 float32 换算）；真机轨锚点＝600519→酿酒/T0305/sh880380（侦查实测钉死，非实现反推）。
-- 放量解放重放：BD 闸门 600519 上下文恒 1、688981+ST 上下文恒 0（由冻结语义手推，非取自实现）。
+- 语料块I重放：BD 闸门 600519 上下文恒 1、688981+ST 上下文恒 0（由冻结语义手推，非取自实现）。
 
 ## 七、实现层披露（vendor 保真）
 

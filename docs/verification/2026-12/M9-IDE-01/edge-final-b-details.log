@@ -25,7 +25,7 @@ Running 29 tests using 1 worker
   ok 18 e2e\formula-enable.spec.ts:128:1 › 公式启停：自定义主图创建停用、开启与停用保存后刷新仍保持 (25.2s)
   ok 19 e2e\formula-enable.spec.ts:177:1 › 公式启停：内置 MA_BULL_MAIN 按预设位置显示、刷新和停用 (22.9s)
   ok 20 e2e\formula-enable.spec.ts:180:1 › 公式启停：内置 WEEK_MACD_SUB 按预设位置显示、刷新和停用 (22.9s)
-  ok 21 e2e\formula-enable.spec.ts:183:1 › 公式启停：内置 QINIU_B1_SUB 按预设位置显示、刷新和停用 (16.8s)
+  ok 21 e2e\formula-enable.spec.ts:183:1 › 公式启停：内置 MACD_CROSS_SUB 按预设位置显示、刷新和停用 (16.8s)
   ok 22 e2e\formula-enable.spec.ts:187:1 › 公式启停：保存失败显示错误并清除上次成功提示 (13.7s)
   ok 23 e2e\formula-language.spec.ts:12:1 › LANG-EDGE editor saves reopens and plots a composed formula as training advances (15.4s)
   ok 24 e2e\formula-manager.spec.ts:46:1 › 公式指标：新建/校验/预览/保存持久化/删除（副图指标） (7.7s)

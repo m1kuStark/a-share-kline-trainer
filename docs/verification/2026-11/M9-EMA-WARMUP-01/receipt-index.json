@@ -19,8 +19,8 @@
       "rawLogSha256": "8063e85ead86f7f80257ea33665c762a68b2b84a2ab3f847d30126abce7b2677",
       "rawLogBytes": 1337,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -47,8 +47,8 @@
       "rawLogSha256": "5ea1ff603e595283ce19c65b391a0ecf520a219ea795322c9efdc3cb2b8eae2e",
       "rawLogBytes": 7007,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -68,8 +68,8 @@
       "rawLogSha256": "7315eb938c6a845933b7269d33e385cbdb42625cb2079a1fd0ab927924fae818",
       "rawLogBytes": 22913,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -94,8 +94,8 @@
       "rawLogSha256": "2ae0d02a3836987517aaa7438f7e477e47bffdf69d661691fdaa81eca588f4d0",
       "rawLogBytes": 315,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -115,8 +115,8 @@
       "rawLogSha256": "b941d5db8787d5933ef9afb1201a3cb993038f2452cf29bf93c5dea98aaed235",
       "rawLogBytes": 166,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -138,8 +138,8 @@
       "rawLogSha256": "864f6044ee3f56eca4d4b5d70fd46c38a93a2b577ab57dc2ea80ae22d4207228",
       "rawLogBytes": 251,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -158,8 +158,8 @@
       "rawLogSha256": "d11d0bcfb5beccd43d3e755540b0080e25f8c69be84492f380f158198d7e613f",
       "rawLogBytes": 15112,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": null
       }
     },
@@ -178,8 +178,8 @@
       "rawLogSha256": "ee0b0ce592949083df96593973ec1296ef55b9598718caf4a2823a20b606917e",
       "rawLogBytes": 18127,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -198,8 +198,8 @@
       "rawLogSha256": "1e8aa169518aa768fc7ee842aa9be51f1cc55e5c3ac53e8fa32f640f9b415252",
       "rawLogBytes": 207,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -226,8 +226,8 @@
       "rawLogSha256": "a0840ebace62ae1564ca52ad633a569441910762a2ec0641e67ddff3c745c9a7",
       "rawLogBytes": 274,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -254,8 +254,8 @@
       "rawLogSha256": "7111e1209fe62d49d81c9f5296a70a6c25046328967714eaca2b364f6bfe7e87",
       "rawLogBytes": 11847,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -282,8 +282,8 @@
       "rawLogSha256": "e9bbde497fdafc179fe84dafd60e6d600fb0e4fb9d7bf37b828cb863f249b0e6",
       "rawLogBytes": 11847,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -310,8 +310,8 @@
       "rawLogSha256": "ac5d626da0eb4aed64b3eba9f189a36d2466ea151042607dd10acda30eb243b0",
       "rawLogBytes": 274,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": "D:/Superlinear_Academy/Stock_WorkSpace/.control"
       }
     },
@@ -335,8 +335,8 @@
       "rawLogSha256": "72b96592278183a9bce4d2fef739f5b06b7f54cc7209fe36fb4d0d8162fe40ac",
       "rawLogBytes": 267,
       "environment": {
-        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式",
-        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon",
+        "TRAINER_TDX_FORMULA_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>",
+        "TRAINER_FORMULA_CORPUS_DIR": "D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>",
         "TRAINER_CONTROL_ROOT": null
       }
     }

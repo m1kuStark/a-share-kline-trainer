@@ -26,12 +26,12 @@ function formula(overrides: Partial<FormulaView> = {}): FormulaView {
 }
 
 describe('M9-04C 公式图表求值（浏览器侧纯函数）', () => {
-  it('真实 QINIU 图表输出 DIF25 DEA33 后为7且前段null与B1全零', () => {
+  it('真实内置图表输出 DIF25 DEA33 后为7且前段null与B1全零', () => {
     const bars = Array.from({ length: 120 }, (_, index) => ({
       date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
       open: index + 1, high: index + 2, low: index, close: index + 1, volume: 1000, amount: 1000,
     }))
-    const builtin = BUILTIN_FORMULAS.find(item => item.name === 'QINIU_B1_SUB')!
+    const builtin = BUILTIN_FORMULAS.find(item => item.name === 'MACD_CROSS_SUB')!
     const renders = evaluateFormulaChart({ bars, formulas: [formula({ ...builtin, builtin: true, enabled: true })] })
     expect(renders).toHaveLength(1)
     expect(renders[0].error).toBeNull()

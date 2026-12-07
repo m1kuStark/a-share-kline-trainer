@@ -17,9 +17,9 @@ const decode = bytes => new TextDecoder('gb18030', {fatal:true}).decode(bytes); 
 // The local originals keep their own file names; locate them by content hash instead of by name.
 const locate = (dir, digest) => { for (const entry of readdirSync(dir, {withFileTypes:true})) { if (!entry.isFile()) continue; const bytes = readFileSync(join(dir, entry.name)); if (sha(bytes) === digest) return bytes; } throw new Error(`local original not found in ${dir}: sha256 ${digest}`); };
 const definitions = [
-  ['本机公式B','main','750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139'],
-  ['本机公式C','sub','ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075'],
-  ['本机公式A','sub','ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09'],
+  ['本机公式B','main','redacted-private-doc-sha256'],
+  ['本机公式C','sub','redacted-private-doc-sha256'],
+  ['本机公式A','sub','redacted-private-doc-sha256'],
 ];
 const raw = readFileSync(new URL('../../../tdx-export/tdx_qfq_600519.txt', import.meta.url));
 assert.equal(sha(raw), 'a6fc78d023e6ca250f911eed9a6e6ee7cb581564bfa9cd7b95d0b7ea804c8c74');

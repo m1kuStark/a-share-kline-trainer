@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { parseScreenExport, compareScreenExport, decodeScreenExport } from '../../web/src/nativeExportComparison'
+import { loadPrivateCorpus, privateCorpusConfigPath } from './support/privateCorpus'
 
 const source='X:C; Y:REF(C,1); STICKLINE(C>10,C,O,1,0);'
 const draft={ name:'示例', source, dialect:'tdx-a-share-v1' as const, parameters:[] }
@@ -36,9 +37,11 @@ it('rejects corrupt dates, missing market inputs, and misleading anonymous condi
 const directory=process.env.M9_COMPARE_WITNESS_DIR
 if(directory) {
 it('reproduces 420 three-line rows and 21 native trigger dates from unchanged local originals',()=>{
-  // 本机原件按内容哈希定位；公式名取自导出表头，仓库不写私有公式名。
+  // 本机原件按内容哈希定位；哈希与公式名都不入库，取自本机配置（缺配置直接失败，不静默跳过）。
+  const hashes=loadPrivateCorpus()?.compareWitness
+  if(!hashes) throw new Error('缺少本机配置 compareWitness：'+privateCorpusConfigPath())
   function witness(hash:string){for(const entry of readdirSync(directory,{withFileTypes:true})){if(!entry.isFile())continue;const bytes=readFileSync(join(directory,entry.name));if(createHash('sha256').update(bytes).digest('hex')===hash)return decodeScreenExport(bytes)}throw new Error('见证目录缺少哈希 '+hash+' 的原件')}
-  const raw=witness('5c468427f75b03279ca19afccbb08800c83ef3fcdb038f4cb84a3a1e1e79a98c'),original=witness('ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09'); const f=parseScreenExport(raw); const diffHeaders=f.headers.filter(h=>h.endsWith('.DIFF')); expect(diffHeaders).toHaveLength(1); const name=diffHeaders[0].slice(0,-'.DIFF'.length); const s={...draft,name,source:original}; const r=compareScreenExport(f,s,basis)
+  const raw=witness(hashes.exportSha256),original=witness(hashes.codeSha256); const f=parseScreenExport(raw); const diffHeaders=f.headers.filter(h=>h.endsWith('.DIFF')); expect(diffHeaders).toHaveLength(1); const name=diffHeaders[0].slice(0,-'.DIFF'.length); const s={...draft,name,source:original}; const r=compareScreenExport(f,s,basis)
   expect(r.names).toEqual(['DIFF','DEA','MACD']); expect(f.bars).toHaveLength(420); expect(r.matchingBars).toBe(420); expect(r.conditions).toEqual({native:21,calculated:21});expect(r.first).toBeNull()
   // Change only the printed second-bar DIFF in memory. No edits to either original.
   const col=f.headers.indexOf(name+'.DIFF'); const changed=raw.split(/\r?\n/).map(s=>{const a=s.split('\t');if(a[0].trim()==='2025/03/13')a[col]='-0.37';return a.join('\t')}).join('\n'); const m=compareScreenExport(parseScreenExport(changed),s,basis)

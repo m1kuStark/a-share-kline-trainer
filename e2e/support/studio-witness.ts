@@ -6,13 +6,13 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium, errors, type Browser, type Page, type Response } from 'playwright'
 import { evidencePath, runtime } from '../runtime'
+import { loadPrivateCorpus, privateCorpusConfigPath } from '../../server/test/support/privateCorpus'
 
-const originals = [
-  { title: '本机公式A', sha256: 'ce148938a683c5299ed92f626f98daf2698c78e32aaad9005d74e3d8494fcc09', missing: null },
-  { title: '本机公式B', sha256: '750bd635498cddca105490d398bc2f9ea0895507ab66b535467e2a24289fa139', missing: 'HYBLOCK' },
-  { title: '本机公式C', sha256: 'ab744e1dc171e5f388365d2a34aef24f44906a9deb1b06234e42c22f3d239075', missing: 'FROMOPEN' },
-] as const
-const synthetic = { title: '公开试算', sha256: null, missing: null } as const
+interface StudioSample { title: string; sha256: string | null; missing: string | null }
+// 私有原件的标题、指纹与缺项来自本机配置（不入库）；本文件只保留「按内容哈希定位」的机制。
+const privateCorpus = loadPrivateCorpus()
+const originals: StudioSample[] = privateCorpus?.studioWitness ?? []
+const synthetic: StudioSample = { title: '公开试算', sha256: null, missing: null }
 // Only the fields needed to verify the UI; neither the full response nor its error is exported.
 interface StudioTrial {
   ok: boolean
@@ -25,7 +25,7 @@ interface StudioTrial {
 const datePattern = /^\d{4}-\d{2}-\d{2}$/
 let checkpoint = 'configuration'
 
-async function sourceOf(sample: typeof originals[number] | typeof synthetic): Promise<string> {
+async function sourceOf(sample: StudioSample): Promise<string> {
   if (sample.sha256 === null) {
     const mark = process.env.M9_STUDIO_CANARY_MARKER
     assert(mark && /^[a-f0-9]{64}$/.test(mark))
@@ -56,6 +56,8 @@ class ExpectedTimeout extends Error {}
 async function run() {
   const mode = process.argv[2]
   assert(mode === 'original' || mode === 'synthetic')
+  // 缺本机配置时 original 模式直接失败，不静默产出空收据。
+  if (mode === 'original') assert(originals.length > 0, '缺少本机私有语料配置：' + privateCorpusConfigPath())
   const manifest = runtime()
   assert.equal(manifest.databasePath, join(manifest.runDir, 'trainer.sqlite'))
   assert.equal(manifest.tdxRoot, join(manifest.runDir, 'tdx-snapshot'))
@@ -130,7 +132,7 @@ async function run() {
             throw err
           }
         }
-        if (sample.sha256) await preview.screenshot({ path: evidencePath('studio-zhixing-chart.png'), animations: 'disabled' })
+        if (sample.sha256) await preview.screenshot({ path: evidencePath('studio-private-chart.png'), animations: 'disabled' })
         if (mode === 'synthetic' && process.env.M9_STUDIO_CANARY_FAIL === '1') {
           checkpoint = 'probe'
           if (process.env.M9_STUDIO_REPORT_GUARD === 'closed') { await page.close(); assert(page.isClosed()) }

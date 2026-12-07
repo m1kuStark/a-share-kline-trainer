@@ -30,7 +30,7 @@ run 为 `run-59e8bc10-9892-412f-9a5c-4fda6828f7d4`；完整错误和原生日志
 |---|---|
 | 字面测试名RED run-f01a14db | exit1，5项按目标语义失败；red/literal-journey.raw.b64 |
 | run-f2622749 | exit1，4失败/1通过；刷新后读probe过早，原件green-attempt1保留 |
-| run-d825f54e | exit1，4通过/1失败；仅补真实probe就绪，QINIU结果无效，原件green-attempt2保留 |
+| run-d825f54e | exit1，4通过/1失败；仅补真实probe就绪，内置示例结果无效，原件green-attempt2保留 |
 | run-6698a681 | exit1，4通过/1失败；等待完整计算后DEA仍为空，hasResult实际[true,false,true]，final-attempt保留 |
 | 既有公式旅程 run-6eb1ecab | exit0，formula-manager与formula-chart共8项；不能与新增5项拼接整批绿 |
 | 新依赖树后端专项 | 原生exit0，3文件/12项，post-maintenance专门收据 |
@@ -38,7 +38,7 @@ run 为 `run-59e8bc10-9892-412f-9a5c-4fda6828f7d4`；完整错误和原生日志
 
 历史native退出码来自主代理当时原生工具结果；归档代理只独立核对日志与browser-results，未把manifest或日志绿字当退出收据。维护后build/后端另有[专门退出收据](post-maintenance/post-maintenance-receipts.json)。日志以raw.b64保存原始字节，解码即可读取全部错误。
 
-本轮最后失败只有error-context，没有QINIU失败截图。两张final-attempt截图分别属于MA/WEEK成功阶段，不能充当QINIU视觉通过证据。新增等待保留长度、有效值、pane、刷新、停用全部断言；未用skip或降低hasResult。
+本轮最后失败只有error-context，没有内置示例失败截图。两张final-attempt截图分别属于MA/WEEK成功阶段，不能充当内置示例视觉通过证据。新增等待保留长度、有效值、pane、刷新、停用全部断言；未用skip或降低hasResult。
 
 ## 批准前的阻断与待审范围快照
 

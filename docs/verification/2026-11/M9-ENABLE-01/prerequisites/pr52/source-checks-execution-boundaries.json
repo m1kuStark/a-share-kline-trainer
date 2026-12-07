@@ -1,7 +1,7 @@
 [
   {
     "line": 293,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:46:22.8496148Z ^[[22m^[[39m[crossPeriod] 实盘公式语料缺失，跳过该用例：D:/Superlinear_Academy/Stock_WorkSpace/tdx/选股公式"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:46:22.8496148Z ^[[22m^[[39m[crossPeriod] 实盘公式语料缺失，跳过该用例：D:/Superlinear_Academy/Stock_WorkSpace/tdx/<私有公式目录>"
   },
   {
     "line": 344,
@@ -13,7 +13,7 @@
   },
   {
     "line": 409,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1547271Z ^[[22m^[[39m[corpus-smoke] 侦察语料目录不存在或为空，跳过回放：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon（缺失块数 23＋单行版 2）"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1547271Z ^[[22m^[[39m[corpus-smoke] 侦察语料目录不存在或为空，跳过回放：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>（缺失块数 23＋单行版 2）"
   },
   {
     "line": 411,
@@ -21,7 +21,7 @@
   },
   {
     "line": 412,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1583595Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1583595Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>"
   },
   {
     "line": 414,
@@ -29,7 +29,7 @@
   },
   {
     "line": 415,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1586952Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1586952Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>"
   },
   {
     "line": 417,
@@ -37,7 +37,7 @@
   },
   {
     "line": 418,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1591388Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1591388Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>"
   },
   {
     "line": 420,
@@ -45,7 +45,7 @@
   },
   {
     "line": 421,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1593750Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1593750Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>"
   },
   {
     "line": 423,
@@ -53,7 +53,7 @@
   },
   {
     "line": 424,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1599714Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1599714Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>"
   },
   {
     "line": 426,
@@ -61,15 +61,15 @@
   },
   {
     "line": 427,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1602477Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1602477Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>"
   },
   {
     "line": 429,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1603649Z ^[[90mstderr^[[2m | server/test/formula-engine/corpus-smoke.test.ts^[[2m > ^[[22m^[[2mM9-01 corpus smoke replay^[[2m > ^[[22m^[[2mreplays qiniu1 strict and loose full formulas with cross period references"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1603649Z ^[[90mstderr^[[2m | server/test/formula-engine/corpus-smoke.test.ts^[[2m > ^[[22m^[[2mM9-01 corpus smoke replay^[[2m > ^[[22m^[[2mreplays builtin-sample1 strict and loose full formulas with cross period references"
   },
   {
     "line": 430,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1604672Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/formula-recon"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:23.1604672Z ^[[22m^[[39m[corpus-smoke] 语料缺失，本用例跳过断言体：D:/Superlinear_Academy/Stock_WorkSpace/ai-harness-lab/<私有语料目录>"
   },
   {
     "line": 432,
@@ -77,7 +77,7 @@
   },
   {
     "line": 498,
-    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:39.3785904Z ^[[22m^[[39m[marketContext] 放量解放语料缺失，跳过该文件：D:\\Superlinear_Academy\\Stock_WorkSpace\\tdx\\选股公式\\my_xg\\放量解放选股_单行粘贴版.txt"
+    "text": "verify\tTest source and compiled launcher\t2026-11-17T17:47:39.3785904Z ^[[22m^[[39m[marketContext] 语料块I语料缺失，跳过该文件：D:\\Superlinear_Academy\\Stock_WorkSpace\\tdx\\<私有公式目录>\\<私有子目录>\\语料块I选股_单行粘贴版.txt"
   },
   {
     "line": 862,

@@ -32,8 +32,8 @@ describe('M9-01 patches', () => {
 
   // ---------- 缺口 1：!= 运算符（FE-NE-OPERATOR） ----------
 
-  it('parses ne operator inside SUMBARS MONTH REF form from qiniu3 strict formula', () => {
-    // 骑牛买3 严格版原句形态（侦察实证：lexer 在 ! 处失败）
+  it('parses ne operator inside SUMBARS MONTH REF form from a strict cross-period formula', () => {
+    // 实盘严格版原句形态（侦察实证：lexer 在 ! 处失败）
     const ast = engine.parse('XG: SUMBARS(MONTH!=REF(MONTH,1),1);')
     expect(ast.type).toBe(NodeType.Program)
   })
@@ -58,8 +58,8 @@ describe('M9-01 patches', () => {
     expect(() => engine.parse('STICKLINE(CLOSE>OPEN,CLOSE,OPEN,1,0),COLORRED;')).not.toThrow()
   })
 
-  it('parses variable declaration with modifier as in liulonglianshan corpus block', () => {
-    // 本机公式B-1 实测失败形态：X:=SMA(...),COLORRED;
+  it('parses variable declaration with modifier as in a corpus block', () => {
+    // 语料块实测失败形态：X:=SMA(...),COLORRED;
     const ast = engine.parse('B22:=SMA(CLOSE,5),COLORRED;') as Program
     const stmt = ast.body[0]
     expect(stmt.type).toBe(NodeType.VariableDeclaration)
