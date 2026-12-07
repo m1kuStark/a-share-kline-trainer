@@ -6,19 +6,25 @@
 
 **不得进入仓库、不得推送的内容**
 
-- 私有公式的名称、文件名、输出列名、源码片段。
-- 私有语料的文件名、语料块 sha256 指纹。
-- 指向私有公式目录或私有语料目录的路径串（含本机绝对路径）。
+- 私有公式的名称、文件名、输出列名、源码片段，以及公式代码里自创的私有变量名/参数。
+- 私有语料的文件名、语料块 sha256 指纹；任意位置的 64 位十六进制文稿指纹。
+- 指向私有公式目录或私有语料目录的路径串，以及本机用户名与本机绝对路径。
+- **工程过程文件**：任务卡与矩阵 `docs/work-items/**`、进度状态 `docs/status.md` 与 `.control/**`、
+  验收截图与验证记录 `docs/verification/**`、历史归档 `docs/archive/**`、计划稿 `docs/superpowers/**`、
+  `docs/*开发计划.md`；以及非产品资源、非用户文档配图的截图。
 
 **按用户拍板继续保留的内容**
 
-- 私有公式涉及的**函数参数与内部变量名**（公式 IDE 的兼容性与功能性测试依赖这些名字）。
 - 仓库既有的中性占位词（`本机公式A/B/C/D`、`私列XX`、语料块别名）。
-- 通用词「选股公式」「单行粘贴版」；通达信标准函数名与标准相对路径。
+- 通用词「选股公式」「单行粘贴版」；通达信标准函数名、标准相对路径与接口名。
+- 源码、构建配置、README，以及必要的工程说明（隐私门禁脚本与说明、架构与使用文档）。
 
-**本次不处理、另立任务**
+**过程文件例外**
 
-- 本机用户名与普通本机绝对路径。
+- `docs/verification/` 下 6 个被 `server/test` 常驻用例直接读取的夹具必须随仓库分发，否则 `npm test` 失败：
+  `tdx-export/tdx_{qfq,weekly,monthly}_600519.{txt,xls}`、`2026-09/DATA-05/calendar-source.json`、
+  `2026-12/M9-NATIVE-EMA-01/native-gate.mjs`、`2026-12/M9-NATIVE-MA-01/native.mjs`。
+  门禁与 `.gitignore` 都对它们单独放行。
 
 ## 三道闸
 
@@ -28,7 +34,7 @@
 | 本机排除 | `.git/info/exclude`（不入库） | 本机第二道同规则闸 | 同上，且不随克隆分发 |
 | 推送前扫描 | `scripts/git/check-privacy.mjs` ＋ `.githooks/pre-push` | 按内容与路径拦截推送 | 依赖本机词表；词表缺失即失败 |
 
-`check-privacy.mjs` 覆盖四类命中：路径黑名单、内容里的私有标识符、私有文稿/语料的 sha256 指纹、本机私有目录绝对路径；并会**解码扫描** base64、gzip 与 ZIP 内部条目（见下节）。验证截图只做提示，不阻断——截图纪律见下。
+`check-privacy.mjs` 覆盖六类命中：路径黑名单（私有原件、语料、过程文件类别）、内容里的私有标识符、私有文稿/语料的 sha256 指纹、任意位置的 64 位十六进制指纹、本机用户名与本机绝对路径、非产品资源截图；并会**解码扫描** base64、gzip 与 ZIP 内部条目（见下节）。
 
 ## 词表不入库
 
@@ -45,7 +51,8 @@
 | `tokens` | 私有名称、输出列名、源码片段标识 | 拦截 |
 | `sha256` | 私有文稿/语料块指纹 | 拦截 |
 | `pathPatterns` | 私有路径/文件名正则 | 拦截 |
-| `warnTokens` / `warnPatterns` | 按用户规则保留的参数与变量名、本机用户名等 | 仅提示 |
+| `contentPatterns` | 本机用户名、本机绝对路径等正则（词表不入库） | 拦截 |
+| `warnTokens` / `warnPatterns` | 仍需人工判断的可疑词 | 仅提示 |
 
 **词表缺失时退出码为 1**（不做静默放行）。确需绕过须显式设 `TRAINER_PRIVACY_ALLOW_MISSING=1`，此时只执行内置路径与绝对路径规则。
 
@@ -67,8 +74,16 @@ node scripts/git/check-privacy.mjs --files a b c    # 扫描磁盘上的指定�
 机制提交后必须用一个故意命中的样本自测（样本放在已忽略的 `.privacy/` 下，自测后删除）：
 
 ```powershell
-Set-Content .privacy/selftest-hit.txt 'X:<词表里的某个 token>;'
-node scripts/git/check-privacy.mjs --files .privacy/selftest-hit.txt   # 期望 exit 1
+# 私有标识符
+Set-Content .privacy/selftest-token.txt 'X:<词表里的某个 token>;'
+# 过程文件路径
+Set-Content .privacy/selftest-path.txt 'ok'
+# 截图（放一个最小 PNG 到过程文件目录）
+# 本机绝对路径 / 用户名
+Set-Content .privacy/selftest-abspath.txt 'D:\<本机工作区>\repo'
+# 64 位十六进制指纹
+Set-Content .privacy/selftest-sha.txt ('a' * 64)
+node scripts/git/check-privacy.mjs --files .privacy/selftest-*.txt   # 期望 exit 1
 ```
 
 ## 编码与压缩容器
@@ -106,13 +121,13 @@ ZIP 读取实现在 `scripts/git/lib/zip-read.mjs`，不依赖第三方包。
 
 长度 ≤4 的纯 ASCII 标识符（例如两三个字符的私有输出列名）必须按**非标识符边界**匹配，否则 `LINETHICK3`、base64 串、`package-lock.json` 的完整性哈希会大量误报。边界规则：前后字符均不得是 `[A-Za-z0-9_]`。
 
-## 截图纪律
+## 截图与过程文件
 
-`docs/verification/**` 下的图片、以及**压缩包条目内的图片**入库前必须人工确认图上**没有**：私有公式名、输出列名、变量名、本机私有目录路径。门禁对图片只提示不阻断，因为图片内容无法用文本规则判定——这道检查只能靠人。
+按「GitHub 只留干净工程」口径，图片只允许出现在产品资源与用户文档配图里（`assets/`、`docs/user/images/`、`web/`、`desktop/build-resources/`、`third-party/`）；其余位置——包括 `docs/verification/**` 与**压缩包条目内的图片**——一律拦截。图片内容无法用文本规则判定，因此放行的那几张仍需人工确认图上没有私有公式名、输出列名、变量名与本机路径。
 
 ## 生成物与仓库外状态源
 
-`docs/status.md` 的任务表摘要会被**工作区级** `.control/trainer-state.json`（位于仓库之外）里的 `tasks.<ID>.summary` 覆盖。该文件含私有标识时会把私有内容带进公开仓库的生成物，而门禁只能拦住结果、拦不住来源。因此：
+`docs/status.md` 与 `.control/trainer-state.json` 现在**只留本地**（`.gitignore` 与门禁路径规则双拦），本地 `npm run docs:status` 仍按文件系统正常生成与更新。`docs/status.md` 的任务表摘要会被**工作区级** `.control/trainer-state.json`（位于仓库之外）里的 `tasks.<ID>.summary` 覆盖。该文件含私有标识时会把私有内容带进公开仓库的生成物，而门禁只能拦住结果、拦不住来源。因此：
 
 - 状态源含私有标识时必须单独脱敏，否则每次 `docs:status` 都会把私有内容重新写回 `docs/status.md`。
 - 门禁命中 `docs/status.md` 时，先查状态源，再改生成物。

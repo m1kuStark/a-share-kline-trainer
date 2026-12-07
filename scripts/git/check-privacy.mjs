@@ -7,9 +7,10 @@
 //   3) <repo>/.privacy/deny-list.json
 // 仓库内只提交机制与文档：把私有名字写进公开仓库等于二次泄露。
 //
-// 扫描范围：路径黑名单、内容里的私有标识符、私有文稿/语料的 sha256 指纹、
-// 本机私有目录绝对路径；并会**解码扫描** base64（*.b64）、gzip（*.gz）与
-// ZIP（*.zip）内部条目——证据包里的日志/补丁/状态快照曾以编码形态夹带私有内容。
+// 扫描范围：路径黑名单（私有原件、语料，以及任务卡/状态页/验证记录等过程文件）、
+// 内容里的私有标识符、私有文稿/语料的 sha256 指纹、任意位置的 64 位十六进制指纹、
+// 本机用户名与本机绝对路径、非产品资源截图；并会**解码扫描** base64（*.b64）、
+// gzip（*.gz）与 ZIP（*.zip）内部条目——证据包里的日志/补丁/状态快照曾以编码形态夹带私有内容。
 //
 // 用法：
 //   node scripts/git/check-privacy.mjs                  pre-push：从 stdin 读 <localRef> <localSha> <remoteRef> <remoteSha>
@@ -34,7 +35,8 @@ const MAX_ENTRY_BYTES = 32 * 1024 * 1024
 const TEXT_SNIFF_BYTES = 8192
 const BATCH = 100
 
-// 不含任何私有名字的通用规则：私有原件目录、导出格式、语料目录。
+// 不含任何私有名字的通用规则：私有原件目录、导出格式、语料目录，
+// 以及用户 2026-12-07 拍板的「GitHub 只留干净工程」过程文件类别。
 const BUILTIN_PATH_DENY = [
   { name: '私有原件目录 tdx/', re: /^tdx\// },
   { name: '私有公式目录名', re: /选股公式/ },
@@ -44,6 +46,22 @@ const BUILTIN_PATH_DENY = [
   { name: '私有语料目录 private-corpus', re: /(^|\/)private-corpus\// },
   { name: '脱敏对照表', re: /(^|\/)desensitize-map\./ },
   { name: '通达信导出格式', re: /\.tn[6ie]$/ },
+  { name: '过程文件：任务卡与矩阵 docs/work-items/', re: /^docs\/work-items\// },
+  { name: '过程文件：进度状态 docs/status.md', re: /^docs\/status\.md$/ },
+  { name: '过程文件：进度状态 .control/', re: /^\.control\// },
+  { name: '过程文件：验收截图与验证记录 docs/verification/', re: /^docs\/verification\// },
+  { name: '过程文件：历史归档 docs/archive/', re: /^docs\/archive\// },
+  { name: '过程文件：计划稿 docs/superpowers/', re: /^docs\/superpowers\// },
+  { name: '过程文件：开发计划文档 docs/*开发计划.md', re: /^docs\/[^/]*开发计划\.md$/ },
+]
+
+// 例外：常驻测试直接读取的夹具。删除它们会让 npm test 失败，因此按
+// 「只有删除会破坏必需测试的位置才保留」的边界留在仓库，需用户确认。
+const BUILTIN_PATH_ALLOW = [
+  /^docs\/verification\/tdx-export\/tdx_(?:qfq|weekly|monthly)_600519\.(?:txt|xls)$/,
+  /^docs\/verification\/2026-09\/DATA-05\/calendar-source\.json$/,
+  /^docs\/verification\/2026-12\/M9-NATIVE-EMA-01\/native-gate\.mjs$/,
+  /^docs\/verification\/2026-12\/M9-NATIVE-MA-01\/native\.mjs$/,
 ]
 
 const BUILTIN_CONTENT_DENY = [
@@ -51,8 +69,34 @@ const BUILTIN_CONTENT_DENY = [
   { name: '本机私有语料目录绝对路径', re: /[A-Za-z]:[\\/]{1,2}[^\s"'<>|]*formula-recon/ },
 ]
 
-const IMAGE_RE = /^docs\/verification\/.*\.(png|jpe?g|webp|gif)$/i
+// sha256 指纹：64 位十六进制一律拦截。完整性哈希有合法落点（锁文件、第三方声明、
+// 诊断清单，以及把哈希当功能常量的源码/测试），只在这些路径放行；其余位置出现即视为
+// 文稿指纹，需人工复核。本机用户名与本机绝对路径由词表 contentPatterns 拦截（词表不入库）。
+const HEX64_RE = /\b[0-9a-fA-F]{64}\b/
+const HEX64_PATH_ALLOW = [
+  /^package-lock\.json$/,
+  /^THIRD-PARTY-NOTICES\.md$/,
+  /^third-party\//,
+  /^tools\/diagnostics\//,
+  /^server\/src\/data\/calendar\.ts$/,
+  /^server\/test\/formula-dialect\.test\.ts$/,
+  /^docs\/verification\/2026-09\/DATA-05\/calendar-source\.json$/,
+]
+
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i
+// 截图只允许出现在产品资源与用户文档配图里；其余位置一律拦截。
+const IMAGE_PATH_ALLOW = [
+  /^assets\//,
+  /^docs\/user\/images\//,
+  /^web\//,
+  /^desktop\/build-resources\//,
+  /^third-party\//,
+]
+
+// 标签可能带容器后缀（`path::entry`、`path [gzip 解码]`）；回到根路径再判白名单。
+function rootPathOf(label) {
+  return label.split('::')[0].replace(/\s*\[[^\]]*\]\s*$/, '')
+}
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/
 
 function git(args, opts = {}) {
@@ -81,6 +125,7 @@ function loadDenyList() {
       warnTokens: raw.warnTokens ?? [],
       sha256: new Set((raw.sha256 ?? []).map((value) => String(value).toLowerCase())),
       pathPatterns: (raw.pathPatterns ?? []).map((source) => ({ name: 'pathPattern ' + source, re: new RegExp(source) })),
+      contentPatterns: (raw.contentPatterns ?? []).map((source) => ({ name: 'contentPattern ' + source, re: new RegExp(source) })),
       warnPatterns: (raw.warnPatterns ?? []).map((source) => ({ name: 'warnPattern ' + source, re: new RegExp(source) })),
     }
   }
@@ -144,6 +189,7 @@ function makeReport() {
 const TOKEN_CONDITIONAL_PATH = /单行粘贴版/
 
 function applyPathRules(rulePath, label, rules, report) {
+  if (BUILTIN_PATH_ALLOW.some((re) => re.test(rulePath))) return
   const hasPrivateToken = (rules.tokens ?? []).some((token) => token && rulePath.includes(token))
   const decide = (rule) => {
     if (TOKEN_CONDITIONAL_PATH.test(rule.re.source) && !hasPrivateToken) {
@@ -178,6 +224,14 @@ function scanContent(label, buf, rules, report, depth = 0) {
   for (const rule of BUILTIN_CONTENT_DENY) {
     const match = text.match(rule.re)
     if (match) report.block(label, rule.name, match[0].slice(0, 120))
+  }
+  for (const rule of rules.contentPatterns ?? []) {
+    const match = text.match(rule.re)
+    if (match) report.block(label, rule.name, match[0].slice(0, 120))
+  }
+  if (!HEX64_PATH_ALLOW.some((re) => re.test(rootPathOf(label)))) {
+    const match = text.match(HEX64_RE)
+    if (match) report.block(label, 'sha256 指纹', match[0])
   }
   for (const rule of rules.warnPatterns) {
     const match = text.match(rule.re)
@@ -228,7 +282,9 @@ function scanArchive(path, buf, rules, report, depth = 0) {
         continue
       }
       if (IMAGE_EXT_RE.test(entry.name)) {
-        report.note(label, '压缩包内截图', '入库前须人工确认图上无私有公式名、输出列名、变量名与本机路径')
+        if (!IMAGE_PATH_ALLOW.some((re) => re.test(entry.name))) {
+          report.block(label, '压缩包内截图', '图片不属于产品资源或用户文档配图；按「GitHub 只留干净工程」口径拦截')
+        }
         continue
       }
       if (!entry.data || entry.data.length === 0) continue
@@ -270,8 +326,8 @@ function scanArchive(path, buf, rules, report, depth = 0) {
 function scanBlob(entry, rules, report, depth = 0) {
   const { path, buf } = entry
   applyPathRules(path, path, rules, report)
-  if (IMAGE_RE.test(path)) {
-    report.note(path, '验证截图', '入库前须人工确认图上无私有公式名、输出列名、变量名与本机路径')
+  if (IMAGE_EXT_RE.test(path) && !IMAGE_PATH_ALLOW.some((re) => re.test(path))) {
+    report.block(path, '截图', '图片不属于产品资源或用户文档配图；按「GitHub 只留干净工程」口径拦截')
   }
   if (!buf) return
   if (buf.length > MAX_SCAN_BYTES) {
@@ -388,7 +444,7 @@ function usage(message) {
 
 const argv = process.argv.slice(2)
 const loaded = loadDenyList()
-const rules = loaded ?? { path: '缺失', tokens: [], warnTokens: [], sha256: new Set(), pathPatterns: [], warnPatterns: [] }
+const rules = loaded ?? { path: '缺失', tokens: [], warnTokens: [], sha256: new Set(), pathPatterns: [], contentPatterns: [], warnPatterns: [] }
 if (!loaded) {
   console.error('缺少本机隐私词表：<git-common-dir>/info/privacy-deny.json 或 <repo>/.privacy/deny-list.json')
   console.error('词表不入库（把私有名字提交到公开仓库等于二次泄露）。')

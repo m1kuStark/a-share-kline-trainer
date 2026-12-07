@@ -1,9 +1,0 @@
-{
-  "filesChecked": 100,
-  "sourceCount": 3,
-  "matchingPaths": [
-    "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\run-fb87d6b1-f7d9-4ead-ab03-ea82c717a866\\artifacts\\html\\index.html",
-    "D:\\Superlinear_Academy\\Stock_WorkSpace\\.control\\worktrees\\M9-ACCEPT-HOLD\\.runs\\run-fb87d6b1-f7d9-4ead-ab03-ea82c717a866\\logs\\operations.log"
-  ],
-  "limits": "text markers >=24 characters, nested HTML/ZIP and escaped text; not a claim about arbitrary substrings or images"
-}

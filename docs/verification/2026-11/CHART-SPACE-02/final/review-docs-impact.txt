@@ -1,8 +1,0 @@
-
-> a-share-kline-trainer@1.3.8 docs:impact
-> tsx scripts/docs.ts impact --base f589b12 --task CHART-SPACE-02
-
-ERROR task:CHART-SPACE-02: docs/status.md 已声明但相对基线未更新
-INFO CHART-SPACE-02: 相对 f589b12 检查 74 个变更路径（工作树、暂存区及未跟踪的并集），其中 20 个运行代码/配置/测试路径；这是工作树预检，不代表集成或验收。
-INFO impact: 1 errors, 0 warnings；不更改任务/验收状态。
-native exit 1

@@ -1,6 +1,0 @@
-Traceback (most recent call last):
-  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\probe.py", line 82, in <module>
-    print(json.dumps(compare(inputs, datetime.now(CN).replace(microsecond=0)), ensure_ascii=False, indent=2))
-  File "D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\docs\verification\2026-12\M9-DATA-REPORT-01\industry-observations\probe.py", line 24, in compare
-    asof = re.search(r'^# .*· (\d{4}-\d{2}-\d{2})$', rank, re.M).group(1)
-AttributeError: 'NoneType' object has no attribute 'group'

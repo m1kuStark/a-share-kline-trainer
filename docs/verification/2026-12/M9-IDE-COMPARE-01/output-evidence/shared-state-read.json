@@ -1,8 +1,0 @@
-{
-  "readExit": 0,
-  "stateRevision": 341,
-  "activeTask": "M9-DATA-REPORT-01",
-  "thisTaskRecord": null,
-  "cardState": "review",
-  "reasonNotChangingSharedActive": "workflow:state task --status review sets active_task. This scoped continuation is not authorized to replace the shared active task."
-}

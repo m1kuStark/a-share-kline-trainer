@@ -1,8 +1,0 @@
-
-> a-share-kline-trainer@1.3.9 journey
-> tsx scripts/runtime.ts journey e2e/formula-dialect.spec.ts e2e/formula-manager.spec.ts --grep incomplete random disclosure|无横向溢出 --retries=0
-
-Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-ba540450-a7bb-471a-a51c-a099a9404f64\manifest.json
-Isolated server: http://127.0.0.1:8705
-Evidence retained: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-ba540450-a7bb-471a-a51c-a099a9404f64\artifacts
-Command exited with 1; see D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-ba540450-a7bb-471a-a51c-a099a9404f64\artifacts\journey.log

@@ -1,9 +1,0 @@
-{
-  "task": "M9-DATA-REPORT-01",
-  "cliExit": 0,
-  "stateRevision": 338,
-  "status": "review",
-  "summary": "依赖报告已区分本步数据、静态提及与实际首缺；名称占位、草稿身份、迟到响应和固定实参/周轴反例均已独立复核。",
-  "acceptance": null,
-  "integration": null
-}

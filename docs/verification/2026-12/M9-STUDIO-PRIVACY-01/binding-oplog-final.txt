@@ -1,6 +1,0 @@
-矩阵: 8 行 | covered=8 open(未闭合)=0 RED=0
-测试索引: 3083 用例 + 661 describe 组（工作树）
-
-问题明细:
-  ✗ DIAG-OPLOG-DESKTOP-OPEN: 组名绑定（describe 级，证据弱）→ server/test/diagnostics-operation-log.test.ts::桌面诊断接线（source contract）
-结论: 所有 covered 行的 test_ids 均可解析（组名绑定仅提示不算 RED）✓

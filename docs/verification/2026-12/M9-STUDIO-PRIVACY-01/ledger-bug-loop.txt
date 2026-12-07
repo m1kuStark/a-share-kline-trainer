@@ -1,2 +1,0 @@
-已记录 → ../../../ai-harness-lab/harness-state.jsonl
-{"ts":"2026-12-02T09:46:56.842Z","task":"M9-STUDIO-PRIVACY-01","event":"bug-loop","note":"触发=上轮发现工作台原件正文进入报告与操作日志。归因=未覆盖报告内部附件及服务请求正文；以公开随机标记两种旧路径 RED，增加 STUDIO-LOG-META、STUDIO-REPORT-BOUNDARY、STUDIO-ORIGINAL-OUTCOME、STUDIO-REVIEW-CONTROLS。关闭页/隐藏行复现旧假绿。共享活动卡不动。"}

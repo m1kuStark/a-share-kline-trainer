@@ -1,2 +1,0 @@
-已记录 → ../../../ai-harness-lab/harness-state.jsonl
-{"ts":"2026-12-01T18:26:03.667Z","task":"M9-IDE-01","event":"code-review","note":"独立复核：初审1 Critical、2 Important；局部修复复核三项关闭，未合入。训练工作台不替存量 API/后台挂图保证盲训披露。参数反例依同一旧编译产物、修正选择器得未通过；现行完整 Edge 得未判定并出图。"}

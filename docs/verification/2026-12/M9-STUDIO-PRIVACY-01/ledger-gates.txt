@@ -1,2 +1,0 @@
-已记录 → ../../../ai-harness-lab/harness-state.jsonl
-{"ts":"2026-12-02T09:50:32.726Z","task":"M9-STUDIO-PRIVACY-01","event":"gates","gates":{"binding":"0","unit":"0","web-typecheck":"0","production":"0","edge-group":"0","privacy-success":"0","expected-timeout-audit":"0","closed-page-audit":"0","hidden-line-audit":"0","original":"0","docs-check":"1","docs-impact":"1","docs-status":"1","supplemental-strict-tsc":"2"},"note":"候选源码26f4f737；审查后同候选56文件975/975、6套件50/50零重试。三种故障真实浏览器 exit 1，外层期望门禁 exit 0，未计入联跑。309个公式API记录无数据字段，0目录选择；域内范围与私人输入哈希未变。文档与strict运行器旧债未放行。未合并、推送、打包、发布。"}

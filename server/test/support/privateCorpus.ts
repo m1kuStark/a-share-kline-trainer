@@ -28,6 +28,8 @@ export interface PrivateCorpusConfig {
   figuresWitness: { docSha256: string; subName: string }
   /** 含「严格版本/宽松版本」两节的完整公式文稿 */
   strictLooseDoc: string
+  /** 私有公式参数区前奏（原文与取值属私有正文，不入库；缺省时相关断言显式失败） */
+  paramPrelude?: string
   /** 公式工作台见证用私有原件 */
   studioWitness: Array<{ title: string; sha256: string; missing: string | null }>
   /** 导出对照见证用私有原件 */

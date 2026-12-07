@@ -1,6 +1,0 @@
-矩阵: 5 行 | covered=4 open(未闭合)=1 RED=0
-测试索引: 3059 用例 + 660 describe 组（工作树）
-
-未闭合行（需补测试或用户拍板）:
-  ○ TMA-LIVE [planned]: WHEN 同轴工作台按缺省参数挂图、试算并保存 THE SYSTEM SHALL 保持原保存时机，TDX 多根均值与独立…
---strict: 存在 1 个未闭合行，判定失败（不允许"缺绑定仍成功"）

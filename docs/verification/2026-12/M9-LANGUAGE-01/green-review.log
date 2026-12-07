@@ -1,9 +1,0 @@
-
- RUN  v4.1.12 D:/Superlinear_Academy/Stock_WorkSpace/.control/worktrees/M9-ACCEPT-HOLD
-
-
- Test Files  3 passed (3)
-      Tests  128 passed (128)
-   Start at  17:37:47
-   Duration  539ms (transform 335ms, setup 0ms, import 458ms, tests 63ms, environment 0ms)
-

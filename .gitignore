@@ -51,3 +51,39 @@ server/test/private-corpus.local.json
 # 脱敏扫描草稿（含私有 token，不入库）
 .privacy-candidates.json
 .privacy-refs.json
+
+# ── 工程过程文件：只留本地，不进 GitHub（用户 2026-12-07 拍板）─────────────
+# 任务卡与矩阵、进度状态、验收截图与验证记录、历史归档与计划稿一律只在本地保留。
+# 本地流程（npm run docs:check / docs:status / docs:impact / task）按文件系统读取，不受影响。
+docs/work-items/
+docs/status.md
+docs/archive/
+docs/superpowers/
+docs/*开发计划.md
+.control/
+docs/verification/**
+# 常驻测试夹具：以下 6 个文件被 server/test 直接读取，必须随仓库分发，否则 npm test 失败。
+# 保留它们是「删除会破坏必需测试」的唯一例外，需用户确认。
+!docs/verification/tdx-export/
+!docs/verification/tdx-export/tdx_qfq_600519.txt
+!docs/verification/tdx-export/tdx_weekly_600519.xls
+!docs/verification/tdx-export/tdx_monthly_600519.xls
+!docs/verification/2026-09/DATA-05/
+!docs/verification/2026-09/DATA-05/calendar-source.json
+!docs/verification/2026-12/M9-NATIVE-EMA-01/
+!docs/verification/2026-12/M9-NATIVE-EMA-01/native-gate.mjs
+!docs/verification/2026-12/M9-NATIVE-MA-01/
+!docs/verification/2026-12/M9-NATIVE-MA-01/native.mjs
+# 含本机绝对路径 / 本机用户名 / sha256 指纹的一次性脚本与记录
+scripts/final-pack-p04.sh
+scripts/final-pack2.sh
+scripts/journey-batch3.sh
+scripts/pack-final3.sh
+scripts/pack-nsis.sh
+scripts/acceptance/red-lights.json
+scripts/agent-routing/evaluation_metrics.md
+scripts/workflow/README.md
+docs/engineering/codex-cli.md
+docs/engineering/git-workflow.md
+docs/engineering/prompts/
+docs/release/M9-ENABLE-01.md

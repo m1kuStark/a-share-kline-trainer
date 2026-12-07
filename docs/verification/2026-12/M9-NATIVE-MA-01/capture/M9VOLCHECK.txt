@@ -1,4 +1,0 @@
-{并排取证：区分成交量显示舍入与后续算术已经用了不同手数。}
-LOTS:VOL;
-ONE:MA(VOL,1);
-FRACT:(VOL-INTPART(VOL))*100;

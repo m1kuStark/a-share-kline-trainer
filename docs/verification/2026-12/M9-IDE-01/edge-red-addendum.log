@@ -1,8 +1,0 @@
-
-> a-share-kline-trainer@1.3.9 journey
-> tsx scripts/runtime.ts journey e2e/formula-studio.spec.ts --grep 深浅主题|存量盲训 --retries=0
-
-Run manifest: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-fffbd371-880a-470b-b396-62b4d2c5b220\manifest.json
-Isolated server: http://127.0.0.1:12124
-Evidence retained: D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-fffbd371-880a-470b-b396-62b4d2c5b220\artifacts
-Command exited with 1; see D:\Superlinear_Academy\Stock_WorkSpace\.control\worktrees\M9-ACCEPT-HOLD\.runs\run-fffbd371-880a-470b-b396-62b4d2c5b220\artifacts\journey.log
