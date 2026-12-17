@@ -1,4 +1,4 @@
-import { startTrainingFromForm, settleThroughConfirmation } from './training-flow'
+import { startTrainingFromForm, settleThroughConfirmation, openDrawingPanel } from './training-flow'
 import { evidencePath } from './runtime'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -28,7 +28,8 @@ await page.locator(".suggestions button").first().click()
   await page.locator('input[type="date"]').fill('2026-09-01')
   await startTrainingFromForm(page)
   await expect(page.locator('.training-meta')).toContainText('时长 3个月')
-  // 工具条与多选开关就绪
+  // 多选仅在完整面板内；用户从常用条展开，再核对所有四个入口。
+  await openDrawingPanel(page)
   await expect(toolButton(page, '线段')).toBeVisible()
   await expect(toolButton(page, '射线')).toBeVisible()
   await expect(toolButton(page, '直线')).toBeVisible()
@@ -112,16 +113,15 @@ await page.locator(".suggestions button").first().click()
   // M6-01：KDJ 副图默认随偏好挂载（candle/VOL/MACD/KDJ）
   await expect.poll(() => page.evaluate(() => (window as any).__trainerChart?.panes().length)).toBe(4)
   await expect(page.locator('.loading-dot')).not.toBeVisible()
-  // 控制台滚动到底，露出完整工具条
-  await page.locator('.console-scroll').evaluate((el: HTMLElement) => { el.scrollTop = el.scrollHeight })
 }
 
 // 工具按钮精确定位（'线段' 与 '水平线段' 等互为子串，hasText 会 strict 冲突）
 function toolButton(page: import('@playwright/test').Page, label: string): import('@playwright/test').Locator {
-  return page.locator('.draw-toolbar button').filter({ has: page.locator(`text="${label}"`) })
+  return page.locator('.draw-toolbar').getByRole('button', { name: label, exact: true })
 }
 
 async function pickTool(page: import('@playwright/test').Page, label: string): Promise<void> {
+  await openDrawingPanel(page)
   if (!await toolButton(page, label).isVisible()) await page.locator('.other-tools-toggle').click()
   await toolButton(page, label).click()
   await expect(page.locator('.status-strip')).toContainText(`画线模式：${label}`)

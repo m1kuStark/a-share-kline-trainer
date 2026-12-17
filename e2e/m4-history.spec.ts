@@ -6,7 +6,7 @@
 // 深/浅 1440/840 截图与 pageerror 0。
 // 共享库约定（FM-015/F1）：完整 Journey 共用同一隔离 SQLite，前序 spec 可能留下 settled 记录；
 // 历史列表断言一律按本局创建的 training id 定位（data-training-id），不作绝对行数假设。
-import { startTrainingFromForm } from './training-flow'
+import { startTrainingFromForm, commonDrawingToolbar } from './training-flow'
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 
@@ -70,13 +70,8 @@ async function clickAt(page: Page, x: number, y: number): Promise<void> {
   const point = await screenPoint(page, x, y)
   await page.mouse.click(point.x, point.y)
 }
-function toolButton(page: Page, label: string): ReturnType<Page['locator']> {
-  return page.locator('.draw-toolbar button').filter({ has: page.locator(`text="${label}"`) })
-}
 async function drawSegment(page: Page): Promise<void> {
-  await page.locator('.console-scroll').evaluate((el: HTMLElement) => { el.scrollTop = el.scrollHeight })
-  if (!await toolButton(page, '线段').isVisible()) await page.locator('.other-tools-toggle').click()
-  await toolButton(page, '线段').click()
+  await commonDrawingToolbar(page).getByRole('button', { name: '线段', exact: true }).click()
   await expect(page.locator('.status-strip')).toContainText('画线模式：线段')
   await page.waitForTimeout(300)
   await clickAt(page, 300, 400)

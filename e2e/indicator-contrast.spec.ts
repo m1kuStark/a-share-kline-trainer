@@ -1,3 +1,4 @@
+import { addBuiltinSubPane, removeBuiltinSubPane } from './training-flow'
 import { test, expect, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 
@@ -161,16 +162,20 @@ test('built-in indicator curves and legends follow theme across mount, toggle an
   const tools = page.getByRole('button', { name: '划线', exact: true })
   if (await page.locator('.drawing-toolbar-heading').isVisible()) await tools.click()
   await expect(page.locator('.drawing-toolbar-heading')).not.toBeVisible()
-  await page.getByRole('button', { name: '设置均线' }).click()
-  await page.getByLabel('第 1 条均线颜色', { exact: true }).fill(customMaColor)
-  await page.getByRole('button', { name: '应用', exact: true }).click(); await verifyMa(page)
+  // 运行中工作台锁定；主题配色可就地改变同一份均线颜色，不中断本场录像。
+  await page.getByRole('button', { name: '训练默认设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '训练默认设置', exact: true })
+  await dialog.getByRole('button', { name: '主题配色', exact: true }).click()
+  await dialog.locator('#theme-ma-0').fill(customMaColor)
+  await verifyMa(page)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
   await page.screenshot({ path: evidencePath('indicator-1280-dark.png') })
   await flip(page, 'light'); await page.screenshot({ path: evidencePath('indicator-1280-light.png') })
 
-  const kdj = page.getByRole('button', { name: 'KDJ', exact: true })
-  await kdj.click()
+  await removeBuiltinSubPane(page, 3, 'KDJ')
   await expect.poll(() => page.evaluate(() => (window as Probes).__trainerChart.indicatorPanes())).not.toContain('KDJ')
-  await reset(page); await kdj.click(); await verifyPaint(page, 'light')
+  await reset(page); await addBuiltinSubPane(page, 'KDJ'); await verifyPaint(page, 'light')
   await page.setViewportSize({ width: 1600, height: 900 }); await flip(page, 'dark')
   await page.screenshot({ path: evidencePath('indicator-1600-dark.png') })
   await flip(page, 'light'); await page.screenshot({ path: evidencePath('indicator-1600-light.png') })

@@ -98,7 +98,9 @@ describe('REC-CHART-C drawing action entries', () => {
     expect(source).toMatch(/function undoDrawing\(\): void \{[^\n]*emitOperation\('chart\.drawing\.undo'\) \}/)
     expect(source).toMatch(/function redoDrawing\(\): void \{[^\n]*emitOperation\('chart\.drawing\.redo'\) \}/)
     const clear = blockOf(source, 'function clearDrawings(', 'function clampCount(')
-    expect(clear).toMatch(/!drawings\(\)\.length \|\| !window\.confirm/)
+    expect(clear).toMatch(/!drawings\(\)\.length\) return/)
+    expect(clear).toMatch(/await confirmAction\(/)
+    expect(clear).not.toMatch(/window\.confirm/)
     expect(clear).toMatch(/const cleared = drawings\(\)\.length/)
     expect(clear).toMatch(/emitOperation\('chart\.drawing\.clear', \{ count: cleared \}\)/)
   })
@@ -154,10 +156,23 @@ describe('REC-CHART-C pointerup fallback and viewport operations', () => {
   it('wires every user gesture end to the viewport report exactly once per path', async () => {
     const source = await readChart()
     expect(blockOf(source, 'function onWheel(', 'onMounted(() => {')).toMatch(/chart\?\.scrollByDistance\([^\n]+\)\n  scheduleViewportOperation\(\)/)
-    // 框选右滑/左滑、轴缩放松手、窗格分隔松手、中键平移松手、时间轴拖动平移松手共 6 处
+    // 框选两个方向、轴缩放、窗格分隔和中键平移在松手时上报；时间轴的第六处上报由共用收尾函数负责。
     const up = blockOf(source, 'function onPointerUp(', 'function onPaneDblClick(')
-    expect((up.match(/scheduleViewportOperation\(\)/g) ?? []).length).toBe(6)
-    expect(up).toMatch(/timeAxisPan && event\.pointerId === timeAxisPan\.pointerId[\s\S]{0,200}scheduleViewportOperation\(\)[\s\S]{0,20}return/)
+    const finish = blockOf(source, 'function finishPointerPan(', 'function cancelTimeAxisPan(')
+    const reports = (block: string) => (block.match(/\bscheduleViewportOperation\(\)/g) ?? []).length
+    expect([reports(up), reports(finish)]).toEqual([5, 1])
+    expect(reports(up + finish)).toBe(6)
+    expect(up).toMatch(/function handlePointerUp\(event: PointerEvent\): void \{\s*if \(finishPointerPan\(event\)\) return/)
+    expect(finish).toMatch(/const (\w+) = timeAxisPan && event\.pointerId === timeAxisPan\.pointerId\s+if \(\1\) \{\s*timeAxisPan = null\b[^}]*scheduleViewportOperation\(\)\s*\}/)
+    expect(finish).toMatch(/if \(middlePan\?\.pointerId === event\.pointerId\) middlePan = null\s+reportPanChange\(\)\s+return !!wasTimeAxisPan\s*\}\s*$/)
+    const cancel = blockOf(source, 'function cancelTimeAxisPan(', 'function onTimeAxisPanCancel(')
+    for (const pan of ['timeAxisPan', 'middlePan']) {
+      expect(cancel).toContain('if (' + pan + ') finishPointerPan(' + pan + ')')
+    }
+    expect(blockOf(source, 'function onTimeAxisPanCancel(', '\n}')).toContain('finishPointerPan(event)')
+    for (const start of ['if (event.button === 1 && chart) {', 'if (end >= selectStartX) {', 'const dragWidth = selectStartX - end']) {
+      expect(reports(blockOf(up, start, '\n  }')), start).toBe(1)
+    }
     expect(up).toMatch(/if \(event\.pointerId === paneResizePointerId\) \{ paneResizePointerId = null; scheduleViewportOperation\(\); return \}/)
     expect(up).toMatch(/if \(axisScaleDrag\) \{ axisScaleDrag = false; scheduleViewportOperation\(\); return \}/)
     for (const count of [1, 150]) {

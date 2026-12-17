@@ -1,5 +1,6 @@
 // TRAIN-FEE-01（Issue #8-A，用户 2026-11-07 拍板）e2e：
 // 设置页费率预设/手填→保存→重开持久→新训练冻结快照；非法输入拦截不写；旧客户端两布尔兼容。
+import { expectRejectedSettings, saveTrainingSettings } from './training-flow'
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 
@@ -43,8 +44,7 @@ test('费率预设→保存→重开持久→新训练快照冻结；非法输�
   await dialog.getByRole('button', { name: '万 1 免 5' }).click()
   await expect(dialog.getByLabel('佣金率（万分之）')).toHaveValue('1')
   await expect(dialog.getByLabel('最低佣金（元）')).toHaveValue('0')
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog).toContainText('已保存')
+  await saveTrainingSettings(page, () => dialog.getByRole('button', { name: '保存设置' }).click())
   await page.keyboard.press('Escape')
   await expect(dialog).not.toBeVisible()
   expect(await (await page.request.get('/api/settings/training')).json())
@@ -56,14 +56,15 @@ test('费率预设→保存→重开持久→新训练快照冻结；非法输�
   await expect(dialog.getByLabel('最低佣金（元）')).toHaveValue('0')
 
   // 非法输入：佣金率 999 → 客户端拦截、不写、错误可见
-  await dialog.getByLabel('佣金率（万分之）').fill('999')
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog).toContainText('佣金率需在万分之 0 至 100 之间')
+  await expectRejectedSettings(page, async () => {
+    await dialog.getByLabel('佣金率（万分之）').fill('999')
+    await dialog.getByRole('button', { name: '保存设置' }).click()
+    await expect(dialog).toContainText('佣金率需在万分之 0 至 100 之间')
+  })
   expect(await (await page.request.get('/api/settings/training')).json())
     .toMatchObject({ commissionRate: 0.0001, minimumCommission: 0 })
   await dialog.getByLabel('佣金率（万分之）').fill('1')
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog).toContainText('已保存')
+  await saveTrainingSettings(page, () => dialog.getByRole('button', { name: '保存设置' }).click())
   await page.keyboard.press('Escape')
 
   // 新训练冻结：rules_json 快照带配置费率；训练详情摘要显示本局费率

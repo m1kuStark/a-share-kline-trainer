@@ -773,6 +773,33 @@ describe('输入失败原子性', () => {
     expect(reader.checkpointAt(1).chart?.bars).toEqual(makeChart(4).bars)
   })
 
+  it('capture 期拒绝混合坐标系：真实日 meta + 平移日成交（与导出同一口径、同一位置）', async () => {
+    const { recorder } = makeRecorder()
+    await recorder.start('k', makeCheckpointInput())
+    const before = recorder.getFile()
+    // 随机训练 +700 天的现场：meta 已揭晓真实日，成交仍留在平移日
+    const shiftedTrade = {
+      seq: 1, date: '2023-05-18', side: 'buy' as const, price: 10, shares: 100, amount: 1000, fee: 5,
+      tradePhase: 'close' as const, executionType: 'market' as const, orderId: null,
+    }
+    const mixed = makeCheckpointInput({
+      training: { training: makeTraining('2022-12-28'), account: makeAccount(), trades: [shiftedTrade], orders: [] },
+      chart: null,
+    })
+    expect(() => recorder.capture(mixed)).toThrow(/checkpoint\.training\.trades\[0\].*成交事实晚于当前检查点/)
+    // 采集期就拒：不留半成品，序号/资源原样，合法输入仍可继续
+    expect(recorder.getFile()).toEqual(before)
+    expect(recorder.getStatus().state).toBe('recording')
+
+    // 同一笔成交、检查点改到成交当日：不再误拒（只拒已知矛盾）
+    recorder.capture(makeCheckpointInput({
+      training: { training: makeTraining('2023-05-18'), account: makeAccount(), trades: [shiftedTrade], orders: [] },
+      chart: null,
+    }))
+    expect(recorder.getFile().checkpoints).toHaveLength(2)
+    expect(() => validateCompactRecording(recorder.getFile())).not.toThrow()
+  })
+
   it('finish 传坏 checkpoint：openOps/事件原样保留可重试，重试成功且链接正确', async () => {
     const { recorder } = makeRecorder()
     await recorder.start('k', makeCheckpointInput())

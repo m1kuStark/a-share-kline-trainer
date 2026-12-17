@@ -1,3 +1,4 @@
+import { commonDrawingToolbar, openDrawingPanel } from './training-flow'
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 
@@ -95,9 +96,8 @@ test('两点测量的所有权与取消：画线/多选/价格轴/滚轮/周期�
   await openChart(page)
   const from = await visibleStart(page), a = await position(page, from), b = await position(page, from + 8)
   // 画线模式激活时 Shift 点击属于取点链路，不启动测量
-  const segment = page.locator('[data-tool-name="segment"]')
-  if (!await segment.isVisible()) await page.locator('.other-tools-toggle').click()
-  await segment.click()
+  await openDrawingPanel(page)
+  await page.locator('.draw-toolbar').getByRole('button', { name: '线段', exact: true }).click()
   await page.keyboard.down('Shift'); await page.mouse.click(a.x, a.y - 48); await page.waitForTimeout(560); await page.mouse.click(b.x, b.y - 48); await page.keyboard.up('Shift')
   await expect(measurementCard(page)).not.toBeVisible()
   await page.keyboard.press('Escape')
@@ -216,9 +216,7 @@ test('right drag alone calculates inclusive ranges without requests or viewport/
   const list = await bars(page), selected = list.slice(from, to + 1)
   // Finish a real drawing across the right-drag endpoint. Statistics must not
   // forward a right-click deletion to that drawing or change its coordinates.
-  const tool = page.locator('[data-tool-name="segment"]')
-  if (!await tool.isVisible()) await page.locator('.other-tools-toggle').click()
-  await tool.click()
+  await commonDrawingToolbar(page).getByRole('button', { name: '线段', exact: true }).click()
   const lineA = await position(page, to - 2), lineB = await position(page, to + 2)
   await page.mouse.click(lineA.x, lineA.y + 20)
   await page.waitForTimeout(560)
@@ -349,9 +347,7 @@ test('statistics and persistent quote fit both themes and desktop sizes; drawing
       await page.keyboard.press('Escape')
     }
   }
-  const tool = page.locator('[data-tool-name="segment"]')
-  if (!await tool.isVisible()) await page.locator('.other-tools-toggle').click()
-  await tool.click()
+  await commonDrawingToolbar(page).getByRole('button', { name: '线段', exact: true }).click()
   await expect.poll(() => page.evaluate(() => (window as any).__trainerChart.mode().draw)).toBe('segment')
   const point = await position(page, await visibleStart(page))
   await page.mouse.click(point.x, point.y, { button: 'right' })
@@ -617,6 +613,7 @@ test('RULER-ABS 普通与镜像的非 OHLC 绝对实价：同柱空白与右侧�
 
 test('SETTLE-OVERLAY 结算层覆盖悬浮画线工具栏', async ({ page }) => {
   await openChart(page)
+  await openDrawingPanel(page)
   const toolbar = page.locator('.draw-toolbar.is-floating')
   await expect(toolbar).toBeVisible()
   const box = (await toolbar.boundingBox())!

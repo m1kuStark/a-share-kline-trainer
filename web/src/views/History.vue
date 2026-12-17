@@ -4,6 +4,9 @@
 // 运行中训练存在时服务端 409 HISTORY_ACTIVE_TRAINING：展示守卫说明，可经侧栏返回当前训练。
 import { computed, onMounted, ref } from 'vue'
 import { ApiError, deleteTrainingHistory, fetchTrainingHistory, type HistoryItem } from '../api'
+import { confirmAction } from '../confirm'
+import { displayError } from '../errorText'
+import { showToast } from '../toast'
 import HistoryReport from '../components/HistoryReport.vue'
 import { buildHistoryRecordingLinks, type HistoryRecordingLink } from '../recording/historyLink'
 import type { RecordingLibraryItem } from '../recording/libraryTypes'
@@ -19,6 +22,7 @@ const total = ref(0)
 const limit = ref(20)
 const offset = ref(0)
 const loading = ref(false)
+const deleting = ref(false)
 const errorMessage = ref('')
 const activeGuard = ref(false)
 const selectedId = ref<number | null>(null)
@@ -49,7 +53,7 @@ async function load(): Promise<void> {
       total.value = 0
       loaded.value = false
     } else {
-      errorMessage.value = error instanceof Error ? error.message : '无法读取历史训练'
+      errorMessage.value = displayError(error, '无法读取历史训练')
     }
   } finally {
     if (requestVersion === loadVersion) loading.value = false
@@ -98,16 +102,20 @@ function togglePageSelection(): void {
 function isSelected(id: number): boolean { return selectedIds.value.includes(id) }
 async function removeHistory(ids: number | number[]): Promise<void> {
   const list = typeof ids === 'number' ? [ids] : ids
-  if (!list.length) return
+  if (!list.length || deleting.value) return
   const prompt = list.length === 1 ? '确认删除这条训练记录？删除后无法恢复。' : `确认删除选中的 ${list.length} 条训练记录？删除后无法恢复。`
-  if (!window.confirm(prompt)) return
+  deleting.value = true
   try {
+    if (!await confirmAction({ title: '删除训练记录', message: prompt, confirmLabel: '删除', tone: 'danger' })) return
     await deleteTrainingHistory(ids)
     selectedIds.value = selectedIds.value.filter(id => !list.includes(id))
     if (offset.value >= total.value - list.length && offset.value > 0) offset.value = Math.max(0, offset.value - limit.value)
+    showToast(list.length === 1 ? '已删除 1 条训练记录' : `已删除 ${list.length} 条训练记录`)
     await load()
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '删除历史记录失败'
+    errorMessage.value = displayError(error, '删除历史记录失败')
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -140,7 +148,7 @@ async function loadRecordingLinks(): Promise<void> {
     recordingLinks.value = buildHistoryRecordingLinks(await withNamespaceRetry(listRecordingLibrary))
   } catch (error) {
     recordingLinks.value = new Map()
-    linksError.value = error instanceof Error ? error.message : '无法读取本机录像库'
+    linksError.value = displayError(error, '无法读取本机录像库')
   } finally { linksLoading.value = false }
 }
 onMounted(() => { void loadRecordingLinks() })
@@ -173,8 +181,9 @@ async function exportRecording(item: HistoryItem): Promise<void> {
     // 复用既有单条导出链路（writeRecordingFile gzip 封装），不另造格式
     const blob = await writeRecordingFile(file, true)
     downloadRecording(blob, `历史训练-${item.id}-录像.trainer-session.json.gz`)
+    showToast('录像已导出')
   } catch (error) {
-    exportError.value = error instanceof Error ? error.message : '无法导出本局录像'
+    exportError.value = displayError(error, '无法导出本局录像')
   } finally { exportingId.value = null }
 }
 const linkedOnPage = computed(() => items.value.filter(item => recordingLinkOf(item) !== null).length)
@@ -215,7 +224,7 @@ const linkedOnPage = computed(() => items.value.filter(item => recordingLinkOf(i
         <p v-if="exportError" class="history-link-status" role="alert">{{ exportError }}</p>
         <div v-if="items.length" class="history-batch-actions">
           <label class="history-select-all"><input type="checkbox" :checked="items.every(item => isSelected(item.id))" @change="togglePageSelection" />全选本页</label>
-          <button class="danger-button" :disabled="!selectedIds.length" @click="removeHistory(selectedIds)">删除选中（{{ selectedIds.length }}）</button>
+          <button class="danger-button" :disabled="!selectedIds.length || deleting" @click="removeHistory(selectedIds)">删除选中（{{ selectedIds.length }}）</button>
         </div>
         <div class="history-list">
         <!-- UIUX-B5：列头（B0 审计 P2——资金/收益率/笔数含义此前只能靠猜；与数据行同网格轨道对齐，aria-hidden 不入无障碍树） -->
@@ -241,7 +250,7 @@ const linkedOnPage = computed(() => items.value.filter(item => recordingLinkOf(i
           <span class="history-row-count">{{ item.tradeCount }} 笔</span>
           <button class="history-row-replay" type="button" :disabled="linksLoading || !recordingLinkOf(item)" :title="replayTitle(item)" :aria-label="`播放第 ${item.id} 局的录像`" @click.stop="playRecording(item)">播放录像</button>
           <button class="history-row-export" type="button" :disabled="linksLoading || !recordingLinkOf(item) || exportingId === item.id" :title="replayTitle(item)" :aria-label="`导出第 ${item.id} 局的录像`" @click.stop="exportRecording(item)">{{ exportingId === item.id ? '导出中…' : '导出录像' }}</button>
-          <button class="history-row-delete" type="button" title="删除训练记录" aria-label="删除训练记录" @click.stop="removeHistory(item.id)">删除</button>
+          <button class="history-row-delete" type="button" title="删除训练记录" aria-label="删除训练记录" :disabled="deleting" @click.stop="removeHistory(item.id)">删除</button>
         </div>
         </div>
       </div>

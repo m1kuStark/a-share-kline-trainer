@@ -135,6 +135,16 @@ describe('safeArchiveEntryName', () => {
 })
 
 describe('classifyStagedPath', () => {
+  it('admits only the shipped formula engine entry among server ESM files', () => {
+    const bundle = 'server/dist/formulas/engine-bundle/'
+    expect(classifyStagedPath(bundle + 'index.mjs')).toBe('server')
+    for (const file of ['index.mjs.map', 'debug.mjs', 'sub/index.mjs', 'index.mjs.bak']) {
+      expect(classifyStagedPath(bundle + file)).toBeNull()
+    }
+    expect(classifyStagedPath('server/dist/other/index.mjs')).toBeNull()
+    expect(() => classifyStagedPath(bundle + '.env/index.mjs')).toThrow(/private\/sensitive/)
+  })
+
   it('allows only allowlisted package paths', () => {
     expect(classifyStagedPath('server/dist/index.js')).toBe('server')
     expect(classifyStagedPath('server/dist/routes/api.js')).toBe('server')

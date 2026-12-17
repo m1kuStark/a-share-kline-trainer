@@ -39,6 +39,8 @@ export interface AppConfig {
   /** 预览/验收专用热切换：运行中保存行情目录选择后立即生效，无需重启。
    *  仅由 runtime preview 通过 TRAINER_TDX_HOT_SWITCH=1 显式开启；默认关闭。 */
   tdxHotSwitch?: boolean
+  /** Electron 同进程服务。即使显式启动目录损坏，也不把用户保存的另一个目录当作该来源。 */
+  desktopTdx?: 'selectable' | 'fixed'
 }
 
 const TDX_SOURCE_LABELS: readonly TdxRootSource[] = ['env', 'explicit-config', 'saved-choice']
@@ -65,7 +67,7 @@ function explicitAbsolutePath(name: string): string | null {
   return resolve(value)
 }
 
-export async function loadConfig(): Promise<AppConfig> {
+export async function loadConfig(options: { desktop?: boolean } = {}): Promise<AppConfig> {
   const runId = process.env.TRAINER_RUN_ID?.trim()
   if (runId) {
     for (const name of ['TRAINER_DB', 'TRAINER_STATIC_DIR', 'TRAINER_READY_FILE']) {
@@ -76,7 +78,7 @@ export async function loadConfig(): Promise<AppConfig> {
   }
   const dataDir = explicitAbsolutePath('TRAINER_DATA_DIR')
   // 热切换需要保存用户选择，因此必须由运行器显式指定可写运行目录；不接受猜测目录。
-  const tdxHotSwitch = !!runId && process.env.TRAINER_TDX_HOT_SWITCH?.trim() === '1'
+  const tdxHotSwitch = !options.desktop && !!runId && process.env.TRAINER_TDX_HOT_SWITCH?.trim() === '1'
   if (tdxHotSwitch && !dataDir) throw new Error('TRAINER_DATA_DIR must be an explicit absolute path when TRAINER_TDX_HOT_SWITCH=1')
   const industryMapPath = explicitAbsolutePath('TRAINER_INDUSTRY_MAP')
   const databasePath = process.env.TRAINER_DB ?? join(homedir(), '.a-share-kline-trainer', 'trainer.sqlite')
@@ -136,5 +138,9 @@ export async function loadConfig(): Promise<AppConfig> {
     // 启动器托管运行注入其配置文件路径（绝对）；独立运行为 null，数据目录设置端点据此 409
     launcherConfigPath: explicitAbsolutePath('TRAINER_CONFIG_PATH'),
     tdxHotSwitch,
+    // 只由可信桌面宿主传入。勿开启预览启动模式：它会跳过宿主注入的固定行情目录。
+    desktopTdx: options.desktop
+      ? (configuredRoot && (!injectedLabel || injectedLabel === 'env' || injectedLabel === 'explicit-config') ? 'fixed' : 'selectable')
+      : undefined,
   }
 }

@@ -175,3 +175,46 @@ export function desktopEventToApplyView(event: DesktopUpdateEvent): DesktopApply
   if (event.type === 'installing') return { state: 'installing', progressPercent: null }
   return { state: 'failed', message: event.message }
 }
+
+/** 来源：V14-UPDATE-GLOBAL-01；将发布说明整理为更新内容弹窗可逐条呈现的条目。 */
+export function releaseNoteItems(notes: string | null | undefined, maxItems = 8): string[] {
+  try {
+    if (maxItems <= 0 || typeof notes !== 'string' || notes.trim() === '') return []
+    const items: string[] = []
+    for (const line of notes.replace(/\r\n?/g, '\n').split('\n')) {
+      let item = line.trim()
+      if (!item) continue
+      if (/^`{3,}$/.test(item) || /^(?:---|\*\*\*|___|===)$/.test(item)) continue
+      const isHeading = /^#{1,6}\s*/.test(item)
+      item = item.replace(/^#{1,6}\s*/, '')
+      if (isHeading) continue
+      item = item.replace(/^[-*•·+]\s+/, '')
+      item = item.replace(/^\d+[.)、]\s*/, '')
+      item = item.trim()
+      if (item) items.push(item)
+    }
+    let expanded = items
+    if (items.length < 2 && items[0] && /[；;]/.test(items[0])) {
+      expanded = items[0].split(/[；;]+/).map((item) => item.trim()).filter(Boolean)
+    }
+    return [...new Set(expanded)].slice(0, maxItems)
+  } catch {
+    return []
+  }
+}
+
+/** 来源：V14-UPDATE-GLOBAL-01；全局进度提示复用既有更新状态文案。 */
+export function globalUpdateStateText(state: string): string {
+  if (state === 'idle') return ''
+  if (state === 'downloaded' || state === 'installing') return DESKTOP_APPLY_STATE_TEXT[state]
+  return Object.prototype.hasOwnProperty.call(UPDATE_STATE_TEXT, state)
+    ? UPDATE_STATE_TEXT[state as UpdateFlowState]
+    : ''
+}
+
+/** 来源：V14-UPDATE-GLOBAL-01；仅忙态与更新终态需要出现在全局提示中。 */
+export function isGlobalUpdateState(state: string): boolean {
+  return state === 'downloading' || state === 'verifying' || state === 'backing_up'
+    || state === 'applying' || state === 'restarting' || state === 'downloaded'
+    || state === 'installing' || state === 'completed' || state === 'failed'
+}

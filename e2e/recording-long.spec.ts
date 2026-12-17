@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { CompactReader } from '../web/src/recording/compactCodec'
-import { startTrainingFromForm, expectSettledResultsDialog } from './training-flow'
+import { startTrainingFromForm, expectSettledResultsDialog, commonDrawingToolbar } from './training-flow'
 import { evidencePath } from './runtime'
 import { readRecordingArtifact } from './recording-file'
 
@@ -67,7 +67,7 @@ await page.locator(".suggestions button").first().click()
   await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: '卖出', exact: true }).click()
   await expect(page.locator('.status-message')).toHaveClass(/error-text/)
-  await page.locator('.draw-toolbar').getByRole('button', { name: '线段', exact: true }).click()
+  await commonDrawingToolbar(page).getByRole('button', { name: '线段', exact: true }).click()
   const box = await page.locator('.chart-host').boundingBox()
   await page.mouse.click(box!.x + box!.width * .35, box!.y + 140)
   await page.waitForTimeout(550)

@@ -1,4 +1,5 @@
-import { ref, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
+import { formulaLibrary } from './formulaLibraryChanges'
 import type { FormulaView } from './api'
 import { appKdjSubchart, appMacdSubchart, appVolSubchart } from './appSettings'
 
@@ -122,8 +123,10 @@ export function readChartPaneSelection(storage: Pick<Storage, 'getItem'>, defaul
   return parseChartPaneSelection(storage.getItem(CHART_PANE_STORAGE_KEY)) ?? defaultChartPaneSelection(defaults)
 }
 
-export function writeChartPaneSelection(storage: Pick<Storage, 'setItem'>, selection: ChartPaneSelection): void {
-  storage.setItem(CHART_PANE_STORAGE_KEY, JSON.stringify(selection))
+type EnabledPlacements = Readonly<Record<number, FormulaView['placement']>>
+
+export function writeChartPaneSelection(storage: Pick<Storage, 'setItem'>, selection: ChartPaneSelection, lastEnabled?: EnabledPlacements | null): void {
+  storage.setItem(CHART_PANE_STORAGE_KEY, JSON.stringify({ ...selection, lastEnabled }))
 }
 
 export function selectionSignature(selection: ChartPaneSelection): string {
@@ -203,15 +206,24 @@ function browserStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
   }
 }
 
+// 旧版只保存过手动布局，无法反推哪些公式是用户主动换回去的。首次读库只建立基线，不覆盖旧选择。
+function readLastEnabled(raw: string | null): EnabledPlacements | null {
+  if (!parseChartPaneSelection(raw)) return {}
+  const { lastEnabled } = JSON.parse(raw!)
+  return isRecord(lastEnabled) && Object.entries(lastEnabled).every(([id, p]) =>
+    positiveId(Number(id)) !== null && (p === 'main' || p === 'sub')) ? lastEnabled as EnabledPlacements : null
+}
+
 const storage = browserStorage()
+const lastEnabled = shallowRef(readLastEnabled(storage?.getItem(CHART_PANE_STORAGE_KEY) ?? null))
 export const chartPaneSelection = ref<ChartPaneSelection>(storage
   ? readChartPaneSelection(storage, { vol: appVolSubchart.value, macd: appMacdSubchart.value, kdj: appKdjSubchart.value })
   : defaultChartPaneSelection())
 
 if (storage) {
-  watch(chartPaneSelection, value => {
+  watch([chartPaneSelection, lastEnabled], ([value, enabled]) => {
     try {
-      writeChartPaneSelection(storage, value)
+      writeChartPaneSelection(storage, value, enabled)
     } catch {
       // 隐私模式或配额满：本次仍可切换，只是不跨刷新记忆。
     }
@@ -226,7 +238,28 @@ export function selectSubIndicator(slot: number, next: SubIndicatorSelection): v
   chartPaneSelection.value = applySubSelection(chartPaneSelection.value, slot, next)
 }
 
-export function reconcileChartPaneFormulas(formulas: ReadonlyArray<Pick<FormulaView, 'id' | 'placement'>>): void {
-  const next = reconcileChartPaneSelection(chartPaneSelection.value, formulas)
+/** 只消费已确认的启停/改位置边沿。相同的库再次读取，不覆盖手调的窗格选择。 */
+export function reconcileChartPaneFormulas(formulas: ReadonlyArray<Pick<FormulaView, 'id' | 'placement' | 'enabled'>>): void {
+  const previous = lastEnabled.value
+  const enabled = formulas.filter(f => f.enabled).sort((a, b) => a.id - b.id)
+  // 删除、改位置或刚刚停用的选项退回内置；停用后仍可再用菜单手动查看。
+  const next = reconcileChartPaneSelection(chartPaneSelection.value, formulas.filter(f => f.enabled || !previous?.[f.id]))
+  if (previous) for (const { id, placement } of enabled) {
+    if (previous[id] === placement || selectionUsesFormula(next, id)) continue
+    if (placement === 'main') {
+      if (next.main.kind !== 'formula') next.main = { kind: 'formula', formulaId: id }
+    } else {
+      // 先用空槽；否则从末槽替换内置，让默认 VOL、MACD 尽量留在图上。不挤掉已选公式。
+      const empty = next.sub.findIndex(item => item.kind === 'none')
+      const slot = empty >= 0 ? empty : next.sub.map(item => item.kind).lastIndexOf('builtin')
+      if (slot >= 0) next.sub[slot] = { kind: 'formula', formulaId: id }
+    }
+  }
   if (selectionSignature(next) !== selectionSignature(chartPaneSelection.value)) chartPaneSelection.value = next
+  if (!previous || Object.keys(previous).length !== enabled.length || enabled.some(f => previous[f.id] !== f.placement)) {
+    lastEnabled.value = Object.fromEntries(enabled.map(f => [f.id, f.placement]))
+  }
 }
+
+// 工作台可以已关闭，训练页也可能尚未挂载；以页面级读库和写入回执为准，不观察编辑器草稿。
+watch(formulaLibrary, reconcileChartPaneFormulas, { flush: 'sync' })

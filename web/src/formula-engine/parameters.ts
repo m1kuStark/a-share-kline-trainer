@@ -1,5 +1,8 @@
+import { builtinIndicatorNames } from './builtinIndicators';
+import { isPendingCapability } from './capabilities';
 import { isMarketDataFieldName } from './interpreter/Context';
 import { getAllFunctions, isDrawingEventFunction } from './interpreter/functions';
+import { PROPRIETARY_DATA_FUNCTIONS } from './proprietaryDataLists';
 import { Lexer } from './lexer/Lexer';
 import { TokenType } from './lexer/TokenType';
 import { MARKET_CONTEXT_BARE_FUNCTIONS } from './marketContext';
@@ -17,10 +20,23 @@ export interface FormulaParameterDefinition {
 
 const MAX_PARAMETERS = 32;
 
+/**
+ * 系统保留名称：引擎已派发的函数、市场上下文裸函数、内置指标，以及通达信系统函数里
+ * 本机取不到的那批（专有数据名单与 pending 表）——参数名不得与系统函数或指标同名。
+ */
 const RESERVED_NAMES = new Set([
   ...getAllFunctions(), ...MARKET_CONTEXT_BARE_FUNCTIONS,
+  ...builtinIndicatorNames(),
+  ...PROPRIETARY_DATA_FUNCTIONS.map(entry => entry.name.toUpperCase()),
   'MACD', 'DIF', 'DEA', 'FINANCE', 'NAMELIKE', 'CODELIKE',
 ]);
+
+/**
+ * 参数名形状（对齐通达信「字母,数字和汉字」，首字符不能为数字）：
+ * 首字符＝字母（含汉字）或下划线，后续＝字母（含汉字）、ASCII 数字或下划线。
+ * 与词法器的标识符口径同形（Lexer.isIdentifierStart / isIdentifierPart），保证参数名在源码里可被引用。
+ */
+const PARAMETER_NAME = /^[\p{L}_][\p{L}0-9_]*$/u;
 
 function plainRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object') return false;
@@ -110,11 +126,11 @@ export function resolveFormulaParameters(
   for (const definition of definitions ?? []) {
     if (!plainRecord(definition)) throw new Error('公式参数定义必须是对象');
     const { name } = definition;
-    if (typeof name !== 'string' || name !== name.trim() || !/^[a-z_][a-z0-9_]*$/i.test(name)) {
-      throw new Error('公式参数名称必须是英文标识符（字母或下划线开头）');
+    if (typeof name !== 'string' || name !== name.trim() || !PARAMETER_NAME.test(name)) {
+      throw new Error('公式参数名称必须是标识符：字母、数字或汉字，且不能以数字开头');
     }
     const key = name.toUpperCase();
-    if (RESERVED_NAMES.has(key) || isMarketDataFieldName(key) || isRegistered(key) ||
+    if (RESERVED_NAMES.has(key) || isPendingCapability(key) || isMarketDataFieldName(key) || isRegistered(key) ||
         new Lexer(name).tokenize()[0]?.type !== TokenType.IDENTIFIER) {
       throw new Error(`参数 ${name} 是系统保留名称`);
     }

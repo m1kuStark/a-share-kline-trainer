@@ -4,9 +4,10 @@ import { replayFactsFixture } from '../server/test/replay-facts-ac.fixture'
 import { compactRecording } from '../web/src/recording/compactCodec'
 import { validateCompactRecording } from '../web/src/recording/compactValidation'
 import { evidencePath } from './runtime'
+import { choosePaneIndicator, clickLockedStudioEntry, closeStudio, openStudio, studioEntry, studioRegion } from './support/formula-studio'
 
 const name = '周柱方言对照'
-const legacy = 'trainer-legacy', tdx = 'tdx-a-share-v1'
+const tdx = 'tdx-a-share-v1'
 const src = '量:VOL,VOLSTICK; 周期码:PERIOD,NODRAW; 日期码:DATE,NODRAW;'
 
 async function clean(page: Page) {
@@ -19,64 +20,83 @@ async function clean(page: Page) {
 test.beforeEach(({ page }) => clean(page))
 test.afterEach(({ page }) => clean(page))
 
-test('DIA-EDGE editor previews saves reopens and plots the selected units', async ({ page }) => {
+test('DIA-EDGE editing a stored formula preserves its weekly volume, period and date', async ({ page }) => {
   test.setTimeout(90000)
-  const started = await page.request.post('/api/trainings', { data: {
-    code: '600519', tier: '1M', start_date: '2026-09-02', initial_cash: 1000000, clock_mode: 'close_only',
-  } })
-  expect(started.status(), await started.text()).toBe(201)
+  const created = await page.request.post('/api/formulas', { data: { name, dialect: tdx, source: src, placement: 'sub', enabled: true } })
+  expect(created.status()).toBe(201)
+  const { id } = await created.json() as { id: number }
   await page.setViewportSize({ width: 1440, height: 940 }); await page.goto('/')
-  await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled({ timeout: 60000 })
-  const toolbox = page.locator('.draw-toolbar-toggle'), theme = page.locator('.theme-toggle')
-  if (await toolbox.getAttribute('aria-pressed') === 'true') await toolbox.click()
+  await expect(page.getByRole('heading', { name: '创建训练', exact: true })).toBeVisible()
+  const theme = page.locator('.theme-toggle')
   if (await theme.getAttribute('aria-label') === '切换到浅色主题') await theme.click()
   await expect(theme).toHaveAttribute('aria-label', '切换到深色主题')
-  const weekly = page.getByRole('tab', { name: '周K', exact: true })
-  await weekly.click()
-  const visibleVolume = () => page.evaluate(() => (window as any).__trainerChart?.bars().at(-1)?.volume)
-  await expect.poll(visibleVolume).toBe(7622006)
+  const studio = await openStudio(page)
+  await studio.locator('.library-row').filter({ hasText: name }).click()
+  await page.screenshot({ path: evidencePath('dialect-editor-light.png'), animations: 'disabled' })
+  await closeStudio(page)
 
-  const manage = page.getByRole('button', { name: '公式管理', exact: true }), editor = page.getByRole('dialog')
-  const button = (label: string) => editor.getByRole('button', { name: label, exact: true })
-  const dialect = editor.getByLabel('公式口径', { exact: true }), resultPanel = editor.getByLabel('公式预览', { exact: true })
-  await manage.click(); await button('新建').click()
-  await editor.getByLabel('公式名称').fill(name); await editor.getByLabel('公式源码').fill(src)
-  await expect(dialect).toHaveValue(legacy)
-  async function preview(volume: number, period: number, date: number) {
-    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/formulas/evaluate')
-    await button('预览').click(); const result = await (await response).json()
-    expect(result.ok).toBe(true)
-    expect(result.outputs.map((o: { data:number[] }) => o.data.at(-1))).toEqual([volume,period,date])
-    await expect(resultPanel).toContainText(`量（${volume.toFixed(3)}）`)
+  const checkWeeklyChart = async () => {
+    const started = await page.request.post('/api/trainings', { data: {
+      code: '600519', tier: '1M', start_date: '2026-09-02', initial_cash: 1000000, clock_mode: 'close_only',
+    } })
+    expect(started.status(), await started.text()).toBe(201)
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled({ timeout: 60000 })
+    // 保存启用标记不会把公式挂进训练图；选副图 3，保留 VOL 和 MACD 两个原生窗格。
+    await choosePaneIndicator(page, '副图 3', name)
+    await page.getByRole('tab', { name: '周K', exact: true }).click()
+    const visibleVolume = () => page.evaluate(() => (window as any).__trainerChart?.bars().at(-1)?.volume)
+    const edge = (index: number) => page.evaluate(key => (window as any).__trainerChart?.formulaEdges(key)?.last, `FORMULA_${id}_${index}`)
+    await expect.poll(visibleVolume).toBe(7622006)
+    await expect.poll(() => edge(0)).toBe(76220.0625)
+    await expect.poll(() => edge(1)).toBe(6)
+    await expect.poll(() => edge(2)).toBe(1260902)
+    expect(await page.evaluate(() => (window as any).__trainerChart.indicatorPanes())).toEqual(expect.arrayContaining(['VOL','MACD']))
   }
-  await preview(7622006,102,20260831); await dialect.selectOption(tdx)
-  await expect(resultPanel).toHaveCount(0); await preview(76220.0625,6,1260902)
-  await dialect.scrollIntoViewIfNeeded(); await page.screenshot({ path:evidencePath('dialect-editor-light.png'), animations:'disabled' })
-  await resultPanel.scrollIntoViewIfNeeded(); await page.screenshot({ path:evidencePath('dialect-week-preview.png'), animations:'disabled' })
-  await button('保存新公式').click(); await expect(editor.locator('.settings-saved')).toContainText('已保存')
-  const item = editor.getByRole('button', { name:new RegExp(name) }), id = await item.getAttribute('data-formula-id'); expect(id).toBeTruthy()
-  await button('关闭').click()
-  const edge = (index:number) => page.evaluate(key => (window as any).__trainerChart?.formulaEdges(key)?.last,`FORMULA_${id}_${index}`)
-  await expect.poll(() => edge(0)).toBe(76220.0625); await expect.poll(() => edge(1)).toBe(6); await expect.poll(() => edge(2)).toBe(1260902)
-  expect(await page.evaluate(() => (window as any).__trainerChart.indicatorPanes())).toEqual(expect.arrayContaining(['VOL','MACD']))
+  await checkWeeklyChart()
+  // 训练进行中入口锁定，工作台不挂载。
+  await expect(studioEntry(page)).toHaveAttribute('aria-disabled','true')
+  await clickLockedStudioEntry(page)
+  await expect(page.getByRole('alert').filter({hasText:'训练进行中不能使用公式 IDE'})).toBeVisible()
+  await expect(studioRegion(page)).toHaveCount(0)
   await theme.click(); await expect(theme).toHaveAttribute('aria-label','切换到浅色主题')
   await page.screenshot({ path:evidencePath('dialect-week-chart.png'), animations:'disabled' })
 
-  await page.reload(); await manage.click(); await item.click(); await expect(dialect).toHaveValue(tdx)
-  await page.setViewportSize({ width:1024,height:768 }); await dialect.scrollIntoViewIfNeeded(); await expect(dialect).toBeInViewport()
+  const active = await (await page.request.get('/api/trainings/active')).json()
+  expect((await page.request.post(`/api/trainings/${active.training.id}/abandon`)).ok()).toBe(true)
+  await page.goto('/')
+  const reopened = await openStudio(page)
+  await reopened.locator('.library-row').filter({ hasText: name }).click()
+  await expect(reopened.locator('.status-validation')).toHaveText('语法通过')
+  await expect(reopened.getByText(/口径|通达信 A 股 v1/)).toHaveCount(0)
+  await expect(reopened.locator('.status-dialect, .dialect-check')).toHaveCount(0)
+  await page.setViewportSize({ width:1024,height:768 })
+  await reopened.getByRole('tab', { name: '说明与参数', exact: true }).click()
+  const description = '周线输出检查'
+  await reopened.getByLabel('说明', { exact: true }).fill(description)
   await page.screenshot({ path:evidencePath('dialect-editor-compact.png'), animations:'disabled' })
-  // Saving only the dialect must also invalidate the live chart computation.
-  await dialect.selectOption(legacy); await button('保存修改').click(); await expect(editor.locator('.settings-saved')).toContainText('已保存修改'); await button('关闭').click()
-  await weekly.click(); await expect.poll(visibleVolume).toBe(7622006); await expect.poll(() => edge(0)).toBe(7622006)
+  const updated = page.waitForResponse(r => new URL(r.url()).pathname === `/api/formulas/${id}` && r.request().method() === 'PUT')
+  await reopened.getByRole('button', { name: '保存', exact: true }).click()
+  const saved = await updated
+  expect(saved.request().postDataJSON()).toMatchObject({ source: src, description, dialect: tdx })
+  expect(saved.ok()).toBe(true)
+  expect(await saved.json()).toMatchObject({ id, source: src, description, dialect: tdx })
+  await expect(reopened.locator('.library-foot')).toContainText('已保存修改')
+  await closeStudio(page)
+  await page.setViewportSize({ width:1440,height:940 })
+  await checkWeeklyChart()
 })
 
-// Import through the production decoder and warm the page-local library through Settings.
+// Warm the page-local library in the studio before importing through the production decoder.
 async function openDialectRecording(page:Page, hiddenTime:boolean, variant?: "chart-only" | "empty" | "stock") {
   const result=await page.request.post('/api/formulas',{data:{name,dialect:tdx,source:'日:DATE; 量:VOL;',placement:'sub',enabled:true}})
   expect(result.status()).toBe(201); const { id }=await result.json()
-  await page.goto('/'); await page.getByRole('button',{name:'训练默认设置'}).click()
-  const settings=page.getByRole('dialog',{name:'训练默认设置'}); await settings.getByRole('button',{name:'公式指标'}).click()
-  await expect(settings.getByLabel('公式列表')).toContainText(name); await settings.getByRole('button',{name:'关闭',exact:true}).click()
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '创建训练', exact: true })).toBeVisible()
+  const studio = await openStudio(page)
+  const library = studio.getByRole('complementary', { name: '公式库', exact: true })
+  await expect(library.getByRole('button').filter({ has: page.getByText(name, { exact: true }) })).toBeVisible()
+  await closeStudio(page)
   await page.getByRole('button',{name:'训练录像',exact:true}).click()
   const file=replayFactsFixture(), first=file.checkpoints[0]!.training!.training, last=file.checkpoints[1]!.training!.training
   if(hiddenTime) first.random={dimension:'random_time',hideTime:true,hideStock:false,remainingBars:10}

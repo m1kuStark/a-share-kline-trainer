@@ -1,3 +1,4 @@
+import { removeBuiltinSubPane, addBuiltinSubPane } from './training-flow'
 import { evidencePath } from './runtime'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -212,9 +213,8 @@ test('fill invariants survive MACD toggle, maximize/restore and window resize', 
   expectTrainingFill(m, 'initial-1440x900')
   expectViewportClean(m, 'initial-1440x900')
 
-  const macdToggle = page.locator('.indicator-toggles').getByRole('button', { name: 'MACD', exact: true })
-  // 关闭 MACD：窗格移除后仍铺满
-  await macdToggle.click()
+  // 老的周期行按钮已移除，真实窗格菜单「留空」后仍应铺满。
+  await removeBuiltinSubPane(page, 2, 'MACD')
   await expect.poll(() => page.evaluate(() => (window as any).__trainerChart.panes().length)).toBe(3)
   await expect.poll(() => page.evaluate(() => (window as any).__trainerChart.indicatorPanes())).toEqual(['candle_pane', 'VOL', 'KDJ'])
   await settle(page)
@@ -224,7 +224,7 @@ test('fill invariants survive MACD toggle, maximize/restore and window resize', 
   await page.screenshot({ path: evidencePath('layout-fill-macd-off.png') })
 
   // 重新开启 MACD：副图回来仍铺满
-  await macdToggle.click()
+  await addBuiltinSubPane(page, 'MACD')
   await expect.poll(() => page.evaluate(() => (window as any).__trainerChart.panes().length)).toBe(4)
   await settle(page)
   m = await layout(page)

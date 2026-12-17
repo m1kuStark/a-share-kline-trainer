@@ -113,7 +113,15 @@ it('cuts auxiliary index bars at the training phase and blocks independent quote
       expect((await context()).statusCode, mode).toBe(403)
       const preview = await app.inject({ method: 'POST', url: '/api/formulas/evaluate', payload: { trainingId: id, source: "N:NAMELIKE('合'); C0:HY_INDEXC;" } })
       expect(preview.statusCode, mode).toBe(200)
-      expect(preview.json(), mode).toMatchObject({ ok: false, error: { kind: 'runtime' } })
+      // 遮蔽训练不披露证券身份 → 上下文函数取不到数据：整行留空并按行说明，不得返回假值。
+      const masked=preview.json()
+      expect(masked, mode).toMatchObject({ ok: true })
+      expect(masked.outputs.map((line: {name: string})=>line.name), mode).toEqual(['N', 'C0'])
+      expect(masked.outputs.every((line: {data: unknown[]})=>line.data.every(value=>value===null)), mode).toBe(true)
+      expect(masked.unsupported, mode).toHaveLength(2)
+      expect(masked.unsupported.every((item: {kind?: string})=>item.kind==='runtime'), mode).toBe(true)
+      expect(masked.unsupported.every((item: {reason: string})=>/StockContext|上下文/.test(item.reason)), mode).toBe(true)
+      expect(masked.unsupported.every((item: {reason: string})=>!item.reason.includes(BENCH_CODE)), mode).toBe(true)
     }
   })
 })

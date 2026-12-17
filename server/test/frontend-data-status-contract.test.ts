@@ -39,7 +39,7 @@ describe('日线数据更新前端契约（R1）', () => {
   it('应用启动时自动检查一次数据状态（App onMounted → force 检查）', async () => {
     const app = await readFile(appPath, 'utf8')
     const store = await readFile(storePath, 'utf8')
-    expect(app).toMatch(/onMounted\(async \(\) => \{[\s\S]{0,200}checkDataStatus\(\{ force: true \}\)/)
+    expect(app).toMatch(/onMounted\(async \(\) => \{[\s\S]{0,400}checkDataStatus\(\{ force: true \}\)/)
     // force 绕过节流的实现必须存在于 store；manual 标记手动路径（M5-01 应用偏好门闩只拦自动检查）
     expect(store).toMatch(/export async function checkDataStatus\(options\?: \{ force\?: boolean; manual\?: boolean \}\): Promise<void>/)
     expect(store).toMatch(/if \(!options\?\.force && Date\.now\(\) - lastCheckStartedAt < DATA_CHECK_THROTTLE_MS\) return/)
@@ -95,7 +95,7 @@ describe('日线数据更新前端契约（R1）', () => {
     expect(store).toMatch(/export async function refreshDataNow\(\): Promise<void>/)
     expect(store).toMatch(/const started = await postDataRefresh\(\)/)
     expect(store).toMatch(/if \(started\.state === 'running'\) \{[\s\S]{0,60}startPolling\(\)/)
-    expect(store).toMatch(/dataRefreshError\.value = error instanceof Error \? error\.message : '更新失败：无法连接本地服务'/)
+    expect(store).toMatch(/dataRefreshError\.value = displayError\(error, '更新失败：无法连接本地服务'\)/)
   })
 
   it('状态机由 freshness 驱动（DATA-05）：current 绿色、stale 醒目＋通达信盘后指引、running/failed/unavailable 保留', async () => {
@@ -212,7 +212,7 @@ describe('日线数据更新前端契约（R1）', () => {
     expect(app).toMatch(/document\.removeEventListener\('visibilitychange', onDataVisibilityChange\)/)
     // DATA-05：隐藏停止 60s 重判计时，回前台经 onDataActive 恢复
     expect(app).toMatch(/function onDataVisibilityChange\(\): void \{[\s\S]{0,120}else stopStatusTicker\(\)/)
-    expect(app).toMatch(/onUnmounted\(\(\) => \{[\s\S]{0,300}cancelDataWatchers\(\)[\s\S]{0,160}clearInterval\(shakeTimer\)/)
+    expect(app).toMatch(/onUnmounted\(\(\) => \{[\s\S]{0,600}cancelDataWatchers\(\)[\s\S]{0,160}clearInterval\(shakeTimer\)/)
     // store 轮询清理入口存在
     const store = await readFile(storePath, 'utf8')
     expect(store).toMatch(/export function cancelDataWatchers\(\): void \{[\s\S]{0,160}clearTimeout\(pollTimer\)/)

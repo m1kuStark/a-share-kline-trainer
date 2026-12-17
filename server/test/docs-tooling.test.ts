@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { runDocs } from '../../scripts/docs.js'
@@ -305,5 +305,177 @@ describe('documentation CLI', () => {
     expect(result.exitCode).toBe(1)
     expect(result.messages.join('\n')).toMatch(/运行代码.*理由/)
     expect(result.messages.join('\n')).not.toContain('超出 allowed_paths')
+  })
+})
+
+describe('impact on merged tasks', () => {
+  const extraRoots: string[] = []
+  afterEach(async () => {
+    for (const dir of extraRoots.splice(0)) await rm(dir, { recursive: true, force: true })
+  })
+
+  async function outsideCards(...tasks: ReturnType<typeof task>[]) {
+    const dir = await mkdtemp(join(tmpdir(), 'trainer-docs-cards-'))
+    extraRoots.push(dir)
+    await mkdir(join(dir, 'tasks'))
+    for (const data of tasks) await writeFile(join(dir, 'tasks', data.id + '.md'), card(data), 'utf8')
+    return dir
+  }
+
+  async function cleanCheckout() {
+    await put('.gitignore', 'docs/work-items/\n')
+    const base = await gitFixture()
+    await rm(join(root, 'docs/work-items'), { recursive: true })
+    return base
+  }
+
+  async function twoTaskChanges() {
+    await put('docs/work-items/tasks/DOC-02.md', card(task({ id: 'DOC-02', allowed_paths: ['web/src/**'] })))
+    const base = await gitFixture()
+    await put('server/src/example.ts', 'export const example = 2\n')
+    await put('web/src/widget.ts', 'export const widget = true\n')
+    return base
+  }
+
+  it('checks the union of two named scopes without broadening a single scope', async () => {
+    const base = await twoTaskChanges()
+    const single = await runDocs(root, ['impact', '--base', base, '--task', 'DOC-01'])
+    expect(single.messages).toContain('ERROR task:DOC-01: 超出 allowed_paths 范围：web/src/widget.ts')
+    const result = await runDocs(root, ['impact', '--task', 'DOC-01', '--base', base, '--task', 'DOC-02'])
+    expect(result.exitCode).toBe(0)
+    expect(result.messages.join('\n')).toContain('INFO DOC-01, DOC-02: 相对 ' + base + ' 检查 2 个变更路径')
+  })
+
+  it('rejects a path outside the named union even if an unselected card owns it', async () => {
+    await put('docs/work-items/tasks/DOC-03.md', card(task({ id: 'DOC-03', allowed_paths: ['docs/**'] })))
+    const base = await twoTaskChanges()
+    await put('docs/outside.md', '# Outside the named scopes\n')
+    const result = await runDocs(root, ['impact', '--base', base, '--task', 'DOC-01', '--task', 'DOC-02'])
+    expect(result.exitCode).toBe(1)
+    expect(result.messages).toContain('ERROR tasks:DOC-01,DOC-02: 超出 allowed_paths 范围：docs/outside.md')
+  })
+
+  it('reports each missing named ID even when another exists', async () => {
+    const base = await gitFixture()
+    const result = await runDocs(root, ['impact', '--base', base, '--task', 'MISSING-A', '--task', 'DOC-01', '--task', 'MISSING-B'])
+    expect(result.exitCode).toBe(1)
+    for (const id of ['MISSING-A', 'MISSING-B']) expect(result.messages).toContain('ERROR task:' + id + ': 任务不存在')
+  })
+
+  it('loads named cards from absolute and backslash-relative external roots without local evidence', async () => {
+    const base = await cleanCheckout()
+    const server = await outsideCards(task({ verification_refs: ['docs/verification/local-only.md'] }))
+    const web = await outsideCards(task({ id: 'DOC-02', allowed_paths: ['web/**'] }))
+    await put('server/src/example.ts', '// changed\n')
+    await put('web/view.ts', '// changed\n')
+    const result = await runDocs(root, ['impact', '--cards', server, '--task', 'DOC-02', '--base', base,
+      '--cards', relative(root, web).replace(/\//g, '\\'), '--task', 'DOC-01'])
+    expect(result.exitCode).toBe(0)
+    expect(result.messages.join('\n')).toContain('INFO DOC-02, DOC-01:')
+  })
+
+  it('reports a missing explicit root even if the default task exists', async () => {
+    const base = await gitFixture()
+    const result = await runDocs(root, ['impact', '--task', 'DOC-01', '--base', base, '--cards', 'no-cards-here'])
+    expect(result.exitCode).toBe(1)
+    expect(result.messages.join('\n')).toMatch(/ERROR .*no-cards-here/)
+  })
+
+  it('requires every path to be covered by a known card when no task is named', async () => {
+    const base = await cleanCheckout()
+    const cards = await outsideCards(task())
+    const args = ['impact', '--cards', cards, '--base', base]
+    await put('server/src/example.ts', '// covered\n')
+    const covered = await runDocs(root, args)
+    expect(covered.exitCode).toBe(0)
+    expect(covered.messages.join('\n')).toContain('INFO coverage: 相对 ' + base + ' 检查 1 个变更路径')
+    await put('docs/unowned.md', '# Unowned\n')
+    const result = await runDocs(root, args)
+    expect(result.exitCode).toBe(1)
+    expect(result.messages.join('\n')).toMatch(/ERROR task:coverage: .*allowed_paths.*docs\/unowned\.md/)
+  })
+
+  it.each(['named', 'coverage'])('requires one satisfied docs_impact among the %s candidates', async mode => {
+    const base = await cleanCheckout()
+    const cards = await outsideCards(
+      task({ allowed_paths: ['server/**', 'docs/**'], docs_impact: { update: ['docs/one.md', 'docs/two.md'], reason: '' } }),
+      task({ id: 'DOC-02', allowed_paths: ['web/**'], docs_impact: { update: [], reason: 'todo' } }),
+      task({ id: 'DOC-03', allowed_paths: ['docs/**'] }),
+    )
+    await put('server/src/example.ts', '// changed\n')
+    await put('web/view.ts', '// changed\n')
+    await put('docs/one.md', '# Updated\n')
+    const args = ['impact', '--cards', cards, '--base', base]
+    if (mode === 'named') args.push('--task', 'DOC-01', '--task', 'DOC-02')
+    const failed = await runDocs(root, args)
+    expect(failed.exitCode).toBe(1)
+    const errors = failed.messages.filter(line => line.startsWith('ERROR')).join('\n')
+    expect(errors).toMatch(/DOC-01.*docs\/two\.md.*未更新/)
+    expect(errors).toMatch(/DOC-02.*理由/)
+    expect(errors).not.toContain('docs/one.md')
+    expect(errors).not.toContain('DOC-03')
+    if (mode === 'named') expect((await runDocs(root, [...args, '--task', 'DOC-03'])).exitCode).toBe(0)
+    await put('docs/two.md', '# Also updated\n')
+    expect((await runDocs(root, args)).exitCode).toBe(0)
+  })
+
+  it('prefers the default card over an external card with the same ID', async () => {
+    const base = await gitFixture()
+    const cards = await outsideCards(task({ allowed_paths: ['**'] }))
+    await put('web/view.ts', '// outside the default scope\n')
+    const result = await runDocs(root, ['impact', '--cards', cards, '--task', 'DOC-01', '--base', base])
+    expect(result.exitCode).toBe(1)
+    expect(result.messages).toContain('ERROR task:DOC-01: 超出 allowed_paths 范围：web/view.ts')
+  })
+
+  it('rejects malformed external JSON, even in coverage mode', async () => {
+    const base = await gitFixture()
+    const cards = await outsideCards()
+    await writeFile(join(cards, 'tasks/broken.md'), card(null).replace('null', '{'), 'utf8')
+    const result = await runDocs(root, ['impact', '--base', base, '--cards', cards])
+    expect(result.exitCode).toBe(1)
+    expect(result.messages.join('\n')).toMatch(/ERROR .*broken\.md:/)
+  })
+
+  it('rejects unusable named cards but warns and skips them in coverage', async () => {
+    const base = await gitFixture()
+    const cards = await outsideCards(
+      task({ id: 'BAD-SCOPE', allowed_paths: [] }),
+      task({ id: 'BAD-UPDATE', allowed_paths: ['**'], docs_impact: { update: 'docs/guide.md', reason: '' } }),
+      task({ id: 'BAD-REASON', docs_impact: { update: [], reason: null } }),
+    )
+    await put('server/src/example.ts', '// covered by the default card\n')
+    const args = ['impact', '--base', base, '--cards', cards]
+    const ids = ['BAD-SCOPE', 'BAD-UPDATE', 'BAD-REASON']
+    const named = await runDocs(root, [...args, ...ids.flatMap(id => ['--task', id])])
+    expect(named.exitCode).toBe(1)
+    for (const id of ids) expect(named.messages.some(line => line.startsWith('ERROR task:' + id + ':'))).toBe(true)
+    const covered = await runDocs(root, args)
+    expect(covered.exitCode).toBe(0)
+    for (const id of ids) expect(covered.messages.some(line => line.startsWith('WARN ') && line.includes(id))).toBe(true)
+    await put('web/outside.ts', '// an unusable scope must not cover this\n')
+    const outside = await runDocs(root, args)
+    expect(outside.exitCode).toBe(1)
+    expect(outside.messages.join('\n')).toMatch(/allowed_paths.*web\/outside\.ts/)
+  })
+
+  it.each([
+    ['missing cards value', ['--base', 'abcdef0', '--cards']],
+    ['flag in value position', ['--cards', '--base', 'abcdef0']],
+    ['unknown flag', ['--base', 'abcdef0', '--other', 'value']],
+    ['missing base', ['--task', 'DOC-01']],
+    ['duplicate base', ['--base', 'abcdef0', '--base', 'abcdef0']],
+    ['empty task', ['--base', 'abcdef0', '--task', '']],
+    ['blank task', ['--base', 'abcdef0', '--task', '  ']],
+  ] as const)('reports usage for %s', async (_name, args) => {
+    const result = await runDocs(root, ['impact', ...args])
+    expect(result.exitCode).toBe(1)
+    expect(result.messages.join('\n')).toContain('用法')
+  })
+
+  it('rejects non-SHA bases in coverage mode', async () => {
+    const result = await runDocs(root, ['impact', '--base', 'HEAD'])
+    expect(result.exitCode).toBe(1)
+    expect(result.messages).toContain('ERROR task:coverage: --base 必须是可解析的提交 SHA（7–40 位）')
   })
 })

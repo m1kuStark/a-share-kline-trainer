@@ -3,7 +3,7 @@ import { cp, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, isAbsolute } from 'node:path'
 import { DatabaseSync, backup } from 'node:sqlite'
 import { createRun, startServer } from '../scripts/runtime/run'
-import { startTrainingFromForm } from './training-flow'
+import { startTrainingFromForm, commonDrawingToolbar } from './training-flow'
 import { runtime, evidencePath } from './runtime'
 import { readRecordingArtifact } from './recording-file'
 
@@ -23,7 +23,7 @@ test('独立数据库和全新浏览器可恢复训练事实并导入带画线�
   await expect(page.locator('.status-message')).toContainText('成交')
   await page.getByRole('button', { name: '推进下一日', exact: true }).click()
   await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()
-  await page.locator('.draw-toolbar').getByRole('button', { name: '线段', exact: true }).click()
+  await commonDrawingToolbar(page).getByRole('button', { name: '线段', exact: true }).click()
   const host = await page.locator('.chart-host').boundingBox()
   await page.mouse.click(host!.x + host!.width * .35, host!.y + 140)
   await page.waitForTimeout(550)
@@ -112,6 +112,7 @@ test('独立数据库和全新浏览器可恢复训练事实并导入带画线�
     expect(fullBars.status()).toBe(200)
     expect((await fullBars.json()).bars).toEqual(beforeBars)
     const restoredPage = await fresh.newPage()
+    await restoredPage.addInitScript(() => localStorage.setItem('trainer_companion_pet', 'off'))
     const pageErrors: string[] = []
     restoredPage.on('pageerror', error => pageErrors.push(error.message))
     await restoredPage.goto('/')

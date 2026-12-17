@@ -3,18 +3,29 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
-import { chromium, _electron, expect as baseExpect } from '@playwright/test'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
+const root = resolve('.')
+const evidence = resolve('docs/verification/2026-10/BUILDER-ACCEPT-01')
+// 守卫先于任何副作用（不建 .runs/、不启动 Electron 或本地服务）：
+// docs/verification/ 是只留本机的过程文件（不入库、不推送），干净检出没有。
+// 本脚本的产出是验收结论，缺证据时必须显式失败，不得静默跳过或以 exit 0 结束。
+if (!existsSync(evidence)) {
+  console.error('缺少验收证据目录：' + evidence)
+  console.error('docs/verification/ 只留本机（过程文件不入库、不推送），干净检出没有该目录。')
+  console.error('缺证据不得当作通过：本次以非零退出码结束，未产生任何副作用。')
+  process.exit(1)
+}
+// 依赖测试运行时与构建产物的模块放在守卫之后加载，干净检出缺证据时才能给出上面这条原因。
+const { chromium, _electron, expect: baseExpect } = await import('@playwright/test')
 const expect = baseExpect.configure({ timeout: 30000 })
 const require = createRequire(import.meta.url)
-const root = resolve('.')
 const packageRoot = resolve(process.argv[2])
 const oldRoot = resolve('.runs/builder-accept-old-v127/kline-trainer-v1.2.7-windows-x64')
 const toolDir = resolve('tools/migrate-v127/dist/migrate-v127')
 const { stageOneClickImport } = require(join(toolDir, 'oneclick.cjs'))
 const workspace = await mkdtemp(join(root, '.runs/old-ui-migration-'))
-const evidence = resolve('docs/verification/2026-10/BUILDER-ACCEPT-01')
 const oldData = join(workspace, 'old-data')
 const newData = join(workspace, 'new-data')
 await mkdir(newData)

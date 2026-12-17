@@ -22,6 +22,7 @@ import {
   assertEnum,
   assertJson,
   assertNumberOrNull,
+  assertObservedTrade,
   assertOrders,
   assertRecord,
   assertString,
@@ -32,6 +33,7 @@ import {
   isRecord,
   MAX_DRAWINGS,
   TIMEFRAMES,
+  type ObservedTradeInput,
 } from './validation'
 import type {
   Action,
@@ -578,6 +580,12 @@ function assertCheckpointInputShape(input: CheckpointInput): void {
     if (training.orders !== undefined) assertOrders(training.orders, input.training!.training, 'checkpoint.training.orders')
     assertArray(training.trades, 'checkpoint.training.trades').forEach((trade, index) => {
       assertTrade(trade, `checkpoint.training.trades[${index}]`)
+      // V14-ABANDON-FIX-01（P1-1）：采集期就按导出同一口径校验「成交事实不得晚于检查点」。
+      // 结束随机训练时若把「真实日 meta」拼进「平移日成交」的旧快照，混合坐标系在这里就被拒，
+      // 而不是先落盘、等到导出才报 checkpoints[n].training.tradeRefs[m]。
+      assertObservedTrade(trade as ObservedTradeInput,
+        { currentDate: (metaRecord.currentDate ?? null) as string | null, currentPhase: metaRecord.currentPhase },
+        `checkpoint.training.trades[${index}]`)
     })
   }
   if (record.chart !== null) {

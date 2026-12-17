@@ -9,7 +9,7 @@ import { expect, test, type Page } from '@playwright/test'
 // 架构：真实浏览器里 window.desktopDiagnostics 不存在（preload 仅桌面形态注入）——
 // ① 无桥形态＝按钮不渲染（fail-closed gating，diagnosticsFlow.detectDesktopDiagnostics）；
 // ② 有桥形态＝page.addInitScript 注入桩桥（先于应用脚本执行），断言点击→已复制反馈→
-// 3 秒消失（DIAG_FEEDBACK_MS proposed_default）→失败路径呈现结构化中文错误且可重试。
+// 统一 toast 自动消失→失败路径呈现结构化中文错误且可重试。
 // 真剪贴板往返与 packaged 形态走桌面冒烟/真机验收（gpu3060 关机，deferred——root 已在
 // 任务卡与矩阵 oracle 注明）；本 spec 不触任何 Electron 面。
 //
@@ -62,13 +62,14 @@ test('diagnostics copy rounds the stubbed bridge: 已复制 feedback fades and t
   const button = dialog.getByRole('button', { name: '复制诊断信息' })
   await expect(button).toBeVisible()
 
-  // 成功：role=status 已复制反馈出现
+  // 成功：页面级 toast 显示复制结果
   await button.click()
-  await expect(dialog.locator('.diag-copy-result')).toHaveText('已复制，可粘贴到问题反馈')
+  const copiedToast = page.locator('.toast-message').filter({ hasText: '已复制，可粘贴到问题反馈' })
+  await expect(copiedToast).toHaveText('已复制，可粘贴到问题反馈')
   const stubCalls = await page.evaluate(() => (window as unknown as { __diagStubCalls?: string[] }).__diagStubCalls)
   expect(stubCalls).toEqual(['copy'])
-  // 反馈按 DIAG_FEEDBACK_MS（3 秒，容差上限 10 秒）自动消失
-  await expect(dialog.locator('.diag-copy-result')).toHaveCount(0, { timeout: 10_000 })
+  // 该条 toast 必须在 10 秒内消失
+  await expect(copiedToast).toHaveCount(0, { timeout: 10_000 })
 
   // 失败：结构化中文原因呈现、按钮仍可点（可重试）
   await button.click()

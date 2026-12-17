@@ -1,3 +1,4 @@
+import { commonDrawingToolbar } from './training-flow'
 import { expect, test, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { evidencePath } from './runtime'
@@ -60,10 +61,24 @@ test('chart actions clear the candle legend at 1024 without reserving a new char
   await page.setViewportSize({width:1024,height:680}); const {trades} = await start(page)
   const rects = await page.evaluate(() => {
     const box = (s:string) => document.querySelector(s)!.getBoundingClientRect().toJSON()
-    return { plot:box('.chart-host canvas'), controls:box('.chart-view-controls'), frame:box('.chart-frame'), host:box('.chart-host') }
+    const buttons = Array.from(document.querySelectorAll('.training-actions button'), b => b.getBoundingClientRect().bottom)
+    return { plot:box('.chart-host canvas'), controls:box('.training-actions'), buttons, frame:box('.chart-frame'), host:box('.chart-host') }
   })
+  expect(rects.buttons.length).toBeGreaterThan(0)
+  for (const bottom of rects.buttons) expect(bottom).toBeLessThanOrEqual(rects.plot.top)
   expect(rects.host.height).toBe(rects.frame.height)
   expect(rects.controls.bottom, 'no chart action should cover the first canvas legend row').toBeLessThanOrEqual(rects.plot.top)
+  const strip = commonDrawingToolbar(page)
+  const ruler = strip.getByRole('button', { name: '价格尺', exact: true })
+  await expect(strip).toBeVisible()
+  await expect(ruler).toBeInViewport({ ratio: 1 })
+  const toolbar = (await strip.boundingBox())!, button = (await ruler.boundingBox())!
+  const chart = (await page.locator('.chart-panel').boundingBox())!
+  expect(toolbar.x - chart.x).toBeLessThanOrEqual(16)
+  expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(rects.host.left)
+  expect(button.x).toBeGreaterThanOrEqual(toolbar.x)
+  expect(button.x + button.width).toBeLessThanOrEqual(rects.host.left)
+  await page.screenshot({ path: evidencePath('chart-space-ruler-1024.png') })
   await buyGroup(page).click(); await expect(panel(page).locator('.details-list li')).toHaveCount(2)
   for (const {seq} of trades) {
     await row(page, seq).click(); await expect(panel(page).locator('.details-facts')).toContainText(`#${seq}`)

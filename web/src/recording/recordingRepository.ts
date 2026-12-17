@@ -76,6 +76,13 @@ export class RecordingLibraryRepository {
     await this.local.save(checked)
     return checked
   }
+  /**
+   * 修复用原始读取（V14-ABANDON-FIX-01 P1-2）：不跑 v2 语义校验——目标正是校验会拒绝的坏件。
+   * 只重组存储行，不改动任何已落盘内容；修复与导出都在内存副本上进行。
+   */
+  async loadRaw(item: Pick<RecordingLibraryItem, 'sessionId' | 'source'>): Promise<CompactRecordingFile | null> {
+    return item.source === 'imported' ? this.imports.load(item.sessionId) : this.local.load(item.sessionId)
+  }
   async remove(items: RecordingLibraryItem[], activeTrainingKey: string | null = null): Promise<RecordingRemovalResult> {
     const result: RecordingRemovalResult = { deleted: [], failed: [] }
     const current = await this.list()
@@ -121,6 +128,8 @@ function library(): RecordingLibraryRepository {
 export const listRecordingLibrary = () => library().list()
 export const importRecording = (file: CompactRecordingFile, fileName: string) => library().import(file, fileName)
 export const loadLibraryRecording = (item: Pick<RecordingLibraryItem, 'sessionId' | 'source'>) => library().load(item)
+/** 坏录像修复入口的原始读取（跳过语义校验；见 RecordingLibraryRepository.loadRaw） */
+export const loadRawLibraryRecording = (item: Pick<RecordingLibraryItem, 'sessionId' | 'source'>) => library().loadRaw(item)
 export const removeLibraryRecordings = (items: RecordingLibraryItem[], activeTrainingKey: string | null = null) => library().remove(items, activeTrainingKey)
 export const clearRecordingSource = (source: RecordingSource, activeTrainingKey: string | null = null) => library().clear(source, activeTrainingKey)
 

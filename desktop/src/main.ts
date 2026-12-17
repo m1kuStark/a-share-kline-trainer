@@ -30,6 +30,7 @@ import {
 import { planInstanceBoot } from './boot-plan.js'
 import {
   bindCheckTcp,
+  bindEphemeralPort,
   killTrainerTree,
   parseConflictAnswerEnv,
   portFallbackEnvValue,
@@ -771,6 +772,7 @@ async function bootServerAndOpen(): Promise<void> {
   const plan: PortPlan = await resolvePortPlan(config.port, {
     probeHealth: probeHealthHttp,
     bindCheck: bindCheckTcp,
+    pickEphemeralPort: bindEphemeralPort,
     askConflict: injectedAnswer ? async () => injectedAnswer : askConflictDialog,
     killOccupant: killTrainerOccupant,
   })
@@ -843,7 +845,7 @@ async function bootServerAndOpen(): Promise<void> {
     // server loadConfig 在调用时读 process.env：先注入隔离运行 env 再动态导入入口。
     Object.assign(process.env, buildServerEnv(effectiveConfig, process.env, { runId }))
     const serverEntry = await import('../../server/dist/index.js')
-    const started = await serverEntry.startTrainerServer()
+    const started = await serverEntry.startTrainerServer({ desktop: true })
     serverHandle = started
     serverRunning = true
     serverIdentity = { runId, pid: process.pid, dataDir: config.dataDir }

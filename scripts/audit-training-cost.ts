@@ -1,10 +1,22 @@
 import { DatabaseSync } from 'node:sqlite'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { buildChartSpace, trainingSnapshot } from '../server/src/train/engine.js'
 import { readDayFile } from '../server/src/tdx/dayfile.js'
 import { migrateDatabase } from '../server/src/db.js'
+const evidenceDir = resolve('docs/verification')
+// 守卫先于任何副作用（不建 .runs/、不启动 Electron 或本地服务）：
+// docs/verification/ 是只留本机的过程文件（不入库、不推送），干净检出没有。
+// 本脚本的产出是验收结论，缺证据时必须显式失败，不得静默跳过或以 exit 0 结束。
+if (!existsSync(evidenceDir)) {
+  console.error('缺少验收证据目录：' + evidenceDir)
+  console.error('docs/verification/ 只留本机（过程文件不入库、不推送），干净检出没有该目录。')
+  console.error('缺证据不得当作通过：本次以非零退出码结束，未产生任何副作用。')
+  process.exit(1)
+}
+
 
 // Clone the relevant ledger into memory; never rewind the user's training database.
 const trainingId = Number(process.argv[2] ?? 25)

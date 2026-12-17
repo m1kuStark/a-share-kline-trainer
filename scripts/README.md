@@ -12,8 +12,10 @@
 | build:journey | 仅生成独立journey构建及manifest，不启动服务 |
 | verify:baseline | 文档、单测、类型、隔离生产构建、样本M2、完整Journey；不写个人库/生产dist |
 | verify:candidate -- --base SHA --task ID | 增加范围影响检查，干净精确提交通过才生成候选证明 |
-| docs:check / docs:impact | 链接/任务结构与基础SHA差异检查 |
+| docs:check / docs:impact | 链接/任务结构检查；impact 以 `--base SHA` 核对差异，`--cards 目录` 可重复补充本地卡根，`--task ID` 可重复取范围并集，省略则按已知卡检查覆盖。见[文档协议](../docs/engineering/documentation.md)。 |
 | docs:status / -- --check | 生成或验证派生状态，禁止手改生成区 |
+| [release/notes.mjs](release/notes.mjs) | 只读当前版本 JSON，默认打印发布摘要，`--mirror` 打印国内镜像单行摘要；见[维护规则](../docs/engineering/release.md) |
+| release:tag | 检查 CHANGELOG 版本小节与 `web/src/whats-new/<version>.json` 存在；不校验具体文字，默认 dry-run |
 | release:source -- --out 新目录 | [公开源码导出](../docs/engineering/public-source.md)，仅允许干净提交与仓库外新目录；不上传 |
 | release:windows -- --node-archive ZIP --node-checksums TXT --out 新目录 | [Windows打包](../docs/engineering/release-build.md)，独立构建与不可覆盖产物 |
 | node scripts/release/verify.mjs --package 解压目录 --report 包外JSON | 只读核对实际文件、散列和文档链接；不替代启动和浏览器验收 |
@@ -30,3 +32,5 @@
 用户提供的一键诊断工具原包与展开源码只留本地（`tools/diagnostics/`，不入库）；实际生成的用户报告需脱敏并留在本地。
 
 Z code小任务委派遵循[模型协作规则](../docs/engineering/model-delegation.md)；通过[GLM任务看板与后台派发](agent-monitor/README.md)查看Prompt、最近活动、完成答复和独立复核状态。
+
+- 本机跑 npm 前先 `Set-Location` 到真实大小写盘符路径；不要用小写盘符路径跑 `npm --prefix`（会让 vitest 被加载两份、整批假失败）。

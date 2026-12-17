@@ -3,6 +3,7 @@
 // 请求版本守卫：A→B 切换后 A 的迟到/失败响应不得覆盖 B，也不得留下永续 loading。
 import { computed, ref, watch } from 'vue'
 import { fetchEquityComparison, fetchTrainingReport, type EquityComparisonPayload, type HistoryReportPayload } from '../api'
+import { displayError } from '../errorText'
 
 const props = defineProps<{ id: number }>()
 const emit = defineEmits<{ back: []; close: [] }>()
@@ -37,7 +38,7 @@ async function load(): Promise<void> {
     void loadComparison()
   } catch (error) {
     if (requestVersion !== loadVersion || targetId !== props.id) return
-    errorMessage.value = error instanceof Error ? error.message : '无法读取成绩单'
+    errorMessage.value = displayError(error, '无法读取成绩单')
   } finally {
     if (requestVersion === loadVersion && targetId === props.id) loading.value = false
   }
@@ -62,7 +63,7 @@ async function loadComparison(): Promise<void> {
     comparison.value = payload
   } catch (error) {
     if (requestVersion !== comparisonRequestVersion.value || targetId !== props.id) return
-    comparisonError.value = error instanceof Error ? error.message : '无法读取收益率对比曲线'
+    comparisonError.value = displayError(error, '无法读取收益率对比曲线')
   } finally {
     if (requestVersion === comparisonRequestVersion.value && targetId === props.id) comparisonLoading.value = false
   }

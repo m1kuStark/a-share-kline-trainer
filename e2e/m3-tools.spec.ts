@@ -25,6 +25,12 @@ test.beforeEach(({ page }) => {
 test.afterEach(({ page }) => { expect(runtimeErrors.get(page) ?? []).toEqual([]) })
 
 async function openTraining(page: Page): Promise<void> {
+  // 工具栏默认形态已是竖长条；本套件按完整浮层面板断言，并把它固定在图表右侧，
+  // 避免浮层盖住主图/副图的取点坐标（纯测试夹具，不改产品默认值）。
+  await page.addInitScript(() => {
+    localStorage.setItem('trainer.drawToolbarMode.v1', JSON.stringify('panel'))
+    localStorage.setItem('trainer.drawToolbar.position.v1', JSON.stringify({ x: 1112, y: 120 }))
+  })
   await page.goto('/')
   const active = await page.request.get('/api/trainings/active')
   const { training } = await active.json()
@@ -38,6 +44,17 @@ await page.locator(".suggestions button").first().click()
   await page.locator('input[type="date"]').fill('2026-09-01')
   await startTrainingFromForm(page)
   await expect(page.locator('.training-meta')).toContainText('时长 3个月')
+  await ensurePanelToolbar(page)
+}
+
+/** 2026-12-05 起默认是竖长条；本套件按完整面板的 23 工具与吸附断言，先走用户可见的「展开全部划线工具」。 */
+async function ensurePanelToolbar(page: Page): Promise<void> {
+  const panel = page.locator('.draw-toolbar')
+  if (await panel.isVisible()) return
+  const expand = page.getByRole('button', { name: '展开全部划线工具', exact: true })
+  await expect(expand).toBeVisible()
+  await expand.click()
+  await expect(panel).toBeVisible()
 }
 
 function toolButton(page: Page, label: string) {
@@ -115,8 +132,8 @@ async function screenshot(page: Page, name: string, parkPointer = true): Promise
 }
 
 async function clearDrawings(page: Page): Promise<void> {
-  page.once('dialog', dialog => dialog.accept())
   await toolButton(page, '清空').click()
+  await page.getByRole('alertdialog', { name: '清空画线' }).getByRole('button', { name: '清空', exact: true }).click()
   await expect.poll(async () => (await drawings(page)).length).toBe(0)
 }
 
@@ -330,8 +347,8 @@ test('M3 D26-D29 编辑移动撤销重做删除清空保留交易标记', async 
   await expect.poll(async () => (await drawings(page)).length).toBe(0)
   await toolButton(page, '撤销').click()
   await expect.poll(() => drawings(page)).toEqual([moved])
-  page.once('dialog', dialog => dialog.dismiss())
   await toolButton(page, '清空').click()
+  await page.getByRole('alertdialog', { name: '清空画线' }).getByRole('button', { name: '取消', exact: true }).click()
   expect(await drawings(page)).toEqual([moved])
   await clearDrawings(page)
   await expect(page.locator('.trade-marker-badge')).toHaveCount(1)

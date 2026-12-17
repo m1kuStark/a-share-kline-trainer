@@ -45,6 +45,7 @@
     "verify:fast": "node scripts/verify-fast.mjs",
     "journey:parallel": "node scripts/journey-parallel.mjs",
     "hooks:install": "node scripts/git/install-hooks.mjs",
+    "privacy:selftest": "node --test scripts/git/check-privacy.test.mjs",
     "prepare": "node scripts/git/install-hooks.mjs"
   },
   "dependencies": {

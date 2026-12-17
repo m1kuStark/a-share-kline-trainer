@@ -5,6 +5,7 @@
 // 请求版本守卫：切档迟到/失败响应不得覆盖新状态，也不得留下永续 loading（FM-014/FM-015 教训）。
 import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError, fetchIndustryRankings, fetchRangeRankings, fetchRankings, fetchStockRankings, searchStocks, type RankingGroups, type RankingItem, type Stock } from '../api'
+import { displayError } from '../errorText'
 import HistoryReport from '../components/HistoryReport.vue'
 
 const emit = defineEmits<{ create: [] }>()
@@ -65,7 +66,7 @@ async function load(): Promise<void> {
       groups.value = null
       loaded.value = false
     } else {
-      errorMessage.value = error instanceof Error ? error.message : '无法读取排行'
+      errorMessage.value = displayError(error, '无法读取排行')
     }
   } finally {
     if (requestVersion === loadVersion && targetTier === tier.value && targetMode === mode.value && targetStock === (stock.value?.code ?? '') && targetIndustry === (industrySelection.value ?? '')) loading.value = false

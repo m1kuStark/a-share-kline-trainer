@@ -5,18 +5,29 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { startTrainerServer } from '../../server/dist/index.js'
-import { stageHistoryImport, applyPendingHistoryAtBoot } from '../../desktop/dist/mig-import.js'
 
+const root = resolve('.')
+const evidence = join(root, 'docs/verification/2026-10/BUILDER-ACCEPT-01')
+// 守卫先于任何副作用（不建 .runs/、不启动 Electron 或本地服务）：
+// docs/verification/ 是只留本机的过程文件（不入库、不推送），干净检出没有。
+// 本脚本的产出是验收结论，缺证据时必须显式失败，不得静默跳过或以 exit 0 结束。
+if (!existsSync(evidence)) {
+  console.error('缺少验收证据目录：' + evidence)
+  console.error('docs/verification/ 只留本机（过程文件不入库、不推送），干净检出没有该目录。')
+  console.error('缺证据不得当作通过：本次以非零退出码结束，未产生任何副作用。')
+  process.exit(1)
+}
+// 依赖构建产物的模块放在守卫之后加载，干净检出缺证据时才能给出上面这条原因。
+const { startTrainerServer } = await import('../../server/dist/index.js')
+const { stageHistoryImport, applyPendingHistoryAtBoot } = await import('../../desktop/dist/mig-import.js')
 const require = createRequire(import.meta.url)
 const { buildHistoryPackage } = require('../../tools/migrate-v127/dist/migrate-v127/export-v127.cjs')
-const root = resolve('.')
 const oldRoot = resolve(process.argv[2])
 const tdxRoot = resolve(process.argv[3])
-const evidence = join(root, 'docs/verification/2026-10/BUILDER-ACCEPT-01')
 const workspace = await mkdtemp(join(root, '.runs/history-v127-'))
 const oldData = join(workspace, 'old-data')
 const newData = join(workspace, 'new-data')

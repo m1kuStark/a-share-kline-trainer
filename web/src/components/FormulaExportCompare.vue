@@ -6,6 +6,7 @@ import { chartMacd } from '../indicators'
 import { STUDIO_LIMIT } from '../formulaStudio'
 import { compareScreenExport, decodeScreenExport, MAX_EXPORT_BYTES, parseScreenExport, printedDifference,
   type Comparison, type DifferenceKind, type ExportBasis, type ExportDraft, type ScreenExport } from '../nativeExportComparison'
+import { displayError } from '../errorText'
 import FormulaPlotPreview from './FormulaPlotPreview.vue'
 
 const props=defineProps<{draft:ExportDraft;placement:'main'|'sub'}>()
@@ -22,7 +23,7 @@ watch(()=>props.draft,resetConfirmation,{flush:'sync'})
 watch(()=>[basis.code,basis.market,basis.terminalVersion,basis.period,basis.adjustment,basis.seed,basis.nativeParameters,basis.digits,basis.flagMode],resetConfirmation,{flush:'sync'})
 watch(()=>basis.confirmed,invalidate,{flush:'sync'})
 function clear(){++readId;++accessId;invalidate();open.value=false;file.value=null;Object.assign(basis,freshBasis())}
-function message(e:unknown){return e instanceof Error?e.message:'无法读取或核对文件。'}
+function message(e:unknown){return displayError(e,'无法读取或核对文件。')}
 async function noActiveTraining(){
   // A stalled local request must not keep the last permission alive indefinitely.
   const controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),2500)
@@ -91,7 +92,7 @@ const flagToday=computed(()=>{const f=file.value,r=result.value,i=index.value;re
       <label class="picker"><span>同次屏幕导出</span><input type="file" accept=".txt,.tsv,text/plain" aria-label="导出文件" @change="readInput" /></label>
       <p v-if="!file" class="note">选择含「时间、开盘、最高、最低、收盘、成交量」和「公式名.输出名」的通达信制表符文本（UTF-8 / GB 系列）。不选择安装目录。</p>
       <template v-if="file">
-        <div class="source-tag"><strong>{{ file.code }}</strong><span>{{ file.bars[0].date }} 至 {{ file.bars.at(-1)?.date }} · {{ file.bars.length }} 根</span><button v-if="result" type="button" class="ghost-button" :aria-expanded="editingBasis" @click="editingBasis=!editingBasis">{{editingBasis?'收起口径':'查看口径'}}</button></div>
+        <div class="source-tag"><strong>{{ file.code }}</strong><span>{{ file.bars[0].date }} 至 {{ file.bars.at(-1)?.date }} · {{ file.bars.length }} 根</span><button v-if="result" type="button" class="ghost-button" :aria-expanded="editingBasis" @click="editingBasis=!editingBasis">{{editingBasis?'收起对照依据':'查看对照依据'}}</button></div>
         <form v-if="!result || editingBasis" class="basis" @submit.prevent="compare">
           <p>对照通达信当时的界面填写。六位代码不代表交易所；只核对量价时可不选市场。导出不记录终端版本、复权、参数或暖机历史；若首柱之前还有参与计算的行情，请重新导出，不从中段开始比。</p>
           <div class="fields"><label>证券代码<input v-model="basis.code" aria-label="原生证券代码" maxlength="6" placeholder="按终端核对" /></label>
@@ -102,9 +103,9 @@ const flagToday=computed(()=>{const f=file.value,r=result.value,i=index.value;re
             <label>暖机首日<input type="date" aria-label="原生起算日" v-model="basis.seed" /></label>
             <label>终端参数<input v-model="basis.nativeParameters" aria-label="原生参数" placeholder="无 或 N=5,M=10" /></label>
             <label>打印小数位<select v-model="basis.digits" aria-label="输出小数位"><option value="">未确认</option><option v-for="d in 7" :key="d" :value="String(d-1)">{{ d-1 }} 位</option></select></label></div>
-          <label class="flag">无名列<select v-model="basis.flagMode" aria-label="无名列口径"><option value="none">不判断条件日期</option><option value="stickline">已核对：每列对应一条 STICKLINE 条件，按日期合并</option></select></label>
-          <label class="confirm"><input type="checkbox" v-model="basis.confirmed" />已核对原式、上述口径及成交量单位（股）；终端从本表第一根起算。</label>
-          <button class="trade-action buy" type="submit" :disabled="!basis.confirmed || pending">开始逐柱对照</button>
+          <label class="flag">无名列<select v-model="basis.flagMode" aria-label="无名列处理方式"><option value="none">不判断条件日期</option><option value="stickline">已核对：每列对应一条 STICKLINE 条件，按日期合并</option></select></label>
+          <label class="confirm"><input type="checkbox" v-model="basis.confirmed" />已核对原式、上述设置及成交量单位（股）；终端从本表第一根起算。</label>
+          <button class="primary-action" type="submit" :disabled="!basis.confirmed || pending">开始逐柱对照</button>
         </form>
       </template>
       <p v-if="error" class="error-text" role="alert">{{ error }}</p>

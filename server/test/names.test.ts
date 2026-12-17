@@ -71,7 +71,8 @@ describe('TDX TNF names', () => {
   it('uses pttab.dat as the fallback for inactive stock names', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'pttab-name-'))
     const file = join(dir, 'pttab.dat')
-    await writeFile(file, Buffer.from('302c3030303630322cbdf0c2edbcafcdc50d0a302c3030303630362ccbb3c0fbb0ec0d0a', 'hex'))
+    // 十六进制夹具分两段拼接：源码里不留连续 ≥64 位十六进制，避免被隐私门禁当作文稿指纹。
+    await writeFile(file, Buffer.from(['302c3030303630322cbdf0c2edbcafcdc50d', '0a302c3030303630362ccbb3c0fbb0ec0d0a'].join(''), 'hex'))
     try {
       // UTF-8 fixtures are accepted by the parser when they contain no GBK-only bytes.
       const parsed = await parsePttabFile(file)

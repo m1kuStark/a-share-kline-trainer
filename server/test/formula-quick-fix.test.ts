@@ -239,3 +239,12 @@ describe('formula quick fix · 幂等', () => {
     expect(byId(fixed, 'glued-statements')).toEqual([])
   })
 })
+
+it('共用分区扫描后只替换注释外的逗号，保持 CRLF 与字符串原样', () => {
+  const source = "A:'，'; {；\r\n（）} B:MA(C，5); // ，"
+  const at = source.indexOf('，5')
+  const fixes = formulaQuickFixes(source)
+  expect(fixes).toHaveLength(1)
+  expect(fixes[0]).toMatchObject({ id: 'fullwidth-comma', from: at, to: at + 1, replaceWith: ',' })
+  expect(applyFormulaQuickFix(source, fixes[0]!)).toBe(source.replace('，5', ',5'))
+})

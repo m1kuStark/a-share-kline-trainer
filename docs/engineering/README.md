@@ -4,6 +4,7 @@
 - [提交规范](commit-convention.md)：Conventional Commits、Task trailer、示例与豁免。
 - [CI 门禁](ci.md)：本地 hooks、PR 必需检查、发布门禁与失败处理。
 - [隐私门禁](privacy-gate.md)：私有公式内容不入库/不推送的边界、忽略规则、推送前扫描与截图纪律。
+- [隐私门禁扫描细则](privacy-gate-scanning.md)：路径级增量检查、二进制内容扫描、指纹边界、CI 接线与自测。
 - [发布与版本](release.md)：稳定/预览通道、签名 tag、发布检查清单与回滚。
 - [渐进读取](reading.md)：规则继承、模块索引、上下文预算。
 - [文档更新](documentation.md)：任务、证据与状态的责任和命令。
@@ -17,7 +18,7 @@
 - [产品开发分工](product-development.md)：ORCH关闭后的产品主线、任务基线核对与GLM完整接线职责。
 - [Worker Contract](worker-contract.md)：v1合同、压缩证据报告和控制层历史；[实施计划](../proposals/adaptive-model-routing.md)。
 - [Z code CLI经验](zcode-cli.md)：实际参数、完成通知、限流与输出预算。
-- [Codex CLI经验](codex-cli.md)：GPT 会话中枢桥的实测契约（会话续接、写入者锁、缓存命中）与 run_codex.py 用法。
+- [Codex CLI经验](codex-cli.md)：GPT 会话中枢桥的实测契约（会话续接、写入者锁、缓存命中、Windows 沙箱的 Git 元数据 Deny、强制安全口径与风险功能判定）与 run_codex.py 用法。
 - [GLM任务看板](glm-observability.md)：用户可见的后台任务、实时活动与独立验收状态。
 - [派发工具用量与能力改进](../proposals/delegate-usage-and-capacity.md)：原生会话统计、官方额度与桌面快照已交付；自动会话策略和多模态接线仍属后续候选。
 - [录制实施](recording-delivery.md)与[共享合同](recording-contract.md)：本批分工、接口和验收边界。

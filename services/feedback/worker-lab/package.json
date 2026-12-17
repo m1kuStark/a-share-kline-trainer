@@ -1,0 +1,13 @@
+{
+  "name": "trainer-feedback-worker-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test relay.test.mjs github-app.test.mjs bundle.test.mjs",
+    "bundle": "node bundle.mjs",
+    "test:ui": "node --test trainer.test.mjs"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261208.1"
+  }
+}

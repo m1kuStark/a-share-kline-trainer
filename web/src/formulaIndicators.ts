@@ -1,4 +1,6 @@
-import { plotTimestamp, type PlotLine, type PlotDrawing } from './formulaPlot'
+import { readableCause } from './formula-engine/native/diagnostics'
+import { plotOutputColors, plotTimestamp, type PlotLine, type PlotDrawing, type PlotStyle } from './formulaPlot'
+import { MAX_VISIBLE_BARS } from './chartNavigation'
 import type { Bar, FormulaView, Timeframe, TrainingMeta } from './api'
 import type { AuxiliaryFormula, FormulaEvaluationOptions } from './formula-engine/crossPeriod'
 import { FormulaEngine } from './formula-engine/FormulaEngine'
@@ -22,6 +24,9 @@ export interface FormulaChartRender {
   lines: FormulaChartLine[]
   drawings: PlotDrawing[]
   warnings: string[]
+  /** V14-FORMULA-10：本机取不到的专有数据调用（按行提示；这些行整行留空，其余语句照常出图）。 */
+  diagnostics?: import('./api').FormulaDiagnostic[]
+  unsupported?: import('./api').FormulaUnsupportedCall[]
   futureFunctions: string[]
   /** 人话错误（上下文缺失/语法/运行期）；有错误时本公式不渲染线条但不影响其他公式 */
   error: string | null
@@ -62,6 +67,18 @@ export interface EvaluateFormulaChartInput {
   stockContext?: FormulaStockContext | null
   /** A response for this step was received but its code or venue contradicted the chart. */
   rejectedStockIdentity?: boolean
+  /**
+   * V14-FORMULA-12：本机财务值、板块名称与跨品种日线（由 /api/formulas/chart-sources 下发）。
+   * 缺省＝不注入：相关函数按引擎口径如实报缺。
+   */
+  dataSources?: FormulaChartDataSources
+}
+
+/** 训练图公式可用的本机数据源（引擎注入点）。 */
+export interface FormulaChartDataSources {
+  financeValue?: (id: number) => number | undefined
+  blockNames?: readonly string[]
+  crossSymbolBars?: (symbol: string, market?: string) => MarketData[] | undefined
 }
 
 /** 图表 KLineData timestamp 约定：UTC 午夜（KlineChart dateTimestamp 同源）；月键缺日按 01 补。
@@ -99,7 +116,7 @@ function humanizeFormulaError(name: string, failure: unknown, rejectedStockIdent
     }
     return '公式「' + name + '」求值失败：' + CONTEXT_MISSING_TEXT
   }
-  return '公式「' + name + '」求值失败：' + raw
+  return '公式「' + name + '」求值失败：' + readableCause(raw)
 }
 
 /**
@@ -120,7 +137,7 @@ export function evaluateFormulaChart(input: EvaluateFormulaChartInput): FormulaC
   const renders: FormulaChartRender[] = []
   for (const formula of formulas) {
     const futureFunctions = safeFutureFunctions(formula.source)
-    const options = { ...buildOptions(auxiliaryFormulas,input.stockContext ?? null,input.timeframe),
+    const options = { ...buildOptions(auxiliaryFormulas,input.stockContext ?? null,input.timeframe,input.dataSources),
       parameters:formula.parameters, dialect:formula.dialect, contextMode:input.contextMode }
     const inspect = (failure?: unknown) => engine.inspectDependencies(formula.source,options,failure,marketData.at(-1))
     if (marketData.length === 0) {
@@ -130,21 +147,96 @@ export function evaluateFormulaChart(input: EvaluateFormulaChartInput): FormulaC
     try {
       const result = engine.evaluate(formula.source, marketData, options)
       const {outputs, drawings, warnings} = engine.projectPlot(result, timestamps, timestamps.length)
+      // V14-FORMULA-10：本机取不到的专有数据调用按行提示（这些行留空，其余语句照常出图）。
+      for (const note of unsupportedWarningsOf(result, engine.lastRun?.diagnostics)) warnings.push(note)
+      const unsupported = unsupportedCallsOf(result)
       if (input.publishedLabelOnly && (input.timeframe === '1W' || input.timeframe === '1M')) warnings.push(`日期字段按已披露的${input.timeframe === '1W' ? '周' : '月'}标签计算，不提供该柱末交易日`)
       const lines: FormulaChartLine[] = outputs.map(output => ({ name:output.name, style:output.style,
         points:timestamps.map((timestamp,i)=>({timestamp, value:output.data[i]})) }))
-      renders.push({ id:formula.id, name:formula.name, placement:formula.placement, lines, drawings, warnings, futureFunctions, dependencies:inspect(), error:null })
+      renders.push({ id:formula.id, name:formula.name, placement:formula.placement, lines, drawings, warnings, unsupported, diagnostics: engine.lastRun?.diagnostics, futureFunctions, dependencies:inspect(), error:null })
     } catch (failure) {
-      renders.push({ id: formula.id, name: formula.name, placement: formula.placement, lines: [], drawings: [], warnings: [], futureFunctions, error: humanizeFormulaError(formula.name, failure, input.rejectedStockIdentity), dependencies:inspect(failure) })
+      const diagnostics = engine.lastRun?.diagnostics
+      const syntax = diagnostics?.find(d => d.severity === 'error' && d.code === 'SYN001')
+      renders.push({ id: formula.id, name: formula.name, placement: formula.placement, lines: [], drawings: [],
+        warnings: unsupportedWarningsOf(failure, diagnostics), unsupported: unsupportedCallsOf(failure), diagnostics, futureFunctions,
+        error: humanizeFormulaError(formula.name, syntax?.message ?? failure, input.rejectedStockIdentity), dependencies: inspect(failure) })
     }
   }
   return renders
 }
 
-function buildOptions(auxiliaryFormulas: Record<string, AuxiliaryFormula>, stockContext: FormulaStockContext | null, seriesTimeframe?: Timeframe): FormulaEvaluationOptions {
+function buildOptions(auxiliaryFormulas: Record<string, AuxiliaryFormula>, stockContext: FormulaStockContext | null, seriesTimeframe?: Timeframe, dataSources?: FormulaChartDataSources): FormulaEvaluationOptions {
   const options: FormulaEvaluationOptions = { auxiliaryFormulas, seriesTimeframe }
   if (stockContext) options.stockContext = stockContext
+  // V14-FORMULA-12：本机财务/板块/跨品种数据源；现势数据闸门仍由引擎按 contextMode 施加。
+  if (dataSources?.financeValue) options.financeValue = dataSources.financeValue
+  if (dataSources?.blockNames) options.blockNames = dataSources.blockNames
+  if (dataSources?.crossSymbolBars) options.crossSymbolBars = dataSources.crossSymbolBars
   return options
+}
+
+/**
+ * V14-FORMULA-12：把 /api/formulas/chart-sources 的响应装成引擎注入点（纯函数，可单测）。
+ * 跨品种序列按标签空间日期换算成本地午夜时间戳，与主图 bars 同一口径，引擎才能按日历日同轴对齐。
+ */
+export function chartSourceProviders(payload: import('./api').FormulaChartSourcesPayload): FormulaChartDataSources {
+  const finance = new Map(payload.finance.map(item => [item.id, item.value]))
+  const series = new Map(payload.crossSymbol.map(entry => [entry.symbol + '|' + (entry.market ?? ''), entry]))
+  const sources: FormulaChartDataSources = {}
+  if (payload.finance.length > 0) {
+    sources.financeValue = (id: number) => finance.get(id) ?? undefined
+  }
+  if (payload.blockNames) sources.blockNames = payload.blockNames
+  if (payload.crossSymbol.length > 0) {
+    // 仅在本次响应内共享只读转换结果；下一根、切周期或切股不会复用旧行情。
+    const converted = new Map<typeof payload.crossSymbol[number], MarketData[]>()
+    sources.crossSymbolBars = (symbol: string, market?: string) => {
+      const entry = series.get(symbol + '|' + (market ?? '')) ?? series.get(symbol + '|')
+      if (!entry) return undefined
+      if (entry.error) throw new Error(entry.error)
+      if (!entry.bars) return undefined
+      const hit = converted.get(entry)
+      if (hit) return hit
+      const bars = entry.bars.map(bar => ({
+        timestamp: formulaDayTime(bar.date),
+        open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume,
+        ...(bar.amount === null ? {} : { amount: bar.amount }),
+      }))
+      converted.set(entry, bars)
+      return bars
+    }
+  }
+  return sources
+}
+
+/** V14-FORMULA-10：本机取不到的专有数据调用 → 原始按行提示（界面按行定位用；与服务端 evaluate 的口径一致）。 */
+export function unsupportedCallsOf(result: unknown): import('./api').FormulaUnsupportedCall[] {
+  const items = (result as { unsupported?: import('./api').FormulaUnsupportedCall[] } | null)?.unsupported ?? []
+  return items.map(item => ({
+    name: item.name, line: item.line ?? null, column: item.column ?? null, reason: item.reason,
+    ...(item.kind ? { kind: item.kind } : {}),
+    ...(item.upstreamLine === undefined ? {} : { upstreamLine: item.upstreamLine }),
+  }))
+}
+
+/**
+ * V14-FORMULA-CTX-01：单条按行提示的人话文案（三种原因各说各的；与服务端 evaluate.ts 的同名函数同口径，
+ * 跨构建边界不能共用源码，两处必须一起改）。
+ */
+export function unsupportedWarningText(item: import('./api').FormulaUnsupportedCall): string {
+  const at = item.line === null ? '' : `第 ${item.line} 行${item.column === null ? '' : `第 ${item.column} 列`}：`
+  if (item.kind === 'downstream') return `${at}${item.name} ${item.reason}；这一行跟着留空。`
+  if (item.kind === 'runtime') return `${at}${item.name} 计算出错（${item.reason}）；这一行已留空，其余语句照常计算。`
+  return `${at}${item.name} 不支持（${item.reason}）；这一行不生效、已留空，可以删掉或注释掉。`
+}
+
+/** V14-FORMULA-10：按行提示文案（与服务端 evaluate 的口径一致）。 */
+export function unsupportedWarningsOf(result: unknown, diagnostics: readonly import('./api').FormulaDiagnostic[] = []): string[] {
+  const retained = diagnostics.filter(d => d.code === 'DATA101' && d.severity === 'info')
+  return unsupportedCallsOf(result).map(item => {
+    const notice = retained.find(d => d.evidence === item.name && d.span.start.line === item.line && d.span.start.column === item.column)
+    return notice ? notice.message + notice.fix : unsupportedWarningText(item)
+  })
 }
 
 function safeFutureFunctions(source: string): string[] {
@@ -202,4 +294,213 @@ export function formulaChartStatus(renders: ReadonlyArray<FormulaChartRender>): 
   const notes = [...new Set(renders.flatMap(r => r.warnings ?? []))]
   if (future.size > 0) notes.unshift('公式未来函数：' + [...future].join('、') + '（允许使用，图表标记）')
   return [...errors, ...notes].join('；')
+}
+
+
+// ===== V14-PREVIEW-03：独立预览悬浮窗接入图表 =====
+// 悬浮窗只读取数（V14-PREVIEW-02 的两个客户端函数），不读写训练状态、不发训练事件。
+// 本节只放可单测的纯函数：日期键对齐、同屏上限、输出图例、证券解析与图表挂载数据。
+
+/**
+ * 悬浮窗键盘只响应导航类动作。
+ * 不含推进、买卖、撤销重做或删除画线；[ / ] 切周期复用训练页 cycleDirection，单独处理。
+ */
+export const PREVIEW_NAVIGATION_ACTIONS = [
+  'zoomIn', 'zoomOut', 'crosshairLeft', 'crosshairRight', 'panLeft', 'panRight', 'resetView',
+] as const
+export type PreviewNavigationAction = typeof PREVIEW_NAVIGATION_ACTIONS[number]
+
+export interface PreviewSeriesAlignment {
+  /** 日期键一一对应：可以把公式结果叠加到 K 线上 */
+  aligned: boolean
+  /** 任一侧被裁短（行情窗口裁切或公式轴截断）：必须在界面上明示 */
+  truncated: boolean
+  /** 不能对齐时的原因（中文，直接显示在悬浮窗内）；对齐时为 null */
+  reason: string | null
+  /** 对齐用的日期键（aligned 为 true 时与行情同序同长） */
+  dates: string[]
+}
+
+/**
+ * 两路数据按日期键对齐（V14-PREVIEW-03）。
+ * 公式结果的 axis.dates[i] 必须与行情 bars[i].date 一一对应后才允许绘制；
+ * 长度或日期序列不一致时只报原因、不返回可绘制的数据，绝不错位绘制。
+ */
+export function alignPreviewSeries(input: {
+  barDates: readonly string[]
+  axisDates: readonly string[]
+  barsTruncated?: boolean
+  axisTruncated?: boolean
+}): PreviewSeriesAlignment {
+  const barDates = input.barDates
+  const axisDates = input.axisDates
+  const truncated = input.barsTruncated === true || input.axisTruncated === true
+  if (barDates.length !== axisDates.length) {
+    return {
+      aligned: false,
+      truncated,
+      reason: `行情与公式结果的日期序列长度不一致（行情 ${barDates.length} 根 / 公式 ${axisDates.length} 根），已停止叠加绘制`,
+      dates: [],
+    }
+  }
+  const mismatch = barDates.findIndex((date, index) => date !== axisDates[index])
+  if (mismatch >= 0) {
+    return {
+      aligned: false,
+      truncated,
+      reason: `第 ${mismatch + 1} 根的日期键不一致（行情 ${barDates[mismatch]} / 公式 ${axisDates[mismatch]}），已停止叠加绘制`,
+      dates: [],
+    }
+  }
+  return { aligned: true, truncated, reason: null, dates: [...barDates] }
+}
+
+/** 悬浮窗初始显示根数：沿用训练行情区的默认根数（同屏上限另取 MAX_VISIBLE_BARS）。 */
+const PREVIEW_INITIAL_BARS = 150
+
+export interface PreviewVisibleBars {
+  /** 初始同屏根数 */
+  initial: number
+  /** 同屏上限（训练行情区的常量，不另造） */
+  max: number
+}
+
+/** 同屏上限复用训练常量 MAX_VISIBLE_BARS；全历史一次性喂入，同屏仍受上限约束。 */
+export function previewVisibleBars(totalBars: number): PreviewVisibleBars {
+  const total = Number.isFinite(totalBars) && totalBars > 0 ? Math.floor(totalBars) : 0
+  const max = Math.min(MAX_VISIBLE_BARS, total)
+  const initial = Math.min(PREVIEW_INITIAL_BARS, Math.max(max, 1))
+  return { initial, max }
+}
+
+/** 周/月聚合的日期键与服务器 aggregateBars 同一规则：周取周一、月取 YYYY-MM。 */
+function previewAggregateKey(date: string, timeframe: Timeframe): string {
+  if (timeframe === '1M') return date.slice(0, 7)
+  const day = new Date(date + 'T00:00:00Z')
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7))
+  return day.toISOString().slice(0, 10)
+}
+
+/**
+ * 独立预览窗内的周/月聚合（V14-PREVIEW-MERGE-01，用户 2026-12-08 拍板）：
+ * 行情只取完整日线一次，周/月由它在窗内现场聚合，不再回到「独立全历史聚合」那条数据路。
+ * 开盘取首根、高取最高、低取最低、收取末根、量额相加——与服务器 aggregateBars 同规则，
+ * 日期键（周一 / YYYY-MM）也相同，求值轴按同一键逐根对齐。
+ */
+export function aggregatePreviewBars(bars: readonly Bar[], timeframe: Timeframe): Bar[] {
+  if (timeframe === '1D') return bars.map(bar => ({ ...bar }))
+  const groups = new Map<string, Bar[]>()
+  for (const bar of bars) {
+    const key = previewAggregateKey(bar.date, timeframe)
+    const group = groups.get(key)
+    if (group) group.push(bar)
+    else groups.set(key, [bar])
+  }
+  return [...groups.entries()].map(([date, group]) => ({
+    date,
+    open: group[0].open,
+    high: Math.max(...group.map(bar => bar.high)),
+    low: Math.min(...group.map(bar => bar.low)),
+    close: group[group.length - 1].close,
+    volume: group.reduce((sum, bar) => sum + bar.volume, 0),
+    amount: group.reduce((sum, bar) => sum + bar.amount, 0),
+  }))
+}
+
+export interface PreviewOutputLegendItem {
+  name: string
+  color: string
+  directionColors: readonly [string, string] | null
+  hidden: boolean
+  /** 末值（最近一个有值的位置），没有可绘制的值时为 null */
+  value: string | null
+}
+
+/**
+ * 悬浮窗内的输出图例：每条输出都给颜色与名称（不得只显示第一条）。
+ * 取色与画笔同源（plotOutputColors），逐根按涨跌着色的输出给涨/跌双色。
+ */
+export function previewOutputLegend(
+  outputs: readonly { name: string; style?: PlotStyle; data: readonly (number | null)[] }[],
+): PreviewOutputLegendItem[] {
+  return outputs.map((output, index) => {
+    const painted = plotOutputColors(output.style, index)
+    let last: number | null = null
+    for (let i = output.data.length - 1; i >= 0; i--) {
+      const value = output.data[i]
+      if (value !== null && value !== undefined && Number.isFinite(value)) { last = value; break }
+    }
+    return {
+      name: output.name,
+      color: painted.color,
+      directionColors: painted.directionColors,
+      hidden: output.style?.hidden === true,
+      value: last === null ? null : last.toFixed(3),
+    }
+  })
+}
+
+export interface PreviewSecurity {
+  code: string
+  name: string
+}
+
+/**
+ * 证券输入的解析：优先取当前高亮的检索候选；未选中候选时允许直接回车 6 位代码；
+ * 两者都不成立时返回 null（不得擅自启动预览）。
+ */
+export function resolvePreviewSecurity(input: {
+  query: string
+  candidates: readonly { code: string; name: string }[]
+  highlighted?: number
+}): PreviewSecurity | null {
+  const query = input.query.trim()
+  const candidates = input.candidates
+  const highlighted = input.highlighted ?? -1
+  if (highlighted >= 0 && highlighted < candidates.length) {
+    const picked = candidates[highlighted]!
+    return { code: picked.code, name: picked.name }
+  }
+  if (/^\d{6}$/.test(query)) {
+    return { code: query, name: candidates.find(item => item.code === query)?.name ?? '' }
+  }
+  return null
+}
+
+export interface PreviewRenderInput {
+  id: number
+  name: string
+  placement: 'main' | 'sub'
+  /** 与行情同序的日期键（已对齐） */
+  dates: readonly string[]
+  outputs: readonly { name: string; style?: PlotStyle; data: readonly (number | null)[] }[]
+  drawings: readonly PlotDrawing[]
+  warnings?: readonly string[]
+  futureFunctions?: readonly string[]
+  dependencies?: import('./formula-engine/capabilities').DependencyReport
+  error?: string | null
+}
+
+/**
+ * 把独立预览的求值结果装配成图表挂载数据（与训练页同一挂载结构）。
+ * 主图公式挂 candle_pane，副图公式自建窗格——悬浮窗与训练行情区同构。
+ */
+export function previewFormulaRender(input: PreviewRenderInput): FormulaChartRender[] {
+  const timestamps = input.dates.map(date => plotTimestamp(date))
+  const lines: FormulaChartLine[] = input.outputs.map(output => ({
+    name: output.name,
+    ...(output.style ? { style: output.style } : {}),
+    points: timestamps.map((timestamp, index) => ({ timestamp, value: output.data[index] ?? null })),
+  }))
+  return [{
+    id: input.id,
+    name: input.name,
+    placement: input.placement,
+    lines,
+    drawings: [...input.drawings],
+    warnings: [...(input.warnings ?? [])],
+    futureFunctions: [...(input.futureFunctions ?? [])],
+    ...(input.dependencies ? { dependencies: input.dependencies } : {}),
+    error: input.error ?? null,
+  }]
 }

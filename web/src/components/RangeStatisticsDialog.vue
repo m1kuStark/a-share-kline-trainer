@@ -54,5 +54,5 @@ dl > div { display: flex; justify-content: space-between; gap: 8px; }
 dt { color: var(--text-secondary, #64748b); }
 dd { margin: 0; white-space: nowrap; text-align: right; }
 dd small { display: block; color: var(--text-secondary, #64748b); font-size: 9px; }
-.up { color: #ef4444; } .down { color: #16a34a; } .flat { color: var(--text-secondary, #64748b); }
+.up { color: var(--color-up-chart, #ef4444); } .down { color: var(--color-down-chart, #16a34a); } .flat { color: var(--text-secondary, #64748b); }
 </style>

@@ -20,7 +20,13 @@ it('evaluates default and temporary numeric parameters without changing later ev
   expect(preview.outputs[0].data).toEqual([NaN, 12, 18, 26])
   expect(engine.evaluate(source, bars, { parameters: definitions }).outputs).toEqual(original.outputs)
   expect(engine.evaluate('MID:MA(CLOSE,3);', bars).outputs).toEqual(original.outputs)
-  expect(() => engine.evaluate(source, bars)).toThrow(/Undefined identifier: n/)
+  // 未绑定参数时这一行整段留空并按行说明「未定义」——不得套用缺省值或返回假值。
+  const unbound = engine.evaluate(source, bars)
+  expect(unbound.outputs[0].data.every(value => Number.isNaN(value)), '未绑定参数应整行留空').toBe(true)
+  expect(unbound.unsupported?.map(item => item.name)).toEqual(['MID'])
+  expect(unbound.unsupported?.[0].kind).toBe('runtime')
+  expect(unbound.unsupported?.[0].reason).toMatch(/未定义/)
+  expect(unbound.unsupported?.[0].reason).toMatch(/\bn\b/)
   expect(original.variables).not.toHaveProperty('N')
   expect(preview.variables).not.toHaveProperty('n')
   expect(range.defaultValue).toBe(3)
@@ -72,6 +78,35 @@ it('rejects invalid definitions and overrides before executing the formula', () 
   }
 })
 
+it('accepts Chinese parameter names while keeping leading-digit and system-name rejections', () => {
+  const engine = new FormulaEngine()
+  const chinese = Object.freeze([{ name: '周期', min: 2, max: 60, defaultValue: 3 }])
+  expect(engine.evaluate('MID:MA(CLOSE,周期);', bars, { parameters: chinese }).outputs[0].data).toEqual([NaN, NaN, 46 / 3, 22])
+  expect(engine.evaluate('MID:MA(CLOSE,周期);', bars, {
+    parameters: chinese, parameterOverrides: { 周期: 2 },
+  }).outputs[0].data).toEqual([NaN, 12, 18, 26])
+  // 字母、数字与汉字可混排；下划线仍可用（既有口径未收紧）。
+  for (const name of ['均线周期', '周期N', 'N周期2', '_周期', '参数_A1']) {
+    expect(() => engine.evaluate('A:CLOSE*2;', bars, { parameters: [{ ...range, name }] }), name).not.toThrow()
+  }
+  // 首字符不能是数字（含全角数字）；空格与符号仍拒绝。
+  for (const name of ['1周期', '9', '0N', '１周期', '周期 1', '周期-1', '周期.1']) {
+    expect(() => engine.evaluate(source, bars, { parameters: [{ ...range, name }] }), name).toThrow(/标识符/)
+  }
+  // 系统函数、内置指标与本机取不到的通达信函数名一律保留。
+  for (const name of ['MA', 'KDJ', 'MACD', 'CLOSE', 'DYNAINFO', 'FROMOPEN', 'ZSBLOCK', 'HY_INDEXADV', 'INDEXC', 'INSUM', 'FINVALUE']) {
+    expect(() => engine.evaluate(source, bars, { parameters: [{ ...range, name }] }), name).toThrow(/保留名称/)
+  }
+  // 既有校验不因汉字放宽：重复、与源码同名、上下限与缺省值范围。
+  expect(() => engine.evaluate(source, bars, { parameters: [chinese[0], { ...chinese[0] }] })).toThrow(/重复/)
+  expect(() => engine.evaluate('周期:=2; A:周期;', bars, { parameters: chinese })).toThrow(/已在源码中定义/)
+  expect(() => engine.evaluate('MID:MA(CLOSE,周期);', bars, { parameters: [{ ...chinese[0], min: 70 }] })).toThrow(/最小值.*最大值/)
+  expect(() => engine.evaluate('MID:MA(CLOSE,周期);', bars, { parameters: [{ ...chinese[0], defaultValue: 61 }] })).toThrow(/缺省值.*范围/)
+  expect(() => engine.evaluate('MID:MA(CLOSE,周期);', bars, {
+    parameters: chinese, parameterOverrides: { 周期: 61 },
+  })).toThrow(/试算值.*范围/)
+})
+
 it('does not inherit caller parameters when evaluating auxiliary formulas', () => {
   const engine = new FormulaEngine()
   const options = { parameters: definitions, parameterOverrides: { N: 2 } }
@@ -79,9 +114,14 @@ it('does not inherit caller parameters when evaluating auxiliary formulas', () =
     ...options, auxiliaryFormulas: { PHELP: 'B:7;' },
   })
   expect(result.outputs.map(line => line.data)).toEqual([[2, 2, 2, 2], [7, 7, 7, 7]])
-  expect(() => engine.evaluate('B:"PHELP.B#WEEK";', bars, {
+  // 辅助公式不继承调用方的参数：辅助里的 N 未定义 → 该行留空并按行说明，不得借用调用方的 N。
+  const inherited = engine.evaluate('B:"PHELP.B#WEEK";', bars, {
     ...options, auxiliaryFormulas: { PHELP: 'B:N;' },
-  })).toThrow(/Undefined identifier: N/)
+  })
+  expect(inherited.outputs[0].data.every(value => Number.isNaN(value)), '辅助公式不得借用调用方参数').toBe(true)
+  expect(inherited.unsupported?.length ?? 0).toBeGreaterThan(0)
+  expect(inherited.unsupported?.every(item => item.kind === 'runtime')).toBe(true)
+  expect(inherited.unsupported?.every(item => /未定义/.test(item.reason) && /\bN\b/.test(item.reason))).toBe(true)
 })
 
 it('rejects nonpositive or fractional named MA periods in validation and evaluation', () => {

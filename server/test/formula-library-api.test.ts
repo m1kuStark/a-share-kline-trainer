@@ -141,6 +141,39 @@ describe('M9-04A 公式库 API（CRUD/validate/evaluate，只读）', () => {
     }
   })
 
+  it('校验与保存不再返回方言体检，旧方言值原样保留', async () => {
+    const { root, config, database } = await fixture()
+    const app = await createApp(config, database)
+    try {
+      const source = 'A:PERIOD=5;'
+      const validated = await app.inject({ method: 'POST', url: '/api/formulas/validate', payload: { source } })
+      expect(validated.statusCode).toBe(200)
+      expect(validated.json()).not.toHaveProperty('dialectHints')
+      expect(validated.json()).toMatchObject({ ok: true, warnings: [] })
+
+      const dialect = 'tdx-a-share-v1'
+      const created = await app.inject({ method: 'POST', url: '/api/formulas', payload: { name: 'TEST_PERIOD', source, dialect } })
+      expect(created.statusCode).toBe(201)
+      expect(created.json()).toMatchObject({ dialect, warnings: [] })
+      expect(created.json()).not.toHaveProperty('dialectHints')
+      const { id } = created.json()
+      const description = '备注'
+      const revisedSource = 'A:PERIOD=6;'
+      for (const payload of [{ description }, { source: revisedSource }]) {
+        const updated = await app.inject({ method: 'PUT', url: `/api/formulas/${id}`, payload })
+        expect(updated.statusCode).toBe(200)
+        expect(updated.json()).toMatchObject({ ...payload, dialect, warnings: [] })
+        expect(updated.json()).not.toHaveProperty('dialectHints')
+      }
+      const list = await app.inject({ method: 'GET', url: '/api/formulas' })
+      expect(list.json().formulas).toMatchObject([{ id, source: revisedSource, description, dialect }])
+    } finally {
+      await app.close()
+      database.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('validate：合法/未来函数/语法错误/空源码 400', async () => {
     const { root, config, database } = await fixture()
     const app = await createApp(config, database)

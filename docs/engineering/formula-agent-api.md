@@ -19,9 +19,18 @@
 
 ### POST /api/formulas/validate
 
-请求例：`{"source":"MID:MA(CLOSE,N);","parameters":[{"name":"N","min":2,"max":60,"defaultValue":3}]}`。`source` 是不超过 20000 字符的非空字符串，`parameters`、`dialect` 可选；版本未知返回 400，校验本身不需要行情。用参数时不需要把缺省值写进源码。只读校验不替代保存时的旧参数引用检查。换行只是布局，报错位置仍指原文；`ok:true` 不证明库里存在被点名的辅助定义，也不证明训练已披露所需数据。
+请求例：`{"source":"MID:MA(CLOSE,N);","parameters":[{"name":"N","min":2,"max":60,"defaultValue":3}]}`。`source` 是不超过 20000 字符的非空字符串，`parameters`、`dialect` 可选。`dialect` 是旧库兼容字段，界面不再提供选择，省略时使用默认方言。版本未知返回 400，校验本身不需要行情。用参数时不需要把缺省值写进源码。只读校验不替代保存时的旧参数引用检查。换行只是布局，报错位置仍指原文；`ok:true` 不证明库里存在被点名的辅助定义，也不证明训练已披露所需数据。
 
-- 成功：`200 {"ok":true,"futureFunctions":["BACKSET"],"warnings":["..."]}`
+- 成功返回 `200`。以上请求的响应示例：
+
+```json
+{
+  "ok": true,
+  "futureFunctions": [],
+  "warnings": []
+}
+```
+
 - 语法/词法错误：`200 {"ok":false,"error":{"kind":"lexer|parser","message":"语法错误（第 1 行第 12 列）：…","line":1,"column":12},"warnings":[]}`
 - 参数定义的值或语义非法：`200`，`ok:false`，`error.kind: "runtime"`；不读取行情。
 - 空源码/请求形状错误/超长：`400 {"error":"..."}`
@@ -34,7 +43,7 @@
 |---|---|---|
 | source | source/formulaId 二选一 | 直接给源码（≤20000 字符） |
 | formulaId | 同上 | 用公式库中已保存的源码、参数和方言；此模式传 `parameters` 或 `dialect` 会返回 400 |
-| dialect | 仅源码模式可选 | `trainer-legacy`（默认）或 `tdx-a-share-v1`；未知版本、显式 null 均返回 400。不同辅助式按各自保存的方言。混合引用保留真实输入轴：只有月柱不能通过旧式包装取日明细；求值返回 `ok:false` 及具体原因，不返回假数值。 |
+| dialect | 仅源码模式可选 | 旧库兼容字段，界面不再提供选择，省略时使用默认方言 `trainer-legacy`。兼容 `tdx-a-share-v1`；未知版本、显式 null 均返回 400。不同辅助式按各自保存的方言。混合引用保留真实输入轴：只有月柱不能通过旧式包装取日明细；求值返回 `ok:false` 及具体原因，不返回假数值。 |
 | draftId / draftName | 仅源码模式可选 | 草稿身份。`draftId` 指被编辑行，`draftName` 指这次试算名称；给 ID 未给名称则沿用保存名。新建具名草稿只传名称。试算从临时辅助库移除旧 ID 并放入草稿，不写库；名称碰撞 409、ID 不存在 404、与 `formulaId` 混用 400。两项都省略是匿名源码模式。 |
 | parameters | 仅源码模式可选 | 声明数组，每项 `name`、`min`、`max`、`defaultValue` |
 | parameterOverrides | 可选 | 本次试算值，例如 `{"n":2}`；不区分参数名大小写，不允许未知或重复参数、越界或非法值。不更新公式库 |
@@ -58,9 +67,9 @@
 
 - 运行期错误：`200 {"ok":false,"error":{"kind":"runtime","message":"运行错误：…"},"warnings":[],"dataSource":{...}}`
 
-成功或求值错误的响应均有 `dependencies: { items, firstMissing, complete }`；单纯 `/validate` 不求值，没有这个报告。每个 item 包含 `field`、`axis`、`origin`（`root`/`helper`）、`kind`（`data`/`drawing`）、`state`、`purpose`、`source` 和 `reason`。`available` 是本步有来源；`unavailable` 是本步缺少；`unsupported` 是本引擎未接入；`unverified` 是旧方言能读取但不能证明历史归属；`undetermined` 是静态信息不足。`complete` 说明已知依赖图能否完整展开，不说明公式已算出、也不是全通达信覆盖率。遇到无法静态判定的提供器、未注册辅助式或循环会为 `false`，不把同名库里猜出的字段列为事实。只绑定固定实参的位置会列出源码字面提及，但不会展开实参里的辅助公式。例如 `FINANCE(HLP.X())` 是非法编号；若先写 `N0:=HLP.X();`，赋值会实际执行辅助式，两者不是同一条求值路径。
+成功或求值错误的响应均有 `dependencies: { items, firstMissing, complete }`；单纯 `/validate` 不求值，没有这个报告。每个 item 包含 `field`、`axis`、`origin`（`root`/`helper`）、`kind`（`data`/`drawing`）、`state`、`purpose`、`source` 和 `reason`。`available` 是本步有来源；`unavailable` 是本步缺少；`unsupported` 是本引擎未接入；`unverified` 是默认方言能读取但不能证明历史归属；`undetermined` 是静态信息不足。`complete` 说明已知依赖图能否完整展开，不说明公式已算出、也不是全通达信覆盖率。遇到无法静态判定的提供器、未注册辅助式或循环会为 `false`，不把同名库里猜出的字段列为事实。只绑定固定实参的位置会列出源码字面提及，但不会展开实参里的辅助公式。例如 `FINANCE(HLP.X())` 是非法编号；若先写 `N0:=HLP.X();`，赋值会实际执行辅助式，两者不是同一条求值路径。
 
-普通训练的 `/context` 携带训练观察记录中的 `market`；独立证券用 `sh/sz/bj` 加六位代码显式指定市场。裸码仍可定位原有行情路径，但响应不把自动选择的市场当作证券身份凭据。例如 `sz000001` 可求主板类型；`sh000001` 和无市场的 `000001` 在 A 股方言均报缺 `FINANCE(3)`。独立证券目录名称只匹配同代码、同市场。依赖项目的 `available` 表示可按官方号段求值，并不等于目标客户端已出具对照值。同轴、同来源层级且同可用状态的辅助式仍显示一行；若新旧方言的判定依据不同，同一行同时列出两项，不随声明顺序覆盖，重复引用不重复列出。不可用项的静态原因不回显实际证券代码。
+普通训练的 `/context` 携带训练观察记录中的 `market`；独立证券用 `sh/sz/bj` 加六位代码显式指定市场。裸码仍可定位原有行情路径，但响应不把自动选择的市场当作证券身份凭据。例如 `sz000001` 可求主板类型；`sh000001` 和无市场的 `000001` 在旧库兼容方言中均报缺 `FINANCE(3)`。独立证券目录名称只匹配同代码、同市场。依赖项目的 `available` 表示可按官方号段求值，并不等于目标客户端已出具对照值。同轴、同来源层级且同可用状态的辅助式仍显示一行；若两种方言的判定依据不同，同一行同时列出两项，不随声明顺序覆盖，重复引用不重复列出。不可用项的静态原因不回显实际证券代码。
 
 `firstMissing` 为求值现场的数据/未接入能力标识，或 `null`。例如 `P0:=41; X:FINANCE(P0);` 的静态项是 `FINANCE(表达式)`，实际阻断是 `FINANCE(41)`；`FINANCE(C)` 和 `FINANCE(REF(C,1))` 的编号来自行情，无论序列是否横盘都报参数错误，不把第一个非空值套到全窗。`FROMOPEN(1)` 是错参，合法的 `FROMOPEN` / `FROMOPEN()` 才会报缺时钟。非法固定实参或只有指数某日为空不伪造首缺项。客户端不可用请求体指定身份可见性或给历史行情补行业、证券名或时钟。
 - 业务错误：`400/403/404/409/422/503` + `{"error":"中文人话"}`；快照失败另带下述 `code`。
@@ -87,7 +96,7 @@ node scripts/formula-agent.mjs evaluate --formula-id 12 --training-id 3 --base h
 - stdout 为 JSON；`ok:false` 或请求失败时退出码非 0，stderr 打一行人话（如「公式校验失败：语法错误（第 1 行第 12 列）：…」）。
 - `--timeframe 1D|1W|1M`、`--limit 10..2000`；`--source` 与 `--formula-id`、`--code` 与 `--training-id` 分别互斥。
 
-CLI 的 `validate` 和以源码 `evaluate` 支持 `--parameters JSON`；`evaluate` 支持 `--overrides JSON`，例如 `--overrides '{"n":2}'`（PowerShell 单引号），不会保存试算值。以 `--formula-id` 试算时只能传 `--overrides`。没有参数的调用无需改动。源码模式的 `validate` / `evaluate` 可加 `--dialect tdx-a-share-v1`；`list` 和 `--formula-id` 不接受方言覆盖。
+CLI 的 `validate` 和以源码 `evaluate` 支持 `--parameters JSON`；`evaluate` 支持 `--overrides JSON`，例如 `--overrides '{"n":2}'`（PowerShell 单引号），不会保存试算值。以 `--formula-id` 试算时只能传 `--overrides`。没有参数的调用无需改动。为兼容旧库，源码模式的 `validate` / `evaluate` 仍接受 `--dialect tdx-a-share-v1`，省略时使用默认方言；`list` 和 `--formula-id` 不接受方言覆盖。
 
 例如 `node scripts/formula-agent.mjs evaluate --code 600519 --source "手数:VOL;日期码:DATE;" --dialect tdx-a-share-v1`。试算独立证券只用本地日线；训练运行中仍必须改用该局 `--training-id`。
 

@@ -1,3 +1,5 @@
+import { CODE, formulaSourceZones } from './formulaSourceIssues'
+
 /**
  * 公式编辑器「语法报错一键修复」的纯计算模块。
  *
@@ -40,11 +42,6 @@ const FIX_ORDER: Record<string, number> = {
   [FIX_GLUED]: 4,
 }
 
-/** 源码分区：代码 / 字符串内部 / 注释。 */
-const CODE = 0
-const STRING = 1
-const COMMENT = 2
-
 const IDENT_START = /[A-Za-z_\u3400-\u9FFF]/
 const IDENT_PART = /[A-Za-z0-9_\u3400-\u9FFF]/
 
@@ -60,42 +57,6 @@ interface LineRange {
 interface CodeSpan {
   start: number
   end: number
-}
-
-/**
- * 把源码分区：字符串内部标成 STRING（引号本身算 CODE，补分号要落在引号之后），
- * 注释整段标成 COMMENT（{...} 可以跨行，// 到行尾）。
- */
-function scanSegments(source: string): Uint8Array {
-  const mask = new Uint8Array(source.length)
-  let i = 0
-  while (i < source.length) {
-    const ch = source[i]!
-    if (ch === "'") {
-      const inner = i + 1
-      let j = inner
-      while (j < source.length && source[j] !== "'" && source[j] !== '\n' && source[j] !== '\r') j++
-      for (let k = inner; k < j; k++) mask[k] = STRING
-      i = j < source.length && source[j] === "'" ? j + 1 : j
-      continue
-    }
-    if (ch === '{') {
-      const end = source.indexOf('}', i + 1)
-      const stop = end < 0 ? source.length : end + 1
-      for (let k = i; k < stop; k++) mask[k] = COMMENT
-      i = stop
-      continue
-    }
-    if (ch === '/' && source[i + 1] === '/') {
-      let j = i + 2
-      while (j < source.length && source[j] !== '\n' && source[j] !== '\r') j++
-      for (let k = i; k < j; k++) mask[k] = COMMENT
-      i = j
-      continue
-    }
-    i++
-  }
-  return mask
 }
 
 /** 按换行切开物理行；行尾的 \r 留在行内（当空白处理）。 */
@@ -158,7 +119,7 @@ function isStatementLine(source: string, mask: Uint8Array, line: LineRange, span
  */
 export function formulaQuickFixes(source: string): FormulaQuickFix[] {
   if (!source) return []
-  const mask = scanSegments(source)
+  const mask = formulaSourceZones(source, 'quick-fix')
   const fixes: FormulaQuickFix[] = []
 
   // 1-3：全角标点改半角，只看代码区。

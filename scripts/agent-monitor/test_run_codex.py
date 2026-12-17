@@ -56,6 +56,54 @@ if mode == "no_identity":
     print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "FAKE-ANSWER"}}))
     print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1}}))
     sys.exit(0)
+if mode in ("git_write", "git_read"):
+    if mode == "git_write":
+        commands = [
+            "git add -A",
+            "powershell.exe -NoProfile -Command \"git commit -m x\"",
+        ]
+    else:
+        commands = ["git status --short", "git -C repo diff --stat"]
+    print(json.dumps({"type": "thread.started", "thread_id": session_id}))
+    print(json.dumps({"type": "turn.started"}))
+    for index, command in enumerate(commands):
+        print(json.dumps({"type": "item.started",
+                          "item": {"id": "item_%d" % index,
+                                   "type": "command_execution",
+                                   "command": command}}))
+        print(json.dumps({"type": "item.completed",
+                          "item": {"id": "item_%d" % index,
+                                   "type": "command_execution",
+                                   "command": command,
+                                   "exit_code": 0}}))
+    print(json.dumps({"type": "item.completed",
+                      "item": {"type": "agent_message",
+                               "text": "FAKE-ANSWER"}}))
+    print(json.dumps({"type": "turn.completed",
+                      "usage": {"input_tokens": 10}}))
+    with open(sys.argv[sys.argv.index("-o") + 1], "w", encoding="utf-8") as h:
+        h.write("FAKE-ANSWER")
+    sys.exit(0)
+if mode == "risk_mcp":
+    print(json.dumps({"type": "thread.started", "thread_id": session_id}))
+    print(json.dumps({"type": "item.completed",
+                      "item": {"type": "error",
+                               "message": "Under-development features enabled: local_thread_store_compression. Under-development features are incomplete."}}))
+    print(json.dumps({"type": "turn.started"}))
+    print(json.dumps({"type": "item.started",
+                      "item": {"id": "item_0", "type": "mcp_tool_call",
+                               "server": "node_repl", "tool": "js"}}))
+    print(json.dumps({"type": "item.completed",
+                      "item": {"id": "item_0", "type": "mcp_tool_call",
+                               "server": "node_repl", "tool": "js"}}))
+    print(json.dumps({"type": "item.completed",
+                      "item": {"type": "agent_message",
+                               "text": "FAKE-ANSWER"}}))
+    print(json.dumps({"type": "turn.completed",
+                      "usage": {"input_tokens": 10}}))
+    with open(sys.argv[sys.argv.index("-o") + 1], "w", encoding="utf-8") as h:
+        h.write("FAKE-ANSWER")
+    sys.exit(0)
 if mode == "hang":
     time.sleep(float(os.environ.get("FAKE_HANG_SECONDS", "30")))
     sys.exit(0)
@@ -78,6 +126,12 @@ with open(last, "w", encoding="utf-8") as h:
     h.write("FAKE-ANSWER")
 sys.exit(0)
 '''
+
+
+def with_sandbox(extra):
+    """测试夹具默认显式传 read-only；--sandbox 已必填，缺参是用法错误。"""
+    args = list(extra)
+    return args if "--sandbox" in args else ["--sandbox", "read-only"] + args
 
 
 def make_fake_cli(tmp):
@@ -113,7 +167,8 @@ class RunCodexTest(unittest.TestCase):
             [sys.executable, "-B", str(pathlib.Path(run_codex.__file__)),
              "--home", str(self.home), "--codex-home", str(self.codex_home),
              "--cli", self.cli, "wake", "--prompt-file", str(prompt),
-             "--stable-seconds", "0", "--poll-seconds", "0.1", *extra],
+             "--stable-seconds", "0", "--poll-seconds", "0.1",
+             *with_sandbox(extra)],
             capture_output=True, text=True, timeout=90)
         self.assertEqual(proc.returncode, expect,
                          msg="stdout=%s stderr=%s" % (proc.stdout, proc.stderr))
@@ -136,17 +191,104 @@ class RunCodexTest(unittest.TestCase):
 
     def test_argv_contract_flags_before_resume(self):
         self.wake("--session-id", "t2", "--batch", "B2",
-                  "--sandbox", "workspace-write")
+                  "--sandbox", "workspace-write", "--cwd", str(self.tmp))
         argv = json.loads(pathlib.Path(os.environ["FAKE_ARGV_OUT"]).read_text(
             encoding="utf-8"))
-        self.assertEqual(argv[0], "exec")
+        self.assertEqual(["-a", "never", "exec"], argv[:3])
+        self.assertLess(argv.index("-a"), argv.index("exec"))
         self.assertEqual(argv[argv.index("-s") + 1], "workspace-write")
         self.assertLess(argv.index("-s"), argv.index("resume"))
+        self.assertEqual(argv[argv.index("-C") + 1], str(self.tmp))
+        self.assertLess(argv.index("-C"), argv.index("resume"))
         self.assertIn("--skip-git-repo-check", argv)
         self.assertEqual(argv[argv.index("resume") + 1], "t2")
         self.assertEqual(argv[argv.index("resume") + 2], "-")
         stdin_path = pathlib.Path(os.environ["FAKE_ARGV_OUT"] + ".stdin")
         self.assertEqual(stdin_path.read_text(encoding="utf-8"), "你好")
+
+    def test_security_args_are_forced(self):
+        self.wake("--session-id", "tSec", "--batch", "B-SEC",
+                  "--sandbox", "workspace-write", "--cwd", str(self.tmp))
+        argv = json.loads(pathlib.Path(os.environ["FAKE_ARGV_OUT"]).read_text(
+            encoding="utf-8"))
+        self.assertEqual(["-a", "never", "exec"], argv[:3])
+        self.assertIn("--ephemeral", argv)
+        configs = [argv[index + 1] for index, token in enumerate(argv)
+                   if token == "-c"]
+        self.assertIn("notify=[]", configs)
+        self.assertIn("mcp_servers.node_repl.enabled=false", configs)
+        self.assertIn('model_reasoning_effort="max"', configs)
+        self.assertEqual("gpt-6.2-astra", argv[argv.index("-m") + 1])
+        disables = [argv[index + 1] for index, token in enumerate(argv)
+                    if token == "--disable"]
+        self.assertEqual(list(run_codex.DISABLED_FEATURES), disables)
+        record = json.loads((self.home / "jobs" / "B-SEC.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual({}, record["security"]["overrides"])
+        self.assertTrue(record["security"]["ephemeral"])
+        self.assertEqual(self.cli, record["codexArgv"][0])
+        self.assertEqual(list(argv), record["codexArgv"][1:])
+
+    def test_security_overrides_are_explicit_and_recorded(self):
+        self.wake("--session-id", "tOr", "--batch", "B-OR",
+                  "--model", "gpt-6.2-sol",
+                  "--reasoning-effort", "high",
+                  "--no-ephemeral",
+                  "--allow-feature", "memories",
+                  "--sandbox", "workspace-write", "--cwd", str(self.tmp))
+        argv = json.loads(pathlib.Path(os.environ["FAKE_ARGV_OUT"]).read_text(
+            encoding="utf-8"))
+        configs = [argv[index + 1] for index, token in enumerate(argv)
+                   if token == "-c"]
+        self.assertEqual("gpt-6.2-sol", argv[argv.index("-m") + 1])
+        self.assertIn('model_reasoning_effort="high"', configs)
+        self.assertNotIn("--ephemeral", argv)
+        disables = [argv[index + 1] for index, token in enumerate(argv)
+                    if token == "--disable"]
+        self.assertNotIn("memories", disables)
+        self.assertEqual(len(run_codex.DISABLED_FEATURES) - 1, len(disables))
+        record = json.loads((self.home / "jobs" / "B-OR.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual({"model": "gpt-6.2-sol",
+                          "reasoning_effort": "high",
+                          "ephemeral": False,
+                          "allowed_features": ["memories"]},
+                         record["security"]["overrides"])
+        self.assertEqual("allowed_by_override",
+                         record["effectiveConfig"]["feature_state"]["memories"])
+
+    def test_effective_config_read_from_rollout(self):
+        day = self.codex_home / "sessions" / "2026" / "12" / "12"
+        day.mkdir(parents=True)
+        rollout = day / "rollout-2026-12-12T00-00-00-eff.jsonl"
+        rollout.write_text("\n".join([
+            json.dumps({"type": "session_meta",
+                        "payload": {"session_id": "tEff",
+                                    "cwd": str(self.tmp),
+                                    "history_mode": "paginated"}}),
+            json.dumps({"type": "turn_context",
+                        "payload": {"model": "gpt-6.2-astra",
+                                    "effort": "max",
+                                    "approval_policy": "never",
+                                    "sandbox_policy": {"type": "workspace-write"},
+                                    "disabled_plugin_ids": ["plugin-x"]}}),
+        ]) + "\n", encoding="utf-8")
+        self.wake("--session-id", "tEff", "--batch", "B-EFF",
+                  "--sandbox", "workspace-write", "--no-ephemeral",
+                  "--cwd", str(self.tmp))
+        record = json.loads((self.home / "jobs" / "B-EFF.json").read_text(
+            encoding="utf-8"))
+        effective = record["effectiveConfig"]
+        self.assertEqual("gpt-6.2-astra", effective["model"])
+        self.assertEqual("max", effective["reasoning_effort"])
+        self.assertEqual("never", effective["approval_policy"])
+        self.assertEqual("workspace-write", effective["sandbox_policy"])
+        self.assertEqual(["plugin-x"], effective["disabled_plugin_ids"])
+        self.assertEqual(str(rollout), effective["session_file"])
+        self.assertTrue(effective["session_persisted"])
+        self.assertEqual("rollout", effective["sources"]["model"])
+        self.assertEqual("disabled",
+                         effective["feature_state"]["local_thread_store_compression"])
 
     def test_lock_blocks_second_wake(self):
         lock = run_codex.SessionLock(str(self.home), "t3")
@@ -223,7 +365,8 @@ class RunCodexTest(unittest.TestCase):
         return run_codex.main([
             "--home", str(self.home), "--codex-home", str(self.codex_home),
             "--cli", self.cli, "wake", "--prompt-file", str(prompt),
-            "--stable-seconds", "0", "--poll-seconds", "0.1", *extra])
+            "--stable-seconds", "0", "--poll-seconds", "0.1",
+            *with_sandbox(extra)])
 
     def test_notify_fires_on_completion(self):
         with patch.object(run_codex, "_notify") as notify:
@@ -288,7 +431,8 @@ class BatchClaimAndIdentityTests(unittest.TestCase):
         code = run_codex.main([
             "--home", str(self.home), "--codex-home", str(self.codex_home),
             "--cli", self.cli, "wake", "--prompt-file", str(prompt),
-            "--stable-seconds", "0", "--poll-seconds", "0.1", *extra])
+            "--stable-seconds", "0", "--poll-seconds", "0.1",
+            *with_sandbox(extra)])
         if expect is not None:
             self.assertEqual(expect, code)
         return code
@@ -309,6 +453,59 @@ class BatchClaimAndIdentityTests(unittest.TestCase):
                             .read_text(encoding="utf-8"))
         self.assertEqual("completed", record["state"],
                          "original evidence must survive")
+
+    def test_missing_sandbox_is_usage_error_and_skips_codex(self):
+        prompt = self.tmp / "prompt.txt"
+        prompt.write_text("你好", encoding="utf-8")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = run_codex.main([
+                "--home", str(self.home), "--codex-home", str(self.codex_home),
+                "--cli", self.cli, "wake", "--prompt-file", str(prompt),
+                "--stable-seconds", "0", "--poll-seconds", "0.1",
+                "--session-id", "tS", "--batch", "B-S"])
+        self.assertEqual(run_codex.EXIT_USAGE, code)
+        self.assertIn("--sandbox", stderr.getvalue())
+        self.assertEqual([], self.calls(), "missing sandbox must not invoke codex")
+        self.assertFalse((self.home / "jobs" / "B-S.json").exists(),
+                         "usage error must not claim a batch record")
+
+    def test_git_write_marks_round_invalid_without_rerun(self):
+        self.wake_inprocess("--session-id", "tG", "--batch", "B-G",
+                            mode="git_write", expect=run_codex.EXIT_INVALID)
+        record = json.loads((self.home / "jobs" / "B-G.json")
+                            .read_text(encoding="utf-8"))
+        self.assertEqual("invalid", record["state"])
+        self.assertEqual("read-only", record["sandbox"])
+        commands = [entry["command"] for entry in record["gitWriteViolations"]]
+        self.assertTrue(any("git add" in command for command in commands), commands)
+        self.assertTrue(any("git commit" in command for command in commands), commands)
+        self.assertIn("git write command", record["error"])
+        self.assertEqual(1, len(self.calls()),
+                         "invalid round must not be re-run automatically")
+
+    def test_git_readonly_commands_keep_round_valid(self):
+        self.wake_inprocess("--session-id", "tR", "--batch", "B-R",
+                            mode="git_read", expect=run_codex.EXIT_OK)
+        record = json.loads((self.home / "jobs" / "B-R.json")
+                            .read_text(encoding="utf-8"))
+        self.assertEqual("completed", record["state"])
+        self.assertEqual([], record["gitWriteViolations"])
+
+    def test_risk_feature_activity_marks_round_invalid(self):
+        self.wake_inprocess("--session-id", "tRisk", "--batch", "B-RISK",
+                            mode="risk_mcp", expect=run_codex.EXIT_INVALID)
+        record = json.loads((self.home / "jobs" / "B-RISK.json")
+                            .read_text(encoding="utf-8"))
+        self.assertEqual("invalid", record["state"])
+        kinds = [entry["kind"] for entry in record["riskActivity"]]
+        self.assertIn("item:mcp_tool_call", kinds)
+        self.assertIn("feature_enabled", kinds)
+        self.assertEqual("enabled", record["effectiveConfig"]["feature_state"]
+                         ["local_thread_store_compression"])
+        self.assertIn("risk feature activity", record["error"])
+        self.assertEqual(1, len(self.calls()),
+                         "invalid round must not be re-run automatically")
 
     def test_session_identity_mismatch_fails_without_override(self):
         code = self.wake_inprocess("--session-id", "pinned-thread",
@@ -408,7 +605,8 @@ class BatchClaimAndIdentityTests(unittest.TestCase):
              "--home", str(self.home), "--codex-home", str(self.codex_home),
              "--cli", self.cli, "wake", "--prompt-file", str(prompt),
              "--stable-seconds", "0", "--poll-seconds", "0.1",
-             "--session-id", "tW", "--batch", "B-W"],
+             "--session-id", "tW", "--batch", "B-W",
+             "--sandbox", "read-only"],
             capture_output=True, text=True, timeout=90)
         self.assertEqual(run_codex.EXIT_OK, proc.returncode,
                          msg="stdout=%s stderr=%s" % (proc.stdout,
@@ -455,6 +653,7 @@ class ProbeFailureTests(unittest.TestCase):
                 "--cli", cli, "wake", "--prompt-file", str(prompt),
                 "--stable-seconds", "0", "--poll-seconds", "0.1",
                 "--session-id", "tP", "--batch", "B-P",
+                "--sandbox", "read-only",
                 "--timeout-minutes", "0.05"]
         with patch.object(run_codex, "_descendant_pids", return_value=None),                 patch.object(run_codex, "_pid_alive", return_value=None):
             code = run_codex.main(argv[3:])
@@ -468,6 +667,42 @@ class ProbeFailureTests(unittest.TestCase):
         self.addCleanup(lambda: subprocess.run(
             ["taskkill", "/PID", str(record.get("returnedSessionId") or 0)],
             capture_output=True)) if False else None
+
+
+class GitWriteDetectionTests(unittest.TestCase):
+    """事件流 Git 写命令判定：只读子命令不得误伤，包装命令必须识别。"""
+
+    def test_detects_write_subcommands_and_ignores_read_only(self):
+        cases = {
+            "git add -A": ["add"],
+            "git -C repo commit -m x": ["commit"],
+            "powershell.exe -NoProfile -Command \"git stash\"": ["stash"],
+            "cd repo && git reset --hard": ["reset"],
+            "git status --short": [],
+            "git -C repo diff --stat": [],
+            "rg \"git add\" docs": [],
+        }
+        for command, expected in cases.items():
+            self.assertEqual(expected, run_codex.find_git_writes(command),
+                             command)
+
+    def test_scan_reads_command_execution_items_only(self):
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="git-scan-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        sample = tmp / "events.jsonl"
+        sample.write_text("\n".join([
+            json.dumps({"type": "item.completed",
+                        "item": {"type": "agent_message",
+                                 "text": "git add -A"}}),
+            json.dumps({"type": "item.completed",
+                        "item": {"id": "i1", "type": "command_execution",
+                                 "command": "git checkout -- ."}}),
+            "not-json",
+        ]), encoding="utf-8")
+        violations, parse_errors = run_codex.scan_git_writes(sample)
+        self.assertEqual(["checkout"],
+                         [entry["subcommand"] for entry in violations])
+        self.assertEqual(1, parse_errors)
 
 
 class EventLogRaceTests(unittest.TestCase):
@@ -590,6 +825,50 @@ class EventLogTests(unittest.TestCase):
         self.assertEqual(run_codex.EXIT_OK, code)
         self.assertTrue(json.loads(buffer.getvalue())["duplicate"],
                         "corrupted log must block resend conservatively")
+
+
+class SecuritySelfCheckTests(unittest.TestCase):
+    def test_missing_required_argument_is_rejected(self):
+        plan = run_codex.security_plan(run_codex.DEFAULT_MODEL,
+                                       run_codex.DEFAULT_REASONING_EFFORT,
+                                       True, ())
+        argv = ["codex"] + run_codex.required_codex_args(plan)
+        argv.remove("--ephemeral")
+        self.assertIn("missing required security argument",
+                      run_codex.validate_codex_argv(argv, plan))
+
+    def test_missing_worktree_argument_is_rejected(self):
+        plan = run_codex.security_plan(run_codex.DEFAULT_MODEL,
+                                       run_codex.DEFAULT_REASONING_EFFORT,
+                                       True, ())
+        argv = ["codex"] + run_codex.required_codex_args(plan) + ["resume", "t"]
+        self.assertIn("missing required security argument: -C",
+                      run_codex.validate_codex_argv(argv, plan))
+
+    def test_forbidden_argument_is_rejected(self):
+        plan = run_codex.security_plan(run_codex.DEFAULT_MODEL,
+                                       run_codex.DEFAULT_REASONING_EFFORT,
+                                       True, ())
+        argv = ["codex"] + run_codex.required_codex_args(plan)
+        argv += ["-s", "read-only", "-C", "worktree",
+                 "--skip-git-repo-check", "resume", "t", "-", "--json",
+                 "-o", "last.txt",
+                 "--dangerously-bypass-approvals-and-sandbox"]
+        self.assertIn("forbidden argument",
+                      run_codex.validate_codex_argv(argv, plan))
+
+    def test_parse_events_handles_utf8_bom(self):
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="bom-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        sample = tmp / "events.jsonl"
+        sample.write_text("\ufeff" + json.dumps(
+            {"type": "thread.started", "thread_id": "bom-id"}) + "\n" +
+            json.dumps({"type": "turn.completed",
+                        "usage": {"input_tokens": 1}}) + "\n",
+            encoding="utf-8")
+        completed, answer, usage, thread = run_codex.parse_events(sample)
+        self.assertTrue(completed)
+        self.assertEqual("bom-id", thread)
 
 
 if __name__ == "__main__":

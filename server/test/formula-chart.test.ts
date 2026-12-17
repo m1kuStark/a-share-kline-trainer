@@ -77,9 +77,15 @@ describe('M9-04C 公式图表求值（浏览器侧纯函数）', () => {
       stockContext: null,
     })
     const contextRender = renders.find(render => render.name === 'CTX')!
-    expect(contextRender.lines).toEqual([])
-    expect(contextRender.error).toContain('上下文')
-    expect(contextRender.error).toContain('CTX')
+    // V14-FORMULA-CTX-01：没有 StockContext 时上下文函数改为按行留空：整条公式不再报错，
+    // 但该行必须整段留空（不得出现假值），并给出人话原因。
+    expect(contextRender.error).toBeNull()
+    expect(contextRender.lines.map(line => line.name)).toEqual(['CTX'])
+    expect(contextRender.lines[0].points.map(point => point.value)).toEqual([null, null, null, null, null])
+    const failure = contextRender.unsupported?.find(item => item.kind === 'runtime')
+    expect(failure?.name).toBe('CTX')
+    expect(failure?.reason).toContain('上下文')
+    expect(failure?.reason).toContain('StockContext')
     const plain = renders.find(render => render.name === 'PLAIN')!
     expect(plain.error).toBeNull()
     expect(plain.lines[0].points[4].value).toBeCloseTo(4, 9)

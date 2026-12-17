@@ -8,14 +8,18 @@
 // 仓库内只提交机制与文档：把私有名字写进公开仓库等于二次泄露。
 //
 // 扫描范围：路径黑名单（私有原件、语料，以及任务卡/状态页/验证记录等过程文件）、
-// 内容里的私有标识符、私有文稿/语料的 sha256 指纹、任意位置的 64 位十六进制指纹、
+// 内容里的私有标识符、私有文稿/语料的 sha256 指纹、任意位置**连续 ≥64 位**的十六进制指纹、
 // 本机用户名与本机绝对路径、非产品资源截图；并会**解码扫描** base64（*.b64）、
 // gzip（*.gz）与 ZIP（*.zip）内部条目——证据包里的日志/补丁/状态快照曾以编码形态夹带私有内容。
+// 二进制对象不再只做整块指纹比对：按 ASCII / UTF-16LE / UTF-16BE / GB18030 视图提取可扫描字符串后再跑内容规则。
+// pre-push 另跑一条**与对象新旧无关的路径级增量检查**（`git diff --name-only <base> <local>`，
+// 按「基线树 vs 目标树」比较）：复活的老 blob（内容已在基线历史里、因此进不了对象扫描）同样按路径规则拦截。
 //
 // 用法：
 //   node scripts/git/check-privacy.mjs                  pre-push：从 stdin 读 <localRef> <localSha> <remoteRef> <remoteSha>
 //   node scripts/git/check-privacy.mjs --range A..B     扫描 B 相对 A 新增的对象
 //   node scripts/git/check-privacy.mjs --tree [REF]     扫描 REF（默认 HEAD）整棵树
+//   node scripts/git/check-privacy.mjs --diff-paths A..B  只按路径规则检查「基线树 vs 目标树」的变更路径
 //   node scripts/git/check-privacy.mjs --files a b c    扫描磁盘上的指定文件
 //
 // 退出码：0 通过；1 命中或缺少词表；2 用法错误。
@@ -69,7 +73,29 @@ const BUILTIN_CONTENT_DENY = [
 // sha256 指纹：64 位十六进制一律拦截。完整性哈希有合法落点（锁文件、第三方声明、
 // 诊断清单，以及把哈希当功能常量的源码/测试），只在这些路径放行；其余位置出现即视为
 // 文稿指纹，需人工复核。本机用户名与本机绝对路径由词表 contentPatterns 拦截（词表不入库）。
-const HEX64_RE = /\b[0-9a-fA-F]{64}\b/
+// 连续十六进制 ≥64 位一律拦截。旧的 /\b[0-9a-fA-F]{64}\b/ 要求这 64 位**恰好**构成一个「词」：
+// 65 位及以上的连续十六进制（两段指纹拼接、sha512、指纹后紧跟字母数字）整段漏检。
+// 新规则是旧规则的超集（不要求词边界），只加固、不放宽。
+const HEX64_RE = /[0-9a-fA-F]{64,}/g
+
+// 二进制视图专用：像素/压缩数据里常出现整片同值字节（例如图标里一整片 0x66 = 'f'），
+// 字符串提取后就是「116 个 f」这类假指纹。真指纹是 64 位高熵十六进制，期望约 16 个不同字符；
+// 少于 8 个不同字符的重复串按噪声处理（仅二进制视图生效，文本视图保持原有严格口径）。
+const MIN_FINGERPRINT_DISTINCT = 8
+
+function looksLikeFingerprint(run) {
+  return new Set(run.toLowerCase()).size >= MIN_FINGERPRINT_DISTINCT
+}
+
+function firstFingerprintRun(text, requireEntropy) {
+  HEX64_RE.lastIndex = 0
+  let match
+  while ((match = HEX64_RE.exec(text)) !== null) {
+    if (!requireEntropy || looksLikeFingerprint(match[0])) return match[0]
+    HEX64_RE.lastIndex = match.index + match[0].length
+  }
+  return null
+}
 const HEX64_PATH_ALLOW = [
   /^package-lock\.json$/,
   /^THIRD-PARTY-NOTICES\.md$/,
@@ -202,36 +228,136 @@ function applyPathRules(rulePath, label, rules, report) {
   }
 }
 
+// 图片路径规则同时用于对象扫描与路径级增量检查，避免「老图片 blob 复活」漏检。
+function applyImagePathRule(rulePath, label, report) {
+  if (IMAGE_EXT_RE.test(rulePath) && !IMAGE_PATH_ALLOW.some((re) => re.test(rulePath))) {
+    report.block(label, '截图', '图片不属于产品资源或用户文档配图；按「GitHub 只留干净工程」口径拦截')
+  }
+}
+
+// 路径级检查：只看路径字符串，不读对象内容，因此与对象新旧无关。
+function scanPaths(paths, rules, report) {
+  for (const path of paths) {
+    applyPathRules(path, path, rules, report)
+    applyImagePathRule(path, path, report)
+  }
+  return paths.length
+}
+
+// ── 二进制内容扫描 ────────────────────────────────────────────────
+// 二进制不再早退：提取「可扫描字符串」后按同一套文本规则扫描。取舍：
+//   - ASCII 视图：连续 ≥4 个可打印字节（0x20–0x7E），等价于 strings(1)；
+//   - UTF-16LE / UTF-16BE 视图：两种字节对齐各扫一遍，覆盖 .xls/.doc/.exe 资源串；
+//   - GB18030 视图：遗留中文编码里的私有中文名（超过 16MB 的二进制只提示，不解码）。
+// 漏检边界：字符串被压缩/加密（ZIP/gzip/base64 另由容器分支处理）、UTF-32 与其他遗留编码、
+//   长度 <4 的字符串片段，以及被随机字节截断的标识符。
+const MIN_BINARY_RUN = 4
+const BINARY_LEGACY_DECODE_MAX = 16 * 1024 * 1024
+
+function extractAsciiRuns(buf) {
+  const parts = []
+  let start = -1
+  for (let i = 0; i <= buf.length; i += 1) {
+    const printable = i < buf.length && buf[i] >= 0x20 && buf[i] <= 0x7e
+    if (printable) {
+      if (start === -1) start = i
+      continue
+    }
+    if (start !== -1 && i - start >= MIN_BINARY_RUN) parts.push(buf.toString('latin1', start, i))
+    start = -1
+  }
+  return parts.join('\n')
+}
+
+function extractUtf16Runs(buf, littleEndian, offset) {
+  const parts = []
+  let run = []
+  for (let i = offset; i + 1 < buf.length; i += 2) {
+    const lo = littleEndian ? buf[i] : buf[i + 1]
+    const hi = littleEndian ? buf[i + 1] : buf[i]
+    if (hi === 0 && lo >= 0x20 && lo <= 0x7e) {
+      run.push(String.fromCharCode(lo))
+      continue
+    }
+    if (run.length >= MIN_BINARY_RUN) parts.push(run.join(''))
+    run = []
+  }
+  if (run.length >= MIN_BINARY_RUN) parts.push(run.join(''))
+  return parts.join('\n')
+}
+
+function decodeLegacyText(buf) {
+  try {
+    return new TextDecoder('gb18030', { fatal: false }).decode(buf)
+  } catch {
+    return null
+  }
+}
+
+function binaryTextViews(label, buf, report) {
+  const views = []
+  const ascii = extractAsciiRuns(buf)
+  if (ascii) views.push({ name: 'ascii', text: ascii })
+  for (const littleEndian of [true, false]) {
+    for (const offset of [0, 1]) {
+      const text = extractUtf16Runs(buf, littleEndian, offset)
+      if (text) views.push({ name: (littleEndian ? 'utf16le' : 'utf16be') + '@' + offset, text })
+    }
+  }
+  if (buf.length <= BINARY_LEGACY_DECODE_MAX) {
+    const legacy = decodeLegacyText(buf)
+    if (legacy) views.push({ name: 'gb18030', text: legacy })
+    else report.note(label, '二进制 GB18030 视图不可用', '当前 Node 未内置该解码器，遗留编码内容未扫描，需人工复核')
+  } else {
+    report.note(label, '二进制遗留编码视图跳过', '超过 ' + BINARY_LEGACY_DECODE_MAX + ' 字节未做 GB18030 解码，需人工复核')
+  }
+  if (views.length === 0) {
+    report.note(label, '二进制无可提取字符串', '未发现可扫描的 ASCII/UTF-16 字符串，仅做了整块指纹比对')
+  }
+  return views
+}
+
+function hexDetail(run) {
+  return run.length > 120 ? run.slice(0, 120) + ' …（连续十六进制共 ' + run.length + ' 位）' : run
+}
+
 function scanContent(label, buf, rules, report, depth = 0) {
   const digest = createHash('sha256').update(buf).digest('hex')
   if (rules.sha256.has(digest)) report.block(label, '私有文稿/语料 sha256 指纹', digest)
-  if (!looksText(buf)) return
-  const text = buf.toString('utf8')
+  const views = looksText(buf)
+    ? [{ name: 'utf8', text: buf.toString('utf8') }]
+    : binaryTextViews(label, buf, report)
+  for (const view of views) scanTextView(label, view, rules, report, depth)
+}
+
+function scanTextView(label, view, rules, report, depth) {
+  const text = view.text
+  const viewLabel = view.name === 'utf8' ? label : label + ' [二进制 ' + view.name + ' 视图]'
   for (const token of rules.tokens) {
     if (!token) continue
     const index = findToken(text, token)
-    if (index !== -1) report.block(label, '私有标识符', token + ' (第 ' + lineOf(text, index) + ' 行)')
+    if (index !== -1) report.block(viewLabel, '私有标识符', token + ' (第 ' + lineOf(text, index) + ' 行)')
   }
   for (const token of rules.warnTokens) {
     if (!token) continue
     const index = findToken(text, token)
-    if (index !== -1) report.note(label, '可疑标识符', token + ' (第 ' + lineOf(text, index) + ' 行)')
+    if (index !== -1) report.note(viewLabel, '可疑标识符', token + ' (第 ' + lineOf(text, index) + ' 行)')
   }
   for (const rule of BUILTIN_CONTENT_DENY) {
     const match = text.match(rule.re)
-    if (match) report.block(label, rule.name, match[0].slice(0, 120))
+    if (match) report.block(viewLabel, rule.name, match[0].slice(0, 120))
   }
   for (const rule of rules.contentPatterns ?? []) {
     const match = text.match(rule.re)
-    if (match) report.block(label, rule.name, match[0].slice(0, 120))
+    if (match) report.block(viewLabel, rule.name, match[0].slice(0, 120))
   }
-  if (!HEX64_PATH_ALLOW.some((re) => re.test(rootPathOf(label)))) {
-    const match = text.match(HEX64_RE)
-    if (match) report.block(label, 'sha256 指纹', match[0])
+  if (!HEX64_PATH_ALLOW.some((re) => re.test(rootPathOf(viewLabel)))) {
+    const run = firstFingerprintRun(text, view.name !== 'utf8')
+    if (run) report.block(viewLabel, 'sha256 指纹', hexDetail(run))
   }
   for (const rule of rules.warnPatterns) {
     const match = text.match(rule.re)
-    if (match) report.note(label, rule.name, match[0].slice(0, 120))
+    if (match) report.note(viewLabel, rule.name, match[0].slice(0, 120))
   }
   // 文本内嵌 base64（HTML 报告附件、data:...;base64, 串）同样解码后再扫。
   if (depth >= MAX_DEPTH) return
@@ -249,7 +375,7 @@ function scanContent(label, buf, rules, report, depth = 0) {
     }
     if (decoded.length < 32) continue
     if (Buffer.from(decoded).toString('base64').replace(/=+$/, '') !== raw.replace(/=+$/, '')) continue
-    scanBlob({ path: label + ' [内嵌base64]', buf: decoded }, rules, report, depth + 1)
+    scanBlob({ path: viewLabel + ' [内嵌base64]', buf: decoded }, rules, report, depth + 1)
     B64_RUN_RE.lastIndex = run.index + raw.length
   }
 }
@@ -280,6 +406,11 @@ function scanArchive(path, buf, rules, report, depth = 0) {
       if (IMAGE_EXT_RE.test(entry.name)) {
         if (!IMAGE_PATH_ALLOW.some((re) => re.test(entry.name))) {
           report.block(label, '压缩包内截图', '图片不属于产品资源或用户文档配图；按「GitHub 只留干净工程」口径拦截')
+        }
+        // 图片条目同样做二进制内容扫描：PNG/JPEG 元数据可能夹带私有标识与指纹。
+        if (entry.data && entry.data.length > 0 && entry.data.length <= budget) {
+          budget -= entry.data.length
+          scanContent(label, entry.data, rules, report, depth + 1)
         }
         continue
       }
@@ -322,9 +453,7 @@ function scanArchive(path, buf, rules, report, depth = 0) {
 function scanBlob(entry, rules, report, depth = 0) {
   const { path, buf } = entry
   applyPathRules(path, path, rules, report)
-  if (IMAGE_EXT_RE.test(path) && !IMAGE_PATH_ALLOW.some((re) => re.test(path))) {
-    report.block(path, '截图', '图片不属于产品资源或用户文档配图；按「GitHub 只留干净工程」口径拦截')
-  }
+  applyImagePathRule(path, path, report)
   if (!buf) return
   if (buf.length > MAX_SCAN_BYTES) {
     report.note(path, '超大对象', '内容未扫描（' + buf.length + ' 字节），仅做了路径与指纹检查')
@@ -402,6 +531,70 @@ function objectsFromTree(ref) {
   return entries
 }
 
+function revExists(ref) {
+  try {
+    git(['rev-parse', '--verify', '--quiet', ref + '^{commit}'])
+    return true
+  } catch {
+    return false
+  }
+}
+
+// 只看「变更路径」，与对象新旧无关：老 blob 复活也拦得住。
+// 比较的是**基线树 vs 目标树**（两点语义），不是合并基线（三点）：
+// 复活的老文件往往在合并基线里就存在、且分支未再改动，三点 diff 会整批漏掉它们；
+// 两点比较的正是「远端该 ref 现在有什么 → 推送后会变成什么」。
+// --diff-filter=d 排除删除：删除私有内容是修复动作，不能因此拦住推送。
+function diffPaths(base, local) {
+  try {
+    const out = git([
+      '-c', 'core.quotePath=false', 'diff', '--name-only', '-z', '--no-renames', '--diff-filter=d',
+      base, local,
+    ])
+    return out.split('\0').filter(Boolean)
+  } catch {
+    return null
+  }
+}
+
+function treePaths(ref) {
+  const out = git(['-c', 'core.quotePath=false', 'ls-tree', '-r', '--name-only', '-z', ref])
+  return out.split('\0').filter(Boolean)
+}
+
+function remoteTrackingCandidates(remoteRef) {
+  const branch = String(remoteRef ?? '').replace(/^refs\/heads\//, '')
+  const candidates = []
+  if (branch) {
+    candidates.push('refs/remotes/origin/' + branch)
+    try {
+      const refs = git(['for-each-ref', '--format=%(refname)', 'refs/remotes'])
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+      for (const ref of refs) if (ref.endsWith('/' + branch)) candidates.push(ref)
+    } catch {
+      // 没有远端跟踪引用时按后续候选或整树兜底
+    }
+  }
+  candidates.push('refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/remotes/origin/HEAD')
+  return [...new Set(candidates)]
+}
+
+// 推送前路径级增量：远端有基线用远端 sha；新分支用同名远端跟踪引用或默认分支；
+// 都拿不到就退到「整棵树路径」（最严，不放行）。
+function changedPathsForPush(localSha, remoteSha, remoteRef) {
+  const bases = []
+  if (remoteSha && !ZERO.test(remoteSha)) bases.push(remoteSha)
+  else bases.push(...remoteTrackingCandidates(remoteRef))
+  for (const base of bases) {
+    if (!revExists(base)) continue
+    const paths = diffPaths(base, localSha)
+    if (paths) return { paths, base, full: false }
+  }
+  return { paths: treePaths(localSha), base: null, full: true }
+}
+
 function scanGitObjects(entries, rules, report) {
   for (let i = 0; i < entries.length; i += BATCH) {
     const slice = entries.slice(i, i + BATCH)
@@ -434,7 +627,7 @@ async function readStdin() {
 
 function usage(message) {
   console.error(message)
-  console.error('用法：check-privacy.mjs [--range A..B] [--tree [REF]] [--files <路径...>]')
+  console.error('用法：check-privacy.mjs [--range A..B] [--tree [REF]] [--diff-paths A..B] [--files <路径...>]')
   process.exit(2)
 }
 
@@ -453,6 +646,7 @@ if (!loaded) {
 
 const report = makeReport()
 let scanned = 0
+let pathScanned = 0
 let mode = 'stdin'
 
 if (argv[0] === '--range') {
@@ -460,6 +654,18 @@ if (argv[0] === '--range') {
   if (!match) usage('--range 需要 A..B 形式（两点）')
   mode = 'range ' + argv[1]
   scanned = scanGitObjects(objectsFromRevList([match[2], '^' + match[1]]), rules, report)
+} else if (argv[0] === '--diff-paths') {
+  const spec = argv[1] ?? ''
+  // A..B 与 A...B 都按「基线树 vs 目标树」比较（两点口径更严，不会漏掉复活文件）。
+  const match = spec.match(/^(.+?)\.\.\.?(.+)$/)
+  if (!match) usage('--diff-paths 需要 A..B（或 A...B）形式；一律按基线树 vs 目标树比较')
+  mode = 'diff-paths ' + spec
+  const paths = diffPaths(match[1], match[2])
+  if (!paths) {
+    console.error('无法计算变更路径（基线或目标不存在，或 git diff 失败）：' + spec)
+    process.exit(2)
+  }
+  pathScanned = scanPaths(paths, rules, report)
 } else if (argv[0] === '--tree') {
   const ref = argv[1] || 'HEAD'
   mode = 'tree ' + ref
@@ -475,17 +681,25 @@ if (argv[0] === '--range') {
   if (lines.length === 0) {
     mode = 'stdin(空) -> HEAD --not --remotes'
     scanned = scanGitObjects(objectsFromRevList(['HEAD', '--not', '--remotes']), rules, report)
+    const changed = changedPathsForPush('HEAD', '', '')
+    pathScanned += scanPaths(changed.paths, rules, report)
+    if (changed.full) console.log('privacy-gate: 路径检查退化为整树路径（无可用基线）')
   } else {
+    mode = 'stdin(对象 + 路径级增量)'
     for (const line of lines) {
-      const [, localSha, , remoteSha] = line.split(' ')
+      const [, localSha, remoteRef, remoteSha] = line.split(' ')
       if (!localSha || ZERO.test(localSha)) continue
       const args = remoteSha && !ZERO.test(remoteSha) ? [localSha, '^' + remoteSha] : [localSha, '--not', '--remotes']
       scanned += scanGitObjects(objectsFromRevList(args), rules, report)
+      // 路径级增量：与对象新旧无关，复活的老 blob 也拦得住。
+      const changed = changedPathsForPush(localSha, remoteSha, remoteRef)
+      pathScanned += scanPaths(changed.paths, rules, report)
+      if (changed.full) console.log('privacy-gate: 路径检查退化为整树路径（无可用基线）')
     }
   }
 }
 
-console.log('privacy-gate: 模式=' + mode + ' 扫描对象=' + scanned + ' 词表=' + rules.path)
+console.log('privacy-gate: 模式=' + mode + ' 扫描对象=' + scanned + ' 路径检查=' + pathScanned + ' 词表=' + rules.path)
 if (report.notes.length > 0) {
   console.log('\n提示 ' + report.notes.length + ' 条（不阻断）：')
   for (const item of report.notes) console.log('  [note] ' + item.path + ' :: ' + item.rule + ' :: ' + item.detail)

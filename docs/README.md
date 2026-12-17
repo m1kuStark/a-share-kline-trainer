@@ -2,14 +2,15 @@
 
 | 要做什么 | 入口 |
 |---|---|
-| 核对最近一次工程健康检查 | 2026-11-17 检查记录：本地与 GitHub 对账、文档清理及后续待办；这是当日快照 |
-| 核对已批准首批范围 | [2026-11计划](proposals/development-plan-2026-11.md) → 批准记录与阶段0对账 |
-| 接续开发与看阻塞 | 当前状态 → 任务/阶段 |
+| 了解正在读的版本 | [变更记录](../CHANGELOG.md)记录源码能力，安装和操作看[用户指南](user/README.md)；[正式发布页](https://github.com/m1kuStark/a-share-kline-trainer/releases/latest)列出已发布的安装包 |
+| 维护升级文案与核对渠道 | [发布规则](engineering/release.md) · [Windows 与国内镜像手册](release/desktop-release-manual.md) |
+| 回看历史范围 | [2026 年 11 月计划](proposals/development-plan-2026-11.md)是当时的设计与批次，不代表现行界面 |
+| 接续开发与看阻塞 | 本机查看 `docs/status.md`、任务卡与工作树；区分当前分支和实际验收包的来源 |
 | 明确产品行为 | [规格](specs/README.md) |
 | 理解跨层数据流 | [架构](architecture/README.md) |
 | 修改开发流程 | [工程协议](engineering/README.md) |
 | 查关键选择原因 | [决策](decisions/README.md) |
-| 核对测试/验收 | 证据 |
+| 核对测试/验收 | 本机按任务查 `docs/verification/`，区分自动检查、实包体验和用户放行 |
 | 讨论未来重构 | [提案](proposals/README.md) |
 | 追溯过去 | 归档 |
 

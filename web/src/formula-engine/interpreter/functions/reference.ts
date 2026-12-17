@@ -10,7 +10,9 @@ export function REF(data: number[], period: number): number[] {
   const result: number[] = new Array(data.length);
 
   for (let i = 0; i < data.length; i++) {
-    if (i < period) {
+    // 周期不是非负整数（NaN/小数/负数）时没有可引用的历史：留空（NaN）。
+    // 绝不产生 undefined 元素——那会让整条数值序列变成「非数值」，进而让整条公式失败。
+    if (!Number.isSafeInteger(period) || period < 0 || i < period) {
       result[i] = NaN;
     } else {
       result[i] = data[i - period];

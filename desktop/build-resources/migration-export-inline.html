@@ -102,547 +102,6 @@
 <script>
 "use strict";
 (() => {
-  // web/src/recording/compactCodec.ts
-  var MAX_DELTA_CHAIN = 31;
-  var READER_CACHE_LIMIT = 8;
-  function clone(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
-  function canonicalJson(value) {
-    if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-    if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-    const entries = Object.entries(value).filter(([, v]) => v !== void 0);
-    entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
-  }
-  function fingerprint(canonical) {
-    let hash = 2166136261;
-    for (let i = 0; i < canonical.length; i += 1) {
-      hash ^= canonical.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
-    }
-    return `${(hash >>> 0).toString(16)}:${canonical.length}`;
-  }
-  function applyDelta(base, upsert, remove, keyOf) {
-    const result = base.slice();
-    const indexByKey = /* @__PURE__ */ new Map();
-    result.forEach((item, i) => indexByKey.set(keyOf(item), i));
-    for (const item of upsert) {
-      const key = keyOf(item);
-      const at = indexByKey.get(key);
-      if (at === void 0) {
-        indexByKey.set(key, result.length);
-        result.push(item);
-      } else {
-        result[at] = item;
-      }
-    }
-    if (remove.length) {
-      const drop = new Set(remove);
-      return result.filter((item) => !drop.has(keyOf(item)));
-    }
-    return result;
-  }
-  function sameKeySequence(items, keys, keyOf) {
-    if (items.length !== keys.length) return false;
-    for (let i = 0; i < items.length; i += 1) {
-      if (keyOf(items[i]) !== keys[i]) return false;
-    }
-    return true;
-  }
-  function sortedByDrawId(items) {
-    return items.slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  }
-  function deriveAsOf(checkpoint) {
-    const training = checkpoint.training;
-    if (!training) return null;
-    if (training.training.currentDate !== null) return training.training.currentDate;
-    return training.training.blind ? null : training.training.startDate;
-  }
-  function buildState(items, keyOf) {
-    return { items, index: new Map(items.map((item, i) => [keyOf(item), i])) };
-  }
-  function expandVersionChain(id, byId, label, cache, materializeBase, applyVersion) {
-    const cached = cache.get(id);
-    if (cached !== void 0) return cached;
-    const chain = [];
-    const seen = /* @__PURE__ */ new Set();
-    let current = byId.get(id);
-    if (!current) throw new Error(`checkpoint\u5F15\u7528\u7684${label}\u7248\u672C ${id} \u4E0D\u5B58\u5728\uFF0C\u6587\u4EF6\u53EF\u80FD\u635F\u574F`);
-    for (; ; ) {
-      if (seen.has(current.id)) throw new Error(`${label}\u57FA\u7840\u94FE\u5B58\u5728\u5FAA\u73AF\u5F15\u7528\uFF1A${current.id}`);
-      seen.add(current.id);
-      chain.push(current);
-      if (current.base === null) break;
-      const next = byId.get(current.base);
-      if (!next) throw new Error(`${label}\u7248\u672C ${current.id} \u5F15\u7528\u7684\u57FA\u7840\u7248\u672C ${current.base} \u4E0D\u5B58\u5728\uFF0C\u6587\u4EF6\u53EF\u80FD\u635F\u574F`);
-      current = next;
-    }
-    chain.reverse();
-    let start = 0;
-    let hit;
-    for (let i = chain.length - 1; i >= 0; i -= 1) {
-      const ancestor = cache.get(chain[i].id);
-      if (ancestor !== void 0) {
-        hit = ancestor;
-        start = i + 1;
-        break;
-      }
-    }
-    let items;
-    if (hit !== void 0) {
-      items = hit;
-    } else {
-      const root = chain[0];
-      items = materializeBase(root);
-      cache.set(root.id, items);
-      start = 1;
-    }
-    for (let i = start; i < chain.length; i += 1) {
-      const version = chain[i];
-      items = version.base === null ? materializeBase(version) : applyVersion(items, version);
-      cache.set(version.id, items);
-    }
-    return items;
-  }
-  var CompactBuilder = class {
-    resources;
-    checkpointCount;
-    seriesIds = /* @__PURE__ */ new Map();
-    seriesHeads = /* @__PURE__ */ new Map();
-    seriesStates = /* @__PURE__ */ new Map();
-    seriesDeltaCounts = /* @__PURE__ */ new Map();
-    /** 周期 → 指纹 → 版本id（历史内容复用查找；仅存id不存展开内容） */
-    seriesFpIndex = /* @__PURE__ */ new Map();
-    drawingsById = /* @__PURE__ */ new Map();
-    drawingsHead = null;
-    drawingsState = null;
-    drawingsDeltaCount = 0;
-    drawingsFpIndex = /* @__PURE__ */ new Map();
-    /** 历史复用比对时的临时展开缓存（有界，不作为持久索引） */
-    seriesReconstructCache = new LruCache(READER_CACHE_LIMIT);
-    drawingsReconstructCache = new LruCache(READER_CACHE_LIMIT);
-    nextSeriesId = 1;
-    nextDrawingId = 1;
-    metaTable;
-    accountTable;
-    tradeTable;
-    contextTable;
-    constructor(resources, checkpointCount = 0) {
-      this.resources = resources ? clone(resources) : { series: [], drawings: [], trainingMeta: [], accounts: [], trades: [], contexts: [] };
-      this.checkpointCount = checkpointCount;
-      for (const version of this.resources.series) this.indexRestoredSeries(version);
-      for (const version of this.resources.drawings) {
-        if (this.drawingsById.has(version.id)) throw new Error(`\u753B\u7EBF\u7248\u672Cid\u91CD\u590D\uFF1A${version.id}`);
-        this.drawingsById.set(version.id, version);
-      }
-      if (this.resources.drawings.length) {
-        this.drawingsHead = this.resources.drawings[this.resources.drawings.length - 1].id;
-        this.drawingsDeltaCount = this.walkDeltaCount(this.drawingsHead, "drawings");
-      }
-      for (const headId of this.seriesHeads.values()) this.seriesDepth(headId);
-      for (const version of this.resources.series) {
-        const numbered = version.id.match(/^s(\d+)$/);
-        if (numbered) this.nextSeriesId = Math.max(this.nextSeriesId, Number(numbered[1]) + 1);
-      }
-      for (const version of this.resources.drawings) {
-        const numbered = version.id.match(/^dw(\d+)$/);
-        if (numbered) this.nextDrawingId = Math.max(this.nextDrawingId, Number(numbered[1]) + 1);
-      }
-      this.metaTable = this.restoreTable("m", this.resources.trainingMeta);
-      this.accountTable = this.restoreTable("a", this.resources.accounts);
-      this.tradeTable = this.restoreTable("t", this.resources.trades);
-      this.contextTable = this.restoreTable("x", this.resources.contexts);
-      this.rebuildContentIndexes();
-    }
-    indexRestoredSeries(version) {
-      if (this.seriesIds.has(version.id)) throw new Error(`\u884C\u60C5\u7248\u672Cid\u91CD\u590D\uFF1A${version.id}`);
-      this.seriesIds.set(version.id, version);
-      this.seriesHeads.set(version.timeframe, version.id);
-    }
-    restoreTable(prefix, entries) {
-      const table = {
-        prefix,
-        entries,
-        ids: /* @__PURE__ */ new Set(),
-        nextId: 1,
-        byId: /* @__PURE__ */ new Map(),
-        byFingerprint: /* @__PURE__ */ new Map()
-      };
-      for (const entry of entries) {
-        if (!entry.id || table.ids.has(entry.id)) throw new Error(`\u8D44\u6E90id\u4E3A\u7A7A\u6216\u91CD\u590D\uFF1A${entry.id}`);
-        table.ids.add(entry.id);
-        table.byId.set(entry.id, entry);
-        const fp = fingerprint(canonicalJson(entry.value));
-        const bucket = table.byFingerprint.get(fp);
-        if (bucket) bucket.push(entry.id);
-        else table.byFingerprint.set(fp, [entry.id]);
-        const numbered = entry.id.match(/^([a-z]+)(\d+)$/);
-        if (numbered && numbered[1] === prefix) table.nextId = Math.max(table.nextId, Number(numbered[2]) + 1);
-      }
-      return table;
-    }
-    /** 计算某版本所在链的增量层数（带缓存） */
-    walkDeltaCount(leafId, kind) {
-      let count = 0;
-      const seen = /* @__PURE__ */ new Set();
-      let current = leafId;
-      for (; ; ) {
-        if (seen.has(current)) throw new Error(`${kind === "series" ? "\u884C\u60C5" : "\u753B\u7EBF"}\u57FA\u7840\u94FE\u5B58\u5728\u5FAA\u73AF\u5F15\u7528\uFF1A${current}`);
-        seen.add(current);
-        const version = kind === "series" ? this.seriesIds.get(current) : this.drawingsById.get(current);
-        if (!version) throw new Error(`${kind === "series" ? "\u884C\u60C5" : "\u753B\u7EBF"}\u7248\u672C\u5F15\u7528\u7684\u57FA\u7840\u7248\u672C\u4E0D\u5B58\u5728\uFF1A${current}`);
-        if (version.base === null) break;
-        count += 1;
-        current = version.base;
-      }
-      return count;
-    }
-    seriesDepth(id) {
-      const known = this.seriesDeltaCounts.get(id);
-      if (known !== void 0) return known;
-      const depth = this.walkDeltaCount(id, "series");
-      this.seriesDeltaCounts.set(id, depth);
-      return depth;
-    }
-    /** 恢复后按追加序滚动重建内容指纹索引：每版本规范化一次即弃，不保留展开历史 */
-    rebuildContentIndexes() {
-      const rollingItems = /* @__PURE__ */ new Map();
-      const rollingHead = /* @__PURE__ */ new Map();
-      for (const version of this.resources.series) {
-        let items;
-        const prevHead = rollingHead.get(version.timeframe);
-        if (version.base === null) {
-          items = version.bars.slice();
-        } else if (prevHead === version.base) {
-          items = applyDelta(rollingItems.get(version.timeframe), version.upsert, version.remove, (bar) => bar.date);
-        } else {
-          items = this.expandSeriesVersion(version.id);
-        }
-        this.pushSeriesFingerprint(version.timeframe, fingerprint(arrayCanonical(items)), version.id);
-        rollingItems.set(version.timeframe, items);
-        rollingHead.set(version.timeframe, version.id);
-      }
-      let prevDrawingsHead = null;
-      let drawingsItems = [];
-      for (const version of this.resources.drawings) {
-        if (version.base === null) {
-          drawingsItems = version.items.slice();
-        } else if (prevDrawingsHead === version.base) {
-          drawingsItems = sortedByDrawId(
-            applyDelta(drawingsItems, version.upsert, version.remove, (drawing) => drawing.id)
-          );
-        } else {
-          drawingsItems = this.expandDrawingsVersion(version.id);
-        }
-        this.pushDrawingsFingerprint(fingerprint(arrayCanonical(drawingsItems)), version.id);
-        prevDrawingsHead = version.id;
-      }
-    }
-    capture(checkpoint) {
-      const index = this.checkpointCount;
-      this.checkpointCount += 1;
-      const training = checkpoint.training ? {
-        metaRef: this.intern(this.metaTable, clone(checkpoint.training.training)),
-        accountRef: this.intern(this.accountTable, clone(checkpoint.training.account)),
-        tradeRefs: checkpoint.training.trades.map((trade) => this.intern(this.tradeTable, clone(trade)))
-      } : null;
-      const chart = checkpoint.chart ? {
-        timeframe: checkpoint.chart.timeframe,
-        seriesRef: this.internSeries(checkpoint.chart.timeframe, clone(checkpoint.chart.bars), deriveAsOf(checkpoint), index),
-        drawingsRef: this.internDrawings(clone(checkpoint.chart.drawings)),
-        view: { ...checkpoint.chart.view, paneHeights: { ...checkpoint.chart.view.paneHeights } },
-        costPrice: checkpoint.chart.costPrice
-      } : null;
-      const contextRef = checkpoint.context === null ? null : this.intern(this.contextTable, clone(checkpoint.context));
-      return {
-        id: checkpoint.id,
-        afterSeq: checkpoint.afterSeq,
-        segmentId: checkpoint.segmentId,
-        capturedAt: checkpoint.capturedAt,
-        ui: { ...checkpoint.ui },
-        training,
-        chart,
-        contextRef
-      };
-    }
-    /** 只读视图：调用方不得修改（存储任务按追加条目增量读取） */
-    getResources() {
-      return this.resources;
-    }
-    // ---- 内容去重表：指纹只是索引（只存id），命中后临时规范化比较完整内容 ----
-    intern(table, value) {
-      const canonical = canonicalJson(value);
-      const bucket = table.byFingerprint.get(fingerprint(canonical));
-      if (bucket) {
-        for (const id2 of bucket) {
-          const entry = table.byId.get(id2);
-          if (entry && canonicalJson(entry.value) === canonical) return id2;
-        }
-      }
-      let id = `${table.prefix}${table.nextId}`;
-      while (table.ids.has(id)) {
-        table.nextId += 1;
-        id = `${table.prefix}${table.nextId}`;
-      }
-      table.nextId += 1;
-      table.ids.add(id);
-      table.entries.push({ id, value });
-      table.byId.set(id, table.entries[table.entries.length - 1]);
-      const updated = bucket ?? [];
-      updated.push(id);
-      table.byFingerprint.set(fingerprint(canonical), updated);
-      return id;
-    }
-    // ---- series：同周期线性链，31层增量上限，历史同内容复用，空增量用于标注新asOf ----
-    internSeries(timeframe, bars, asOf, index) {
-      const headId = this.seriesHeads.get(timeframe);
-      const incomingCanon = bars.map((bar) => canonicalJson(bar));
-      const fullCanon = arrayCanonicalFrom(incomingCanon);
-      const fp = fingerprint(fullCanon);
-      if (headId === void 0) return this.appendSeriesBase(timeframe, bars, asOf, index, fp);
-      const head = this.seriesIds.get(headId);
-      const state = this.seriesState(timeframe, headId);
-      const keys = bars.map((bar) => bar.date);
-      const upsert = [];
-      const upsertCanon = [];
-      for (const [i, bar] of bars.entries()) {
-        const at = state.index.get(bar.date);
-        if (at === void 0 || canonicalJson(state.items[at]) !== incomingCanon[i]) {
-          upsert.push(bar);
-          upsertCanon.push(incomingCanon[i]);
-        }
-      }
-      const keySet = new Set(keys);
-      const remove = [];
-      for (const key of state.index.keys()) {
-        if (!keySet.has(key)) remove.push(key);
-      }
-      const predicted = applyDelta(state.items, upsert, remove, (bar) => bar.date);
-      const orderMatches = sameKeySequence(predicted, keys, (bar) => bar.date);
-      const identical = upsert.length === 0 && remove.length === 0 && orderMatches;
-      if (identical) {
-        if (asOf === null) return headId;
-        if (head.asOf !== null && head.asOf <= asOf) return headId;
-        const reused2 = this.findSeriesReuse(timeframe, fp, fullCanon, asOf, headId);
-        if (reused2 !== null) return reused2;
-        if (head.asOf === null && this.seriesDepth(headId) < MAX_DELTA_CHAIN) {
-          return this.appendSeriesDelta(timeframe, headId, [], [], asOf, index, fp);
-        }
-        return this.appendSeriesBase(timeframe, bars, asOf, index, fp);
-      }
-      const reused = this.findSeriesReuse(timeframe, fp, fullCanon, asOf, headId);
-      if (reused !== null) return reused;
-      const baseAsOfBlocksDelta = asOf !== null && head.asOf !== null && head.asOf > asOf;
-      const deltaBytes = upsertCanon.reduce((n, canon) => n + canon.length + 1, 0) + remove.reduce((n, key) => n + JSON.stringify(key).length + 1, 0);
-      const deltaViable = orderMatches && deltaBytes < fullCanon.length && this.seriesDepth(headId) < MAX_DELTA_CHAIN && !baseAsOfBlocksDelta;
-      if (deltaViable) return this.appendSeriesDelta(timeframe, headId, upsert, remove, asOf, index, fp);
-      return this.appendSeriesBase(timeframe, bars, asOf, index, fp);
-    }
-    /** 历史同内容版本复用：指纹桶新→旧探测，asOf许可 + 临时展开规范化比对（防碰撞） */
-    findSeriesReuse(timeframe, fp, fullCanon, asOf, excludeId) {
-      const bucket = this.seriesFpIndex.get(timeframe)?.get(fp);
-      if (!bucket) return null;
-      for (let i = bucket.length - 1; i >= 0; i -= 1) {
-        const id = bucket[i];
-        if (id === excludeId) continue;
-        const version = this.seriesIds.get(id);
-        if (asOf !== null && (version.asOf === null || version.asOf > asOf)) continue;
-        const items = this.expandSeriesVersion(id);
-        if (arrayCanonical(items) === fullCanon) return id;
-      }
-      return null;
-    }
-    expandSeriesVersion(id) {
-      return expandVersionChain(
-        id,
-        this.seriesIds,
-        "\u884C\u60C5",
-        this.seriesReconstructCache,
-        (version) => version.bars.slice(),
-        (items, version) => applyDelta(items, version.upsert, version.remove, (bar) => bar.date)
-      );
-    }
-    expandDrawingsVersion(id) {
-      return expandVersionChain(
-        id,
-        this.drawingsById,
-        "\u753B\u7EBF",
-        this.drawingsReconstructCache,
-        (version) => version.items.slice(),
-        (items, version) => sortedByDrawId(applyDelta(items, version.upsert, version.remove, (drawing) => drawing.id))
-      );
-    }
-    pushSeriesFingerprint(timeframe, fp, id) {
-      let byFp = this.seriesFpIndex.get(timeframe);
-      if (!byFp) {
-        byFp = /* @__PURE__ */ new Map();
-        this.seriesFpIndex.set(timeframe, byFp);
-      }
-      const bucket = byFp.get(fp);
-      if (bucket) bucket.push(id);
-      else byFp.set(fp, [id]);
-    }
-    pushDrawingsFingerprint(fp, id) {
-      const bucket = this.drawingsFpIndex.get(fp);
-      if (bucket) bucket.push(id);
-      else this.drawingsFpIndex.set(fp, [id]);
-    }
-    seriesState(timeframe, headId) {
-      const existing = this.seriesStates.get(timeframe);
-      if (existing) return existing;
-      const items = this.expandSeriesVersion(headId);
-      const state = buildState(items, (bar) => bar.date);
-      this.seriesStates.set(timeframe, state);
-      return state;
-    }
-    appendSeriesBase(timeframe, bars, asOf, index, contentFp) {
-      const id = `s${this.nextSeriesId}`;
-      this.nextSeriesId += 1;
-      const version = { id, timeframe, asOf, firstCheckpoint: index, base: null, bars };
-      this.resources.series.push(version);
-      this.seriesIds.set(id, version);
-      this.seriesHeads.set(timeframe, id);
-      this.seriesStates.set(timeframe, buildState(bars.slice(), (bar) => bar.date));
-      this.seriesDeltaCounts.set(id, 0);
-      this.pushSeriesFingerprint(timeframe, contentFp, id);
-      return id;
-    }
-    appendSeriesDelta(timeframe, headId, upsert, remove, asOf, index, contentFp) {
-      const id = `s${this.nextSeriesId}`;
-      this.nextSeriesId += 1;
-      const version = { id, timeframe, asOf, firstCheckpoint: index, base: headId, upsert, remove };
-      this.resources.series.push(version);
-      this.seriesIds.set(id, version);
-      this.seriesHeads.set(timeframe, id);
-      const state = this.seriesState(timeframe, headId);
-      const items = applyDelta(state.items, upsert, remove, (bar) => bar.date);
-      this.seriesStates.set(timeframe, buildState(items, (bar) => bar.date));
-      this.seriesDeltaCounts.set(id, this.seriesDepth(headId) + 1);
-      this.pushSeriesFingerprint(timeframe, contentFp, id);
-      return id;
-    }
-    // ---- drawings：单链，按id增量；重构造按id规范序，工具/窗格/点/样式/文字原值保留 ----
-    /** 恢复会话后惰性重建头部展开态：base原样、delta按id规范序 */
-    ensureDrawingsState() {
-      if (this.drawingsState) return this.drawingsState;
-      if (this.drawingsHead === null) return null;
-      this.drawingsState = buildState(this.expandDrawingsVersion(this.drawingsHead), (drawing) => drawing.id);
-      return this.drawingsState;
-    }
-    internDrawings(items) {
-      const incomingCanon = items.map((drawing) => canonicalJson(drawing));
-      const fullCanon = arrayCanonicalFrom(incomingCanon);
-      const fp = fingerprint(fullCanon);
-      const state = this.ensureDrawingsState();
-      if (!state || this.drawingsHead === null) return this.appendDrawingsBase(items, fp);
-      const keys = items.map((drawing) => drawing.id);
-      const upsert = [];
-      const upsertCanon = [];
-      for (const [i, drawing] of items.entries()) {
-        const at = state.index.get(drawing.id);
-        if (at === void 0 || canonicalJson(state.items[at]) !== incomingCanon[i]) {
-          upsert.push(drawing);
-          upsertCanon.push(incomingCanon[i]);
-        }
-      }
-      const keySet = new Set(keys);
-      const remove = [];
-      for (const key of state.index.keys()) {
-        if (!keySet.has(key)) remove.push(key);
-      }
-      const predicted = sortedByDrawId(applyDelta(state.items, upsert, remove, (drawing) => drawing.id));
-      const orderMatches = sameKeySequence(predicted, keys, (drawing) => drawing.id);
-      const identical = upsert.length === 0 && remove.length === 0 && orderMatches;
-      if (identical) return this.drawingsHead;
-      const reused = this.findDrawingsReuse(fp, fullCanon);
-      if (reused !== null) return reused;
-      const deltaBytes = upsertCanon.reduce((n, canon) => n + canon.length + 1, 0) + remove.reduce((n, key) => n + JSON.stringify(key).length + 1, 0);
-      const deltaViable = orderMatches && deltaBytes < fullCanon.length && this.drawingsDeltaCount < MAX_DELTA_CHAIN;
-      const id = `dw${this.nextDrawingId}`;
-      this.nextDrawingId += 1;
-      const version = deltaViable ? { id, base: this.drawingsHead, upsert, remove } : { id, base: null, items };
-      this.resources.drawings.push(version);
-      this.drawingsById.set(id, version);
-      this.drawingsHead = id;
-      this.pushDrawingsFingerprint(fp, id);
-      this.drawingsState = buildState(deltaViable ? predicted : items.slice(), (drawing) => drawing.id);
-      this.drawingsDeltaCount = deltaViable ? this.drawingsDeltaCount + 1 : 0;
-      return id;
-    }
-    findDrawingsReuse(fp, fullCanon) {
-      const bucket = this.drawingsFpIndex.get(fp);
-      if (!bucket) return null;
-      for (let i = bucket.length - 1; i >= 0; i -= 1) {
-        const id = bucket[i];
-        if (id === this.drawingsHead) continue;
-        const items = this.expandDrawingsVersion(id);
-        if (arrayCanonical(items) === fullCanon) return id;
-      }
-      return null;
-    }
-    appendDrawingsBase(items, contentFp) {
-      const id = `dw${this.nextDrawingId}`;
-      this.nextDrawingId += 1;
-      const version = { id, base: null, items };
-      this.resources.drawings.push(version);
-      this.drawingsById.set(id, version);
-      this.drawingsHead = id;
-      this.drawingsState = buildState(items.slice(), (drawing) => drawing.id);
-      this.drawingsDeltaCount = 0;
-      this.pushDrawingsFingerprint(contentFp, id);
-      return id;
-    }
-  };
-  function arrayCanonical(items) {
-    return `[${items.map((item) => canonicalJson(item)).join(",")}]`;
-  }
-  function arrayCanonicalFrom(canonicalItems) {
-    return `[${canonicalItems.join(",")}]`;
-  }
-  function compactRecording(file) {
-    const builder = new CompactBuilder();
-    const checkpoints = file.checkpoints.map((checkpoint) => builder.capture(checkpoint));
-    return {
-      format: file.format,
-      schemaVersion: 2,
-      sessionId: file.sessionId,
-      createdAt: file.createdAt,
-      app: { ...file.app },
-      environment: { ...file.environment, viewport: { ...file.environment.viewport } },
-      trainingKey: file.trainingKey,
-      events: [...file.events],
-      checkpoints,
-      gaps: file.gaps.map((gap) => ({ ...gap })),
-      complete: file.complete,
-      resources: builder.getResources()
-    };
-  }
-  var LruCache = class {
-    constructor(limit) {
-      this.limit = limit;
-    }
-    limit;
-    map = /* @__PURE__ */ new Map();
-    get(key) {
-      const value = this.map.get(key);
-      if (value !== void 0) {
-        this.map.delete(key);
-        this.map.set(key, value);
-      }
-      return value;
-    }
-    set(key, value) {
-      this.map.delete(key);
-      this.map.set(key, value);
-      while (this.map.size > this.limit) {
-        const oldest = this.map.keys().next();
-        if (oldest.done) break;
-        this.map.delete(oldest.value);
-      }
-    }
-  };
-
   // web/src/recording/types.ts
   var ACTIONS = [
     "training.create",
@@ -946,6 +405,11 @@
     assertNumberOrNull(chart.costPrice, `${field}.costPrice`);
     return barDates;
   }
+  function assertObservedTrade(trade, meta, field) {
+    if (meta.currentDate != null && (trade.date > meta.currentDate || trade.date === meta.currentDate && meta.currentPhase === "open" && trade.tradePhase === "close")) {
+      fail(field, "\u6210\u4EA4\u4E8B\u5B9E\u665A\u4E8E\u5F53\u524D\u68C0\u67E5\u70B9");
+    }
+  }
   function assertTrade(raw, field) {
     const trade = assertRecord(raw, field);
     assertInteger(trade.seq, `${field}.seq`);
@@ -1013,6 +477,55 @@
     const account = assertRecord(raw, field);
     for (const key of ACCOUNT_KEYS) assertFinite(account[key], `${field}.${key}`);
     assertNumberOrNull(account.costPrice, `${field}.costPrice`);
+  }
+  var ORDER_SIDES = /* @__PURE__ */ new Set(["buy", "sell"]);
+  var ORDER_TYPES = /* @__PURE__ */ new Set(["limit", "stop"]);
+  var ORDER_DIRECTIONS = /* @__PURE__ */ new Set(["up", "down"]);
+  var ORDER_STATUSES = /* @__PURE__ */ new Set(["pending", "filled", "cancelled", "expired", "rejected"]);
+  var ORDER_PHASES = /* @__PURE__ */ new Set(["open", "close"]);
+  function assertOrders(raw, meta, field) {
+    const ids = /* @__PURE__ */ new Set();
+    const positiveId = (value, path) => {
+      const n = assertInteger(value, path);
+      if (!Number.isSafeInteger(n) || n <= 0) fail(path, "\u5FC5\u987B\u662F\u6B63\u7684\u5B89\u5168\u6574\u6570");
+      return n;
+    };
+    const observed = (date, phase, path) => {
+      if (meta.currentDate != null && (date > meta.currentDate || date === meta.currentDate && meta.currentPhase === "open" && phase === "close")) {
+        fail(path, "\u8BA2\u5355\u4E8B\u5B9E\u665A\u4E8E\u5F53\u524D\u68C0\u67E5\u70B9");
+      }
+    };
+    assertArray(raw, field).forEach((item, i) => {
+      const p = `${field}[${i}]`, row = assertRecord(item, p);
+      const id = positiveId(row.id, `${p}.id`);
+      if (ids.has(id)) fail(`${p}.id`, `\u8BA2\u5355 ID ${id} \u91CD\u590D`);
+      ids.add(id);
+      if (row.trainingId !== meta.id) fail(`${p}.trainingId`, "\u4E0E\u8BAD\u7EC3\u68C0\u67E5\u70B9\u4E0D\u4E00\u81F4");
+      assertEnum(row.side, `${p}.side`, ORDER_SIDES);
+      assertEnum(row.orderType, `${p}.orderType`, ORDER_TYPES);
+      assertPositive(row.triggerPrice, `${p}.triggerPrice`);
+      if (row.triggerDirection !== null) assertEnum(row.triggerDirection, `${p}.triggerDirection`, ORDER_DIRECTIONS);
+      positiveId(row.shares, `${p}.shares`);
+      const status = assertEnum(row.status, `${p}.status`, ORDER_STATUSES);
+      const created = assertDate(row.createdDate, `${p}.createdDate`);
+      assertEnum(row.createdPhase, `${p}.createdPhase`, ORDER_PHASES);
+      observed(created, row.createdPhase, `${p}.createdDate`);
+      assertDateOrNull(row.expiresDate, `${p}.expiresDate`);
+      for (const key of ["reason", "statusReason"]) {
+        if (row[key] !== null && typeof row[key] !== "string") fail(`${p}.${key}`, "\u5FC5\u987B\u662F\u6587\u672C\u6216 null");
+      }
+      if (status === "filled") {
+        const filled = assertDate(row.filledDate, `${p}.filledDate`);
+        assertEnum(row.filledPhase, `${p}.filledPhase`, ORDER_PHASES);
+        positiveId(row.filledTradeId, `${p}.filledTradeId`);
+        if (filled < created || filled === created && row.createdPhase === "close" && row.filledPhase === "open") {
+          fail(`${p}.filledDate`, "\u6210\u4EA4\u65E9\u4E8E\u4E0B\u5355");
+        }
+        observed(filled, row.filledPhase, `${p}.filledDate`);
+      } else if (row.filledDate !== null || row.filledPhase !== null || row.filledTradeId !== null) {
+        fail(p, "\u672A\u6210\u4EA4\u8BA2\u5355\u4E0D\u80FD\u542B\u6210\u4EA4\u5B57\u6BB5");
+      }
+    });
   }
   function assertTrainingSnapshot(raw, field) {
     const snapshot = assertRecord(raw, field);
@@ -1158,6 +671,605 @@
     }
     return value;
   }
+
+  // web/src/recording/checkpointOrders.ts
+  function resolveOrderSnapshot(checkpoints, index) {
+    const training = checkpoints[index]?.training;
+    if (training?.orderSnapshot === void 0) return null;
+    if (Array.isArray(training.orderSnapshot)) return training.orderSnapshot;
+    const field = `checkpoints[${index}].training.orderSnapshot`;
+    const ref = assertRecord(training.orderSnapshot, field);
+    const previous = assertInteger(ref.checkpoint, `${field}.checkpoint`);
+    if (previous < 0 || previous >= index || Object.keys(ref).length !== 1) fail(field, "\u5FC5\u987B\u53EA\u5F15\u7528\u66F4\u65E9\u7684\u68C0\u67E5\u70B9");
+    const earlier = checkpoints[previous]?.training;
+    if (!earlier || earlier.metaRef !== training.metaRef || !Array.isArray(earlier.orderSnapshot)) {
+      fail(field, "\u76EE\u6807\u5FC5\u987B\u662F\u540C\u4E00\u8BAD\u7EC3\u5143\u6570\u636E\u4E0B\u660E\u786E\u8BB0\u5F55\u7684\u8BA2\u5355\u8868\uFF0C\u4E0D\u5F97\u5F15\u7528\u7F3A\u5931\u8868\u6216\u5F15\u7528\u94FE");
+    }
+    return earlier.orderSnapshot;
+  }
+  function validateCheckpointOrders(checkpoints, resources, start = 0) {
+    let metas;
+    for (let i = start; i < checkpoints.length; i++) {
+      const training = checkpoints[i].training;
+      if (!training || training.orderSnapshot === void 0) continue;
+      const table = resolveOrderSnapshot(checkpoints, i);
+      if (Array.isArray(training.orderSnapshot)) {
+        metas ??= new Map(resources.trainingMeta.map((entry) => [entry.id, entry.value]));
+        const meta = metas.get(training.metaRef), field = `checkpoints[${i}].training.orderSnapshot`;
+        if (!meta) fail(field, "\u627E\u4E0D\u5230\u8BA2\u5355\u8868\u7684\u8BAD\u7EC3\u5143\u6570\u636E");
+        assertOrders(table, meta, field);
+      }
+    }
+  }
+
+  // web/src/recording/compactCodec.ts
+  var MAX_DELTA_CHAIN = 31;
+  var READER_CACHE_LIMIT = 8;
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+  function canonicalJson(value) {
+    if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+    if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+    const entries = Object.entries(value).filter(([, v]) => v !== void 0);
+    entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+  }
+  function fingerprint(canonical) {
+    let hash = 2166136261;
+    for (let i = 0; i < canonical.length; i += 1) {
+      hash ^= canonical.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `${(hash >>> 0).toString(16)}:${canonical.length}`;
+  }
+  function applyDelta(base, upsert, remove, keyOf) {
+    const result = base.slice();
+    const indexByKey = /* @__PURE__ */ new Map();
+    result.forEach((item, i) => indexByKey.set(keyOf(item), i));
+    for (const item of upsert) {
+      const key = keyOf(item);
+      const at = indexByKey.get(key);
+      if (at === void 0) {
+        indexByKey.set(key, result.length);
+        result.push(item);
+      } else {
+        result[at] = item;
+      }
+    }
+    if (remove.length) {
+      const drop = new Set(remove);
+      return result.filter((item) => !drop.has(keyOf(item)));
+    }
+    return result;
+  }
+  function sameKeySequence(items, keys, keyOf) {
+    if (items.length !== keys.length) return false;
+    for (let i = 0; i < items.length; i += 1) {
+      if (keyOf(items[i]) !== keys[i]) return false;
+    }
+    return true;
+  }
+  function sortedByDrawId(items) {
+    return items.slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }
+  function deriveAsOf(checkpoint) {
+    const training = checkpoint.training;
+    if (!training) return null;
+    if (training.training.currentDate !== null) return training.training.currentDate;
+    return training.training.blind ? null : training.training.startDate;
+  }
+  function buildState(items, keyOf) {
+    return { items, index: new Map(items.map((item, i) => [keyOf(item), i])) };
+  }
+  function expandVersionChain(id, byId, label, cache, materializeBase, applyVersion) {
+    const cached = cache.get(id);
+    if (cached !== void 0) return cached;
+    const chain = [];
+    const seen = /* @__PURE__ */ new Set();
+    let current = byId.get(id);
+    if (!current) throw new Error(`checkpoint\u5F15\u7528\u7684${label}\u7248\u672C ${id} \u4E0D\u5B58\u5728\uFF0C\u6587\u4EF6\u53EF\u80FD\u635F\u574F`);
+    for (; ; ) {
+      if (seen.has(current.id)) throw new Error(`${label}\u57FA\u7840\u94FE\u5B58\u5728\u5FAA\u73AF\u5F15\u7528\uFF1A${current.id}`);
+      seen.add(current.id);
+      chain.push(current);
+      if (current.base === null) break;
+      const next = byId.get(current.base);
+      if (!next) throw new Error(`${label}\u7248\u672C ${current.id} \u5F15\u7528\u7684\u57FA\u7840\u7248\u672C ${current.base} \u4E0D\u5B58\u5728\uFF0C\u6587\u4EF6\u53EF\u80FD\u635F\u574F`);
+      current = next;
+    }
+    chain.reverse();
+    let start = 0;
+    let hit;
+    for (let i = chain.length - 1; i >= 0; i -= 1) {
+      const ancestor = cache.get(chain[i].id);
+      if (ancestor !== void 0) {
+        hit = ancestor;
+        start = i + 1;
+        break;
+      }
+    }
+    let items;
+    if (hit !== void 0) {
+      items = hit;
+    } else {
+      const root = chain[0];
+      items = materializeBase(root);
+      cache.set(root.id, items);
+      start = 1;
+    }
+    for (let i = start; i < chain.length; i += 1) {
+      const version = chain[i];
+      items = version.base === null ? materializeBase(version) : applyVersion(items, version);
+      cache.set(version.id, items);
+    }
+    return items;
+  }
+  var CompactBuilder = class {
+    resources;
+    checkpointCount;
+    seriesIds = /* @__PURE__ */ new Map();
+    seriesHeads = /* @__PURE__ */ new Map();
+    seriesStates = /* @__PURE__ */ new Map();
+    seriesDeltaCounts = /* @__PURE__ */ new Map();
+    /** 周期 → 指纹 → 版本id（历史内容复用查找；仅存id不存展开内容） */
+    seriesFpIndex = /* @__PURE__ */ new Map();
+    drawingsById = /* @__PURE__ */ new Map();
+    drawingsHead = null;
+    drawingsState = null;
+    drawingsDeltaCount = 0;
+    drawingsFpIndex = /* @__PURE__ */ new Map();
+    /** 历史复用比对时的临时展开缓存（有界，不作为持久索引） */
+    seriesReconstructCache = new LruCache(READER_CACHE_LIMIT);
+    drawingsReconstructCache = new LruCache(READER_CACHE_LIMIT);
+    nextSeriesId = 1;
+    nextDrawingId = 1;
+    metaTable;
+    accountTable;
+    tradeTable;
+    contextTable;
+    lastOrders = null;
+    constructor(resources, checkpointCount = 0, history) {
+      this.resources = resources ? clone(resources) : { series: [], drawings: [], trainingMeta: [], accounts: [], trades: [], contexts: [] };
+      this.checkpointCount = checkpointCount;
+      for (const version of this.resources.series) this.indexRestoredSeries(version);
+      for (const version of this.resources.drawings) {
+        if (this.drawingsById.has(version.id)) throw new Error(`\u753B\u7EBF\u7248\u672Cid\u91CD\u590D\uFF1A${version.id}`);
+        this.drawingsById.set(version.id, version);
+      }
+      if (this.resources.drawings.length) {
+        this.drawingsHead = this.resources.drawings[this.resources.drawings.length - 1].id;
+        this.drawingsDeltaCount = this.walkDeltaCount(this.drawingsHead, "drawings");
+      }
+      for (const headId of this.seriesHeads.values()) this.seriesDepth(headId);
+      for (const version of this.resources.series) {
+        const numbered = version.id.match(/^s(\d+)$/);
+        if (numbered) this.nextSeriesId = Math.max(this.nextSeriesId, Number(numbered[1]) + 1);
+      }
+      for (const version of this.resources.drawings) {
+        const numbered = version.id.match(/^dw(\d+)$/);
+        if (numbered) this.nextDrawingId = Math.max(this.nextDrawingId, Number(numbered[1]) + 1);
+      }
+      this.metaTable = this.restoreTable("m", this.resources.trainingMeta);
+      this.accountTable = this.restoreTable("a", this.resources.accounts);
+      this.tradeTable = this.restoreTable("t", this.resources.trades);
+      this.contextTable = this.restoreTable("x", this.resources.contexts);
+      this.rebuildContentIndexes();
+      const last = history?.at(-1)?.training;
+      if (history && last?.orderSnapshot !== void 0) {
+        const i = history.length - 1;
+        const anchor = Array.isArray(last.orderSnapshot) ? i : last.orderSnapshot.checkpoint;
+        this.lastOrders = { index: anchor, metaRef: last.metaRef, canonical: canonicalJson(resolveOrderSnapshot(history, i)) };
+      }
+    }
+    indexRestoredSeries(version) {
+      if (this.seriesIds.has(version.id)) throw new Error(`\u884C\u60C5\u7248\u672Cid\u91CD\u590D\uFF1A${version.id}`);
+      this.seriesIds.set(version.id, version);
+      this.seriesHeads.set(version.timeframe, version.id);
+    }
+    restoreTable(prefix, entries) {
+      const table = {
+        prefix,
+        entries,
+        ids: /* @__PURE__ */ new Set(),
+        nextId: 1,
+        byId: /* @__PURE__ */ new Map(),
+        byFingerprint: /* @__PURE__ */ new Map()
+      };
+      for (const entry of entries) {
+        if (!entry.id || table.ids.has(entry.id)) throw new Error(`\u8D44\u6E90id\u4E3A\u7A7A\u6216\u91CD\u590D\uFF1A${entry.id}`);
+        table.ids.add(entry.id);
+        table.byId.set(entry.id, entry);
+        const fp = fingerprint(canonicalJson(entry.value));
+        const bucket = table.byFingerprint.get(fp);
+        if (bucket) bucket.push(entry.id);
+        else table.byFingerprint.set(fp, [entry.id]);
+        const numbered = entry.id.match(/^([a-z]+)(\d+)$/);
+        if (numbered && numbered[1] === prefix) table.nextId = Math.max(table.nextId, Number(numbered[2]) + 1);
+      }
+      return table;
+    }
+    /** 计算某版本所在链的增量层数（带缓存） */
+    walkDeltaCount(leafId, kind) {
+      let count = 0;
+      const seen = /* @__PURE__ */ new Set();
+      let current = leafId;
+      for (; ; ) {
+        if (seen.has(current)) throw new Error(`${kind === "series" ? "\u884C\u60C5" : "\u753B\u7EBF"}\u57FA\u7840\u94FE\u5B58\u5728\u5FAA\u73AF\u5F15\u7528\uFF1A${current}`);
+        seen.add(current);
+        const version = kind === "series" ? this.seriesIds.get(current) : this.drawingsById.get(current);
+        if (!version) throw new Error(`${kind === "series" ? "\u884C\u60C5" : "\u753B\u7EBF"}\u7248\u672C\u5F15\u7528\u7684\u57FA\u7840\u7248\u672C\u4E0D\u5B58\u5728\uFF1A${current}`);
+        if (version.base === null) break;
+        count += 1;
+        current = version.base;
+      }
+      return count;
+    }
+    seriesDepth(id) {
+      const known = this.seriesDeltaCounts.get(id);
+      if (known !== void 0) return known;
+      const depth = this.walkDeltaCount(id, "series");
+      this.seriesDeltaCounts.set(id, depth);
+      return depth;
+    }
+    /** 恢复后按追加序滚动重建内容指纹索引：每版本规范化一次即弃，不保留展开历史 */
+    rebuildContentIndexes() {
+      const rollingItems = /* @__PURE__ */ new Map();
+      const rollingHead = /* @__PURE__ */ new Map();
+      for (const version of this.resources.series) {
+        let items;
+        const prevHead = rollingHead.get(version.timeframe);
+        if (version.base === null) {
+          items = version.bars.slice();
+        } else if (prevHead === version.base) {
+          items = applyDelta(rollingItems.get(version.timeframe), version.upsert, version.remove, (bar) => bar.date);
+        } else {
+          items = this.expandSeriesVersion(version.id);
+        }
+        this.pushSeriesFingerprint(version.timeframe, fingerprint(arrayCanonical(items)), version.id);
+        rollingItems.set(version.timeframe, items);
+        rollingHead.set(version.timeframe, version.id);
+      }
+      let prevDrawingsHead = null;
+      let drawingsItems = [];
+      for (const version of this.resources.drawings) {
+        if (version.base === null) {
+          drawingsItems = version.items.slice();
+        } else if (prevDrawingsHead === version.base) {
+          drawingsItems = sortedByDrawId(
+            applyDelta(drawingsItems, version.upsert, version.remove, (drawing) => drawing.id)
+          );
+        } else {
+          drawingsItems = this.expandDrawingsVersion(version.id);
+        }
+        this.pushDrawingsFingerprint(fingerprint(arrayCanonical(drawingsItems)), version.id);
+        prevDrawingsHead = version.id;
+      }
+    }
+    captureOrders(orders, metaRef, index) {
+      const canonical = canonicalJson(orders);
+      if (orders.length && this.lastOrders?.metaRef === metaRef && this.lastOrders.canonical === canonical) {
+        return { checkpoint: this.lastOrders.index };
+      }
+      this.lastOrders = { index, metaRef, canonical };
+      return clone(orders);
+    }
+    capture(checkpoint, source = "live") {
+      const index = this.checkpointCount;
+      this.checkpointCount += 1;
+      const training = checkpoint.training ? {
+        metaRef: this.intern(this.metaTable, clone(checkpoint.training.training)),
+        accountRef: this.intern(this.accountTable, clone(checkpoint.training.account)),
+        tradeRefs: checkpoint.training.trades.map((trade) => this.intern(this.tradeTable, clone(trade)))
+      } : null;
+      let orders = checkpoint.training?.orders;
+      if (source === "legacy-v1" && orders !== void 0 && checkpoint.training) {
+        try {
+          assertOrders(orders, checkpoint.training.training, "legacy.training.orders");
+        } catch {
+          orders = void 0;
+        }
+      }
+      if (training && orders !== void 0) {
+        training.orderSnapshot = this.captureOrders(orders, training.metaRef, index);
+      } else {
+        this.lastOrders = null;
+      }
+      const chart = checkpoint.chart ? {
+        timeframe: checkpoint.chart.timeframe,
+        seriesRef: this.internSeries(checkpoint.chart.timeframe, clone(checkpoint.chart.bars), deriveAsOf(checkpoint), index),
+        drawingsRef: this.internDrawings(clone(checkpoint.chart.drawings)),
+        view: { ...checkpoint.chart.view, paneHeights: { ...checkpoint.chart.view.paneHeights } },
+        costPrice: checkpoint.chart.costPrice
+      } : null;
+      const contextRef = checkpoint.context === null ? null : this.intern(this.contextTable, clone(checkpoint.context));
+      return {
+        id: checkpoint.id,
+        afterSeq: checkpoint.afterSeq,
+        segmentId: checkpoint.segmentId,
+        capturedAt: checkpoint.capturedAt,
+        ui: { ...checkpoint.ui },
+        training,
+        chart,
+        contextRef
+      };
+    }
+    /** 只读视图：调用方不得修改（存储任务按追加条目增量读取） */
+    getResources() {
+      return this.resources;
+    }
+    // ---- 内容去重表：指纹只是索引（只存id），命中后临时规范化比较完整内容 ----
+    intern(table, value) {
+      const canonical = canonicalJson(value);
+      const bucket = table.byFingerprint.get(fingerprint(canonical));
+      if (bucket) {
+        for (const id2 of bucket) {
+          const entry = table.byId.get(id2);
+          if (entry && canonicalJson(entry.value) === canonical) return id2;
+        }
+      }
+      let id = `${table.prefix}${table.nextId}`;
+      while (table.ids.has(id)) {
+        table.nextId += 1;
+        id = `${table.prefix}${table.nextId}`;
+      }
+      table.nextId += 1;
+      table.ids.add(id);
+      table.entries.push({ id, value });
+      table.byId.set(id, table.entries[table.entries.length - 1]);
+      const updated = bucket ?? [];
+      updated.push(id);
+      table.byFingerprint.set(fingerprint(canonical), updated);
+      return id;
+    }
+    // ---- series：同周期线性链，31层增量上限，历史同内容复用，空增量用于标注新asOf ----
+    internSeries(timeframe, bars, asOf, index) {
+      const headId = this.seriesHeads.get(timeframe);
+      const incomingCanon = bars.map((bar) => canonicalJson(bar));
+      const fullCanon = arrayCanonicalFrom(incomingCanon);
+      const fp = fingerprint(fullCanon);
+      if (headId === void 0) return this.appendSeriesBase(timeframe, bars, asOf, index, fp);
+      const head = this.seriesIds.get(headId);
+      const state = this.seriesState(timeframe, headId);
+      const keys = bars.map((bar) => bar.date);
+      const upsert = [];
+      const upsertCanon = [];
+      for (const [i, bar] of bars.entries()) {
+        const at = state.index.get(bar.date);
+        if (at === void 0 || canonicalJson(state.items[at]) !== incomingCanon[i]) {
+          upsert.push(bar);
+          upsertCanon.push(incomingCanon[i]);
+        }
+      }
+      const keySet = new Set(keys);
+      const remove = [];
+      for (const key of state.index.keys()) {
+        if (!keySet.has(key)) remove.push(key);
+      }
+      const predicted = applyDelta(state.items, upsert, remove, (bar) => bar.date);
+      const orderMatches = sameKeySequence(predicted, keys, (bar) => bar.date);
+      const identical = upsert.length === 0 && remove.length === 0 && orderMatches;
+      if (identical) {
+        if (asOf === null) return headId;
+        if (head.asOf !== null && head.asOf <= asOf) return headId;
+        const reused2 = this.findSeriesReuse(timeframe, fp, fullCanon, asOf, headId);
+        if (reused2 !== null) return reused2;
+        if (head.asOf === null && this.seriesDepth(headId) < MAX_DELTA_CHAIN) {
+          return this.appendSeriesDelta(timeframe, headId, [], [], asOf, index, fp);
+        }
+        return this.appendSeriesBase(timeframe, bars, asOf, index, fp);
+      }
+      const reused = this.findSeriesReuse(timeframe, fp, fullCanon, asOf, headId);
+      if (reused !== null) return reused;
+      const baseAsOfBlocksDelta = asOf !== null && head.asOf !== null && head.asOf > asOf;
+      const deltaBytes = upsertCanon.reduce((n, canon) => n + canon.length + 1, 0) + remove.reduce((n, key) => n + JSON.stringify(key).length + 1, 0);
+      const deltaViable = orderMatches && deltaBytes < fullCanon.length && this.seriesDepth(headId) < MAX_DELTA_CHAIN && !baseAsOfBlocksDelta;
+      if (deltaViable) return this.appendSeriesDelta(timeframe, headId, upsert, remove, asOf, index, fp);
+      return this.appendSeriesBase(timeframe, bars, asOf, index, fp);
+    }
+    /** 历史同内容版本复用：指纹桶新→旧探测，asOf许可 + 临时展开规范化比对（防碰撞） */
+    findSeriesReuse(timeframe, fp, fullCanon, asOf, excludeId) {
+      const bucket = this.seriesFpIndex.get(timeframe)?.get(fp);
+      if (!bucket) return null;
+      for (let i = bucket.length - 1; i >= 0; i -= 1) {
+        const id = bucket[i];
+        if (id === excludeId) continue;
+        const version = this.seriesIds.get(id);
+        if (asOf !== null && (version.asOf === null || version.asOf > asOf)) continue;
+        const items = this.expandSeriesVersion(id);
+        if (arrayCanonical(items) === fullCanon) return id;
+      }
+      return null;
+    }
+    expandSeriesVersion(id) {
+      return expandVersionChain(
+        id,
+        this.seriesIds,
+        "\u884C\u60C5",
+        this.seriesReconstructCache,
+        (version) => version.bars.slice(),
+        (items, version) => applyDelta(items, version.upsert, version.remove, (bar) => bar.date)
+      );
+    }
+    expandDrawingsVersion(id) {
+      return expandVersionChain(
+        id,
+        this.drawingsById,
+        "\u753B\u7EBF",
+        this.drawingsReconstructCache,
+        (version) => version.items.slice(),
+        (items, version) => sortedByDrawId(applyDelta(items, version.upsert, version.remove, (drawing) => drawing.id))
+      );
+    }
+    pushSeriesFingerprint(timeframe, fp, id) {
+      let byFp = this.seriesFpIndex.get(timeframe);
+      if (!byFp) {
+        byFp = /* @__PURE__ */ new Map();
+        this.seriesFpIndex.set(timeframe, byFp);
+      }
+      const bucket = byFp.get(fp);
+      if (bucket) bucket.push(id);
+      else byFp.set(fp, [id]);
+    }
+    pushDrawingsFingerprint(fp, id) {
+      const bucket = this.drawingsFpIndex.get(fp);
+      if (bucket) bucket.push(id);
+      else this.drawingsFpIndex.set(fp, [id]);
+    }
+    seriesState(timeframe, headId) {
+      const existing = this.seriesStates.get(timeframe);
+      if (existing) return existing;
+      const items = this.expandSeriesVersion(headId);
+      const state = buildState(items, (bar) => bar.date);
+      this.seriesStates.set(timeframe, state);
+      return state;
+    }
+    appendSeriesBase(timeframe, bars, asOf, index, contentFp) {
+      const id = `s${this.nextSeriesId}`;
+      this.nextSeriesId += 1;
+      const version = { id, timeframe, asOf, firstCheckpoint: index, base: null, bars };
+      this.resources.series.push(version);
+      this.seriesIds.set(id, version);
+      this.seriesHeads.set(timeframe, id);
+      this.seriesStates.set(timeframe, buildState(bars.slice(), (bar) => bar.date));
+      this.seriesDeltaCounts.set(id, 0);
+      this.pushSeriesFingerprint(timeframe, contentFp, id);
+      return id;
+    }
+    appendSeriesDelta(timeframe, headId, upsert, remove, asOf, index, contentFp) {
+      const id = `s${this.nextSeriesId}`;
+      this.nextSeriesId += 1;
+      const version = { id, timeframe, asOf, firstCheckpoint: index, base: headId, upsert, remove };
+      this.resources.series.push(version);
+      this.seriesIds.set(id, version);
+      this.seriesHeads.set(timeframe, id);
+      const state = this.seriesState(timeframe, headId);
+      const items = applyDelta(state.items, upsert, remove, (bar) => bar.date);
+      this.seriesStates.set(timeframe, buildState(items, (bar) => bar.date));
+      this.seriesDeltaCounts.set(id, this.seriesDepth(headId) + 1);
+      this.pushSeriesFingerprint(timeframe, contentFp, id);
+      return id;
+    }
+    // ---- drawings：单链，按id增量；重构造按id规范序，工具/窗格/点/样式/文字原值保留 ----
+    /** 恢复会话后惰性重建头部展开态：base原样、delta按id规范序 */
+    ensureDrawingsState() {
+      if (this.drawingsState) return this.drawingsState;
+      if (this.drawingsHead === null) return null;
+      this.drawingsState = buildState(this.expandDrawingsVersion(this.drawingsHead), (drawing) => drawing.id);
+      return this.drawingsState;
+    }
+    internDrawings(items) {
+      const incomingCanon = items.map((drawing) => canonicalJson(drawing));
+      const fullCanon = arrayCanonicalFrom(incomingCanon);
+      const fp = fingerprint(fullCanon);
+      const state = this.ensureDrawingsState();
+      if (!state || this.drawingsHead === null) return this.appendDrawingsBase(items, fp);
+      const keys = items.map((drawing) => drawing.id);
+      const upsert = [];
+      const upsertCanon = [];
+      for (const [i, drawing] of items.entries()) {
+        const at = state.index.get(drawing.id);
+        if (at === void 0 || canonicalJson(state.items[at]) !== incomingCanon[i]) {
+          upsert.push(drawing);
+          upsertCanon.push(incomingCanon[i]);
+        }
+      }
+      const keySet = new Set(keys);
+      const remove = [];
+      for (const key of state.index.keys()) {
+        if (!keySet.has(key)) remove.push(key);
+      }
+      const predicted = sortedByDrawId(applyDelta(state.items, upsert, remove, (drawing) => drawing.id));
+      const orderMatches = sameKeySequence(predicted, keys, (drawing) => drawing.id);
+      const identical = upsert.length === 0 && remove.length === 0 && orderMatches;
+      if (identical) return this.drawingsHead;
+      const reused = this.findDrawingsReuse(fp, fullCanon);
+      if (reused !== null) return reused;
+      const deltaBytes = upsertCanon.reduce((n, canon) => n + canon.length + 1, 0) + remove.reduce((n, key) => n + JSON.stringify(key).length + 1, 0);
+      const deltaViable = orderMatches && deltaBytes < fullCanon.length && this.drawingsDeltaCount < MAX_DELTA_CHAIN;
+      const id = `dw${this.nextDrawingId}`;
+      this.nextDrawingId += 1;
+      const version = deltaViable ? { id, base: this.drawingsHead, upsert, remove } : { id, base: null, items };
+      this.resources.drawings.push(version);
+      this.drawingsById.set(id, version);
+      this.drawingsHead = id;
+      this.pushDrawingsFingerprint(fp, id);
+      this.drawingsState = buildState(deltaViable ? predicted : items.slice(), (drawing) => drawing.id);
+      this.drawingsDeltaCount = deltaViable ? this.drawingsDeltaCount + 1 : 0;
+      return id;
+    }
+    findDrawingsReuse(fp, fullCanon) {
+      const bucket = this.drawingsFpIndex.get(fp);
+      if (!bucket) return null;
+      for (let i = bucket.length - 1; i >= 0; i -= 1) {
+        const id = bucket[i];
+        if (id === this.drawingsHead) continue;
+        const items = this.expandDrawingsVersion(id);
+        if (arrayCanonical(items) === fullCanon) return id;
+      }
+      return null;
+    }
+    appendDrawingsBase(items, contentFp) {
+      const id = `dw${this.nextDrawingId}`;
+      this.nextDrawingId += 1;
+      const version = { id, base: null, items };
+      this.resources.drawings.push(version);
+      this.drawingsById.set(id, version);
+      this.drawingsHead = id;
+      this.drawingsState = buildState(items.slice(), (drawing) => drawing.id);
+      this.drawingsDeltaCount = 0;
+      this.pushDrawingsFingerprint(contentFp, id);
+      return id;
+    }
+  };
+  function arrayCanonical(items) {
+    return `[${items.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  function arrayCanonicalFrom(canonicalItems) {
+    return `[${canonicalItems.join(",")}]`;
+  }
+  function compactRecording(file) {
+    const builder = new CompactBuilder();
+    const checkpoints = file.checkpoints.map((checkpoint) => builder.capture(checkpoint, "legacy-v1"));
+    return {
+      format: file.format,
+      schemaVersion: 2,
+      sessionId: file.sessionId,
+      createdAt: file.createdAt,
+      app: { ...file.app },
+      environment: { ...file.environment, viewport: { ...file.environment.viewport } },
+      trainingKey: file.trainingKey,
+      events: [...file.events],
+      checkpoints,
+      gaps: file.gaps.map((gap) => ({ ...gap })),
+      complete: file.complete,
+      resources: builder.getResources()
+    };
+  }
+  var LruCache = class {
+    constructor(limit) {
+      this.limit = limit;
+    }
+    limit;
+    map = /* @__PURE__ */ new Map();
+    get(key) {
+      const value = this.map.get(key);
+      if (value !== void 0) {
+        this.map.delete(key);
+        this.map.set(key, value);
+      }
+      return value;
+    }
+    set(key, value) {
+      this.map.delete(key);
+      this.map.set(key, value);
+      while (this.map.size > this.limit) {
+        const oldest = this.map.keys().next();
+        if (oldest.done) break;
+        this.map.delete(oldest.value);
+      }
+    }
+  };
 
   // web/src/recording/compactValidation.ts
   var MAX_CHECKPOINTS2 = 2e4;
@@ -1583,6 +1695,7 @@
     const tradeIds = assertValueTable(resourcesRaw.trades, "resources.trades", (trade, field) => {
       assertTrade(trade, field);
     });
+    const tradeById = new Map(resourcesRaw.trades.map((row) => [row.id, row.value]));
     const contextIds = assertValueTable(resourcesRaw.contexts, "resources.contexts", () => {
     });
     const metaCutoffs = /* @__PURE__ */ new Map();
@@ -1591,6 +1704,7 @@
       const meta = entry.value;
       metaCutoffs.set(entry.id, {
         currentDate: meta.currentDate ?? null,
+        currentPhase: meta.currentPhase,
         blind: Boolean(meta.blind),
         startDate: meta.startDate
       });
@@ -1609,10 +1723,12 @@
         if (!accountIds.has(training.accountRef)) {
           fail(`checkpoints[${index}].training.accountRef`, `\u5F15\u7528\u7684\u8D26\u6237\u89C6\u56FE ${training.accountRef} \u4E0D\u5B58\u5728`);
         }
+        const meta = metaCutoffs.get(training.metaRef);
         training.tradeRefs.forEach((ref, tradeIndex) => {
           if (!tradeIds.has(ref)) {
             fail(`checkpoints[${index}].training.tradeRefs[${tradeIndex}]`, `\u5F15\u7528\u7684\u6210\u4EA4\u89C6\u56FE ${ref} \u4E0D\u5B58\u5728`);
           }
+          assertObservedTrade(tradeById.get(ref), meta, `checkpoints[${index}].training.tradeRefs[${tradeIndex}]`);
         });
       }
       if (checkpoint.chart !== null) {
@@ -1659,7 +1775,9 @@
         }
       }
     });
-    return value;
+    const file = value;
+    validateCheckpointOrders(file.checkpoints, file.resources);
+    return file;
   }
 
   // web/src/recording/storage.ts

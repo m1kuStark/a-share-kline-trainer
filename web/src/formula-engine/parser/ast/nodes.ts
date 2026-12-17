@@ -23,6 +23,9 @@ export enum NodeType {
   // M9-02 patch: cross-period / cross-formula reference ("MACD.DEA#WEEK", MACD.DIF#MONTH)
   PeriodReference = 'PeriodReference',
 
+  // V14-FORMULA-07: cross-symbol reference ("399005$CLOSE")
+  CrossSymbolReference = 'CrossSymbolReference',
+
   // Literals and Identifiers
   Identifier = 'Identifier',
   NumberLiteral = 'NumberLiteral',
@@ -110,6 +113,8 @@ export interface VariableDeclaration extends Statement {
   value: Expression;
   /** M9-01 patch: statement-level drawing style (e.g. X := expr, COLORRED;) */
   style?: DrawingStyle;
+  /** 一基行列号（声明名处）：供运行期按行降级与编辑器按行高亮使用。 */
+  location?: { line: number; column: number };
 }
 
 /**
@@ -120,6 +125,8 @@ export interface OutputDeclaration extends Statement {
   name: string;
   value: Expression;
   style?: DrawingStyle;
+  /** 一基行列号（声明名处）：供运行期按行降级与编辑器按行高亮使用。 */
+  location?: { line: number; column: number };
 }
 
 /**
@@ -130,6 +137,8 @@ export interface ExpressionStatement extends Statement {
   expression: Expression;
   /** M9-01 patch: statement-level drawing style (e.g. expr, COLORRED; or STICKLINE(...), COLORRED;) */
   style?: DrawingStyle;
+  /** 一基行列号（表达式起始记号）：供运行期按行降级与编辑器按行高亮使用。 */
+  location?: { line: number; column: number };
 }
 
 /**
@@ -160,6 +169,8 @@ export interface FunctionCall extends Expression {
   type: NodeType.FunctionCall;
   name: string;
   arguments: Expression[];
+  /** 一基行列号：供「本机取不到」按行提示使用。 */
+  location?: { line: number; column: number };
 }
 
 /**
@@ -178,6 +189,8 @@ export interface ConditionalExpression extends Expression {
 export interface Identifier extends Expression {
   type: NodeType.Identifier;
   name: string;
+  /** 一基行列号：供「本机取不到」按行提示使用。 */
+  location?: { line: number; column: number };
 }
 
 /**
@@ -212,6 +225,24 @@ export interface PeriodReference extends Expression {
   arguments?: Expression[];
   location?: { line: number; column: number };
   quoted: boolean;
+}
+
+/**
+ * V14-FORMULA-07: cross-symbol reference ("399005$CLOSE", "SZ000001$CLOSE").
+ * 官方写法（TCalc.dll）：双引号内「六位代码 + $ + 字段」，可在代码前加 SZ/SH/BJ 市场前缀，
+ * $ 后支持 OPEN/HIGH/LOW/CLOSE/VOL/AMOUNT/VOLINSTK 等，也支持引用指标输出线（如 KDJ.K）。
+ * 本节点只承载识别结果；字段是否实现由解释器与依赖报告判定（未实现的字段按行提示不支持）。
+ */
+export interface CrossSymbolReference extends Expression {
+  type: NodeType.CrossSymbolReference;
+  /** 六位代码（不含市场前缀） */
+  symbol: string;
+  /** 显式市场前缀（sz/sh/bj）；未写时为 undefined，由数据源解析 */
+  market?: string;
+  /** $ 后的原始字段文本（大小写保留，由消费方归一） */
+  field: string;
+  quoted: true;
+  location?: { line: number; column: number };
 }
 
 /**
@@ -266,6 +297,10 @@ export function isPeriodReference(node: ASTNode): node is PeriodReference {
   return node.type === NodeType.PeriodReference;
 }
 
+export function isCrossSymbolReference(node: ASTNode): node is CrossSymbolReference {
+  return node.type === NodeType.CrossSymbolReference;
+}
+
 /**
  * Utility type for all possible AST nodes (discriminated union)
  */
@@ -281,4 +316,5 @@ export type AnyASTNode =
   | Identifier
   | NumberLiteral
   | StringLiteral
-  | PeriodReference;
+  | PeriodReference
+  | CrossSymbolReference;

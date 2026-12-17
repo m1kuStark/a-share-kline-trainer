@@ -11,6 +11,7 @@ import { aggregateBars, type KlineBar, type Timeframe } from '../server/src/tdx/
 import { isAShareCode, type TdxMarket } from '../server/src/tdx/stocks.js'
 import { parseTdxSymbol } from '../server/src/tdx/symbol.js'
 import {
+  alignPeriodBarsByDate,
   classifyPeriodStatus,
   compareTdxExportBars,
   derivePeriodBars,
@@ -18,11 +19,15 @@ import {
   extraExportSymbol,
   describePeriodAmountVerification,
   formatVerificationNumber,
+  judgePeriodCoverage,
   normalizeTdxPeriodDate,
   parseTdxExportBars,
   periodAmountTolerance,
+  periodCoverageBlocksGate,
   resolveM1VerificationStatus,
   summarizeDifferences,
+  type PeriodCoverageJudgement,
+  type PeriodDateAlignment,
   type TdxExportBar,
   type TdxExportComparison,
 } from '../server/src/verification.js'
@@ -82,6 +87,46 @@ async function tdxExportHasAmountColumn(path: string): Promise<boolean> {
   const text = new TextDecoder('gb18030').decode(await readFile(path))
   const header = text.split(/\r?\n/).find(line => /时间|日期|date/i.test(line)) ?? ''
   return detectTdxAmountColumn(header)
+}
+
+/** 导出件原始末行日期（归一化之前）：它就是这份冻结件的覆盖终点。 */
+function lastExportDate(bars: TdxExportBar[], path: string): string {
+  const last = bars.at(-1)?.date
+  if (!last) throw new Error(`TDX export has no rows: ${path}`)
+  return last
+}
+
+function coverageRow(
+  label: string,
+  alignment: PeriodDateAlignment<KlineBar>,
+  coverage: PeriodCoverageJudgement,
+): string {
+  const forming = alignment.excluded.filter(item => item.reason === 'forming-period').length
+  const truncated = alignment.excluded.filter(item => item.reason === 'export-truncated').length
+  const inconsistent = alignment.excluded.filter(item => item.reason === 'baseline-inconsistent').length
+  return `| ${label} | ${alignment.compared.length} | ${forming} | ${truncated} | ${inconsistent} | ${alignment.exportOnlyKeys.length} | ${alignment.localOnlyKeys.length} | ${coverage.uncoveredDailyBars} | ${coverage.verdict} | ${coverage.detail} |`
+}
+
+function exclusionLines(label: string, alignment: PeriodDateAlignment<KlineBar>): string[] {
+  if (!alignment.excluded.length) return [`- ${label}：无排除周期`]
+  return alignment.excluded.map(item => `- ${label} ${item.key}（${item.reason}）：${item.detail}`)
+}
+
+/** 被"基准自相矛盾"排除的周期里，有多少落在非正前复权价区间（供报告如实说明分布）。 */
+function inconsistentInNonPositive(
+  alignment: PeriodDateAlignment<KlineBar>,
+  baseline: readonly KlineBar[],
+): { total: number; nonPositive: number } {
+  const byKey = new Map(baseline.map(bar => [bar.date, bar]))
+  let total = 0
+  let nonPositive = 0
+  for (const item of alignment.excluded) {
+    if (item.reason !== 'baseline-inconsistent') continue
+    total += 1
+    const base = byKey.get(item.key)
+    if (base && [base.open, base.high, base.low, base.close].some(value => value <= 0)) nonPositive += 1
+  }
+  return { total, nonPositive }
 }
 
 function normalizePeriodExport(
@@ -224,21 +269,50 @@ async function main(): Promise<void> {
     const weekly = aggregateBars(adjusted, '1W')
     const monthly = aggregateBars(adjusted, '1M')
     const tdxDaily = await readTdxExport(TDX_DAILY_EXPORT_PATH, 'shares')
-    const tdxWeekly = normalizePeriodExport(
-      await readTdxExport(TDX_WEEKLY_EXPORT_PATH, 'lots'),
-      '1W',
-    ).slice(-2)
-    const tdxMonthly = normalizePeriodExport(
-      await readTdxExport(TDX_MONTHLY_EXPORT_PATH, 'lots'),
-      '1M',
-    ).slice(-2)
+    const tdxWeeklyExport = await readTdxExport(TDX_WEEKLY_EXPORT_PATH, 'lots')
+    const tdxMonthlyExport = await readTdxExport(TDX_MONTHLY_EXPORT_PATH, 'lots')
+    const weeklyExportLastDate = lastExportDate(tdxWeeklyExport, TDX_WEEKLY_EXPORT_PATH)
+    const monthlyExportLastDate = lastExportDate(tdxMonthlyExport, TDX_MONTHLY_EXPORT_PATH)
+    const tdxWeekly = normalizePeriodExport(tdxWeeklyExport, '1W')
+    const tdxMonthly = normalizePeriodExport(tdxMonthlyExport, '1M')
     const dailyTdxSummary = compareTdxExportBars(adjusted, tdxDaily, 0)
-    const weeklyAmountTolerance = periodAmountTolerance(weekly.slice(-2).map(bar => bar.amount))
-    const monthlyAmountTolerance = periodAmountTolerance(monthly.slice(-2).map(bar => bar.amount))
-    const weeklyTdxSummary = compareTdxExportBars(weekly.slice(-2), tdxWeekly, 99, weeklyAmountTolerance)
-    const monthlyTdxSummary = compareTdxExportBars(monthly.slice(-2), tdxMonthly, 99, monthlyAmountTolerance)
+    // 由通达信日线原生导出派生的全序列周期：周/月对拍的主判定基准（已逐值核验），
+    // 同时用于判定屏幕导出件自身是否自洽——两份通达信数据源互相矛盾时，以可逐值核验的日线导出为准。
     const derivedWeekly = derivePeriodBars(tdxDaily, '1W')
     const derivedMonthly = derivePeriodBars(tdxDaily, '1M')
+    // 周/月按周期日期对齐：只比较已收盘、导出件完整覆盖、且屏幕导出件与派生基准自洽的周期；
+    // 其余（未收盘 / 导出件截断 / 基准自相矛盾）一律给出明确原因并单独报出。
+    const dailyDates = adjusted.map(bar => bar.date)
+    const weeklyAlignment = alignPeriodBarsByDate({
+      timeframe: '1W',
+      actual: weekly,
+      tdx: tdxWeekly,
+      dailyDates,
+      dataCutoff: cutoff,
+      exportLastDate: weeklyExportLastDate,
+      baseline: derivedWeekly,
+      ohlcTolerance: 0.0051,
+      volumeTolerance: 99,
+    })
+    const monthlyAlignment = alignPeriodBarsByDate({
+      timeframe: '1M',
+      actual: monthly,
+      tdx: tdxMonthly,
+      dailyDates,
+      dataCutoff: cutoff,
+      exportLastDate: monthlyExportLastDate,
+      baseline: derivedMonthly,
+      ohlcTolerance: 0.0051,
+      volumeTolerance: 99,
+    })
+    const weeklyComparedActual = weeklyAlignment.compared.map(item => item.actual)
+    const weeklyComparedTdx = weeklyAlignment.compared.map(item => item.tdx)
+    const monthlyComparedActual = monthlyAlignment.compared.map(item => item.actual)
+    const monthlyComparedTdx = monthlyAlignment.compared.map(item => item.tdx)
+    const weeklyAmountTolerance = periodAmountTolerance(weeklyComparedActual.map(bar => bar.amount))
+    const monthlyAmountTolerance = periodAmountTolerance(monthlyComparedActual.map(bar => bar.amount))
+    const weeklyTdxSummary = compareTdxExportBars(weeklyComparedActual, weeklyComparedTdx, 99, weeklyAmountTolerance)
+    const monthlyTdxSummary = compareTdxExportBars(monthlyComparedActual, monthlyComparedTdx, 99, monthlyAmountTolerance)
     const derivedWeeklySummary = compareTdxExportBars(
       weekly,
       derivedWeekly,
@@ -251,6 +325,24 @@ async function main(): Promise<void> {
       0,
       periodAmountTolerance(monthly.map(bar => bar.amount)),
     )
+    // 覆盖缺口单独判定：导出件比本机日线旧时，缺口周期必须有已逐值核验的派生基准覆盖，
+    // 否则（缺口未闭合 / 本机缺期 / 无可比周期）一律阻断，不静默跳过。
+    const weeklyCoverage = judgePeriodCoverage({
+      alignment: weeklyAlignment,
+      dailyDates,
+      exportLastDate: weeklyExportLastDate,
+      dataCutoff: cutoff,
+      derivedPeriodKeys: derivedWeekly.map(bar => bar.date),
+    })
+    const monthlyCoverage = judgePeriodCoverage({
+      alignment: monthlyAlignment,
+      dailyDates,
+      exportLastDate: monthlyExportLastDate,
+      dataCutoff: cutoff,
+      derivedPeriodKeys: derivedMonthly.map(bar => bar.date),
+    })
+    const blockingCoverage = [weeklyCoverage, monthlyCoverage]
+      .filter(item => periodCoverageBlocksGate(item.verdict))
     const extraFiles = (await readdir(TDX_EXPORT_DIRECTORY).catch(() => []))
       .map(file => ({ file, symbol: extraExportSymbol(file, 'tdx_qfq_600519.txt') }))
       .filter((item): item is { file: string; symbol: string } => item.symbol !== null)
@@ -323,6 +415,10 @@ async function main(): Promise<void> {
       ].map(csvCell).join(','))
     }
 
+    if (blockingCoverage.length) {
+      throw new Error(`周/月导出对拍无法判定（覆盖缺口未闭合、本机缺期或无可比周期）：${JSON.stringify(blockingCoverage)}`)
+    }
+
     if (!tdxComparisonPassed || !derivedComparisonPassed || !extraComparisonPassed) {
       throw new Error(`TDX OHLC/volume/amount comparison failed: ${JSON.stringify({
         daily: dailyTdxSummary,
@@ -383,18 +479,37 @@ ${sourceCounts.map(item => `| ${item.market.toUpperCase()} | ${item.total} | ${i
 
 ## 通达信原生导出核验
 
-证据保存在 [tdx-export](./tdx-export/)：日线为通达信“高级导出”的 GBK 文本；周/月为“当前屏幕数据导出”的 GBK TSV 文本。日线全量核对日期和 OHLC；周/月核对最近完成周期与当前形成中周期。价格按通达信 0.01 元显示精度比较，并保留 0.0001 元浮点余量；周/月导出成交量单位为手，换算为股后允许 0~99 股显示取整差异。
+证据保存在 [tdx-export](./tdx-export/)：日线为通达信“高级导出”的 GBK 文本；周/月为“当前屏幕数据导出”的 GBK TSV 文本。日线全量核对日期和 OHLC；周/月按周期日期对齐，只核对双方都已收盘、且导出件完整覆盖的周期（未收盘与导出件截断的周期单独列出原因，导出件比本机日线旧的覆盖缺口单独判定，见下节）。价格按通达信 0.01 元显示精度比较，并保留 0.0001 元浮点余量；周/月导出成交量单位为手，换算为股后允许 0~99 股显示取整差异。
 
 | 导出 | K 线数 | 日期不一致 | OHLC 最大绝对误差 | OHLC 超容差 | 两位显示差异 | 其中非正价 | 成交量最大误差（股） | 成交量超容差 | 成交额最大误差 | 成交额超容差 | 结果 | 文件 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
 ${comparisonRow('日线前复权全量', dailyTdxSummary, '`tdx_qfq_600519.txt`')}
-${comparisonRow('周线末两周期', weeklyTdxSummary, '`tdx_weekly_600519.xls`')}
-${comparisonRow('月线末两周期', monthlyTdxSummary, '`tdx_monthly_600519.xls`')}
+${comparisonRow('周线按日期对齐（已收盘且导出件完整覆盖）', weeklyTdxSummary, '`tdx_weekly_600519.xls`')}
+${comparisonRow('月线按日期对齐（已收盘且导出件完整覆盖）', monthlyTdxSummary, '`tdx_monthly_600519.xls`')}
 ${extraSamples.map(sample => comparisonRow(`额外样本 ${sample.symbol} 前复权全量`, sample.summary, `\`tdx_qfq_${sample.symbol}.txt\``)).join('\n')}
 
 日线 ${dailyTdxSummary.comparedBars.toLocaleString('en-US')} 根的日期与 OHLC 数值核验通过。两位显示差异共 ${dailyTdxSummary.displayMismatchCount} 个，全部位于 ${dailyTdxSummary.nonPositiveOhlcCompared} 个非正前复权 OHLC 值中；${dailyTdxSummary.ohlc.compared - dailyTdxSummary.nonPositiveOhlcCompared} 个正价 OHLC 与通达信两位显示逐项一致。非正价格属于计划中明确需在训练窗口排除的极端历史段，最大差异为 ${formatVerificationNumber(dailyTdxSummary.ohlc.maxAbsoluteError, 9)} 元，未改变原始行情、权息事件或正价训练区间的一致性。
 
 周/月的内部周期键分别为周一和月份，导出日期为该周期最后交易日，比较前已按周期归属归一化。${describePeriodAmountVerification(periodAmountExportAvailable)}${periodAmountExportAvailable ? `成交额核验容差为 max(0.01, 2e-7×量级)：周线 ±${formatVerificationNumber(weeklyAmountTolerance, 2)} 元、月线 ±${formatVerificationNumber(monthlyAmountTolerance, 2)} 元，覆盖 .day 成交额 float32 累加的浮点噪声，单位换算或字段级错误仍会 FAIL。` : '当前仍不能据此宣称 M1 完全通过。'}
+
+## 周/月对拍口径与覆盖缺口
+
+周/月导出件是"当前屏幕数据导出"的冻结件，只含导出那一刻屏幕上可见的周期。本轮按周期日期对齐，只比较**双方都已收盘、且导出件完整覆盖**的周期；未收盘周期与导出件截断周期不参与数值比较并在下表给出原因；导出件比本机日线旧的覆盖缺口单独判定，不静默跳过。
+
+参与比较的周期必须同时满足三条（每条都可判定）：① 该周期已收盘（本机数据截止日不在周期内）；② 导出件完整覆盖该周期（导出件覆盖终点不早于该周期本机最后交易日）；③ 屏幕导出件与"通达信日线原生导出派生的同周期"自洽（OHLC 偏差 ≤ 0.0051 元、成交量偏差 ≤ 99 股）。第③条排除的是**基准自身矛盾**的周期：通达信自己的屏幕导出与其自己的日线导出对不上，此时以可逐值核验的日线导出为准，这些周期改由派生全序列对拍判定（该对拍覆盖全部周期，必须通过）。
+
+| 周期 | 参与比较 | 排除：未收盘 | 排除：导出件截断 | 排除：基准自相矛盾 | 导出件有本机无 | 本机有导出件无（缺口周期） | 缺口交易日 | 覆盖判定 | 说明 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+${coverageRow('1W', weeklyAlignment, weeklyCoverage)}
+${coverageRow('1M', monthlyAlignment, monthlyCoverage)}
+
+排除明细（每一条都有可判定的理由）：
+
+${[...exclusionLines('1W', weeklyAlignment), ...exclusionLines('1M', monthlyAlignment)].join('\n')}
+
+基准自相矛盾的分布：周线 ${inconsistentInNonPositive(weeklyAlignment, derivedWeekly).total} 个周期（其中非正前复权价 ${inconsistentInNonPositive(weeklyAlignment, derivedWeekly).nonPositive} 个），月线 ${inconsistentInNonPositive(monthlyAlignment, derivedMonthly).total} 个周期（其中非正前复权价 ${inconsistentInNonPositive(monthlyAlignment, derivedMonthly).nonPositive} 个）。非正前复权历史段本就属于计划中明确排除出训练窗口的区间（见"已知限制与残余风险"）。
+
+覆盖缺口不是盲区：缺口周期由"通达信日线原生导出派生的全序列对拍"（下节，已逐值核验）覆盖；派生基准未覆盖的缺口周期、本机缺期、无可比周期三种情形一律阻断门禁。
 
 ## 周/月全序列聚合核验（通达信日线原生导出派生）
 
@@ -450,7 +565,8 @@ ${[...periodRows(weekly, '1W', cutoff), ...periodRows(monthly, '1M', cutoff)].jo
 
 - 测试与生产构建：由 npm run verify:m1 前置命令验证
 - 股票目录、增量缓存、gbbq 解密、前复权往返、指数读取：通过
-- 通达信前复权日线全量核验、周/月末两周期 OHLC/成交量核验：通过
+- 通达信前复权日线全量核验、周/月按日期对齐的已收盘周期 OHLC/成交量核验：通过
+- 周/月导出件覆盖缺口：周线 ${weeklyCoverage.verdict}（缺口 ${weeklyCoverage.uncoveredDailyBars} 个交易日 / ${weeklyCoverage.uncoveredPeriodKeys.length} 个周期）、月线 ${monthlyCoverage.verdict}（缺口 ${monthlyCoverage.uncoveredDailyBars} 个交易日 / ${monthlyCoverage.uncoveredPeriodKeys.length} 个周期）；缺口周期由"通达信日线原生导出派生的全序列对拍"覆盖，缺口未闭合时门禁阻断
 - 周/月全序列聚合（OHLC/成交量/成交额，通达信日线原生导出派生）：${derivedComparisonPassed ? '通过' : 'FAIL'}
 - 周/月成交额与通达信周/月屏幕原生导出逐值核验：${periodAmountExportAvailable ? '通过' : '未验证，等待用户核验（可选补强；聚合正确性已由上一条覆盖）'}
 - 配股复权分支通达信对照：${extraRightsCoverage ? `通过（${extraSamples.filter(sample => sample.coversRights).map(sample => sample.symbol).join('、')}）` : `未覆盖（可选补强；本机 ${rightsStats.events} 条配股事件，步骤见"已知限制与残余风险"）`}
@@ -473,6 +589,14 @@ ${[...periodRows(weekly, '1W', cutoff), ...periodRows(monthly, '1M', cutoff)].jo
       roundTripMaxAbsoluteError: roundTripSummary.maxAbsoluteError,
       tdxDailyBars: dailyTdxSummary.comparedBars,
       tdxDailyOhlcMaxAbsoluteError: dailyTdxSummary.ohlc.maxAbsoluteError,
+      weeklyComparedPeriods: weeklyAlignment.compared.length,
+      monthlyComparedPeriods: monthlyAlignment.compared.length,
+      weeklyExcluded: weeklyAlignment.excluded.map(item => ({ key: item.key, reason: item.reason })),
+      monthlyExcluded: monthlyAlignment.excluded.map(item => ({ key: item.key, reason: item.reason })),
+      weeklyCoverage: weeklyCoverage.verdict,
+      monthlyCoverage: monthlyCoverage.verdict,
+      weeklyUncoveredDailyBars: weeklyCoverage.uncoveredDailyBars,
+      monthlyUncoveredDailyBars: monthlyCoverage.uncoveredDailyBars,
       derivedWeeklyPeriods: derivedWeeklySummary.comparedBars,
       derivedMonthlyPeriods: derivedMonthlySummary.comparedBars,
       derivedWeeklyAmountMaxAbsoluteError: derivedWeeklySummary.amount?.maxAbsoluteError ?? null,

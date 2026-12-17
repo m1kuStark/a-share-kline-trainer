@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   CHART_PANE_STORAGE_KEY,
   applySubSelection,
+  chartPaneSelection,
+  reconcileChartPaneFormulas,
+  selectSubIndicator,
   defaultChartPaneSelection,
   normalizeSubSlots,
   parseChartPaneSelection,
@@ -162,5 +165,38 @@ describe('chart pane selection (M9-IDE-02)', () => {
     expect(sub(-1)).toBeNull()
     expect(sub(1.5)).toBeNull()
     expect(sub('3')).toBeNull()
+  })
+})
+
+describe('confirmed library enable transitions', () => {
+  it('places new formulas once, keeps front built-ins, and restores a disabled slot without duplicates', () => {
+    reconcileChartPaneFormulas([])
+    chartPaneSelection.value = defaultChartPaneSelection()
+    const main = { id: 21, placement: 'main', enabled: true } as const
+    const sub = { id: 22, placement: 'sub', enabled: true } as const
+    reconcileChartPaneFormulas([main, sub])
+    expect(chartPaneSelection.value).toEqual({ main: { kind: 'formula', formulaId: 21 }, sub: [
+      { kind: 'builtin', name: 'VOL' }, { kind: 'builtin', name: 'MACD' }, { kind: 'formula', formulaId: 22 },
+    ] })
+    selectSubIndicator(2, { kind: 'builtin', name: 'KDJ' })
+    reconcileChartPaneFormulas([main, sub])
+    expect(selectedFormulaIds(chartPaneSelection.value)).toEqual([21])
+    reconcileChartPaneFormulas([main, { ...sub, enabled: false }])
+    selectSubIndicator(0, { kind: 'none' })
+    reconcileChartPaneFormulas([main, sub])
+    expect(chartPaneSelection.value.sub[0]).toEqual({ kind: 'formula', formulaId: 22 })
+    reconcileChartPaneFormulas([{ ...main, enabled: false }, { ...sub, enabled: false }])
+    expect(chartPaneSelection.value).toEqual(defaultChartPaneSelection())
+  })
+
+  it('does not evict selected formulas at capacity; changing placement releases the old slot', () => {
+    reconcileChartPaneFormulas([])
+    chartPaneSelection.value = defaultChartPaneSelection()
+    const rows = [12, 11, 13, 14].map(id => ({ id, placement: 'sub' as const, enabled: true }))
+    reconcileChartPaneFormulas(rows)
+    expect(selectedFormulaIds(chartPaneSelection.value)).toEqual([13, 12, 11])
+    reconcileChartPaneFormulas(rows.map(f => f.id === 12 ? { ...f, placement: 'main' } : f))
+    expect(selectedFormulaIds(chartPaneSelection.value)).toEqual([12, 13, 11])
+    expect(chartPaneSelection.value.sub[1]).toEqual({ kind: 'builtin', name: 'MACD' })
   })
 })

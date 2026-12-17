@@ -85,6 +85,21 @@ export interface FormulaEvaluationOptions {
   builtinIndicators?: BuiltinIndicatorProvider;
   /** M9-03 patch: market context of the evaluated stock (FINANCE/NAMELIKE/CODELIKE/HYBLOCK/HY_INDEX family). */
   stockContext?: StockContext;
+  /**
+   * V14-FORMULA-07: 跨品种引用的日线数据源（"399005$CLOSE"）。
+   * 返回 undefined 表示本机没有该品种日线；调用方必须如实报缺，不得用空数组冒充。
+   */
+  crossSymbolBars?: (symbol: string, market?: string) => MarketData[] | undefined;
+  /**
+   * V14-FORMULA-03：FINANCE(n) 的本机财务数据源（本机财务快照）。
+   * 返回 undefined 表示该编号未实现，或本机快照里没有该证券/字段；调用方不得用 0 或其他编号冒充。
+   */
+  financeValue?: (id: number) => number | undefined;
+  /**
+   * V14-FORMULA-02：INBLOCK 用的本机板块名集合（被评估证券所属板块）。
+   * 未注入表示本次求值没有板块成员表；官方要求板块名准确，按整名精确匹配。
+   */
+  blockNames?: readonly string[];
 }
 
 /** Resolver injected by FormulaEngine for cross-period / cross-formula references (M9-02). */

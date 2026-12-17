@@ -243,12 +243,39 @@ export function validationDiagnostics(source: string, result: FormulaValidationR
   return [{ from, to, severity: 'error', message: result.error.message }]
 }
 
+/** 求值失败按物理行标注；同一行的多个原因共用一条诊断。 */
+export function failureDiagnostics(source: string, failures: readonly { line: number; column?: number | null; text: string }[]): EditorDiagnostic[] {
+  if (!failures.length) return []
+  const byLine = new Map<number, Set<string>>()
+  for (const { line, text } of failures) {
+    if (!Number.isInteger(line) || line < 1) continue
+    const reasons = byLine.get(line) ?? new Set<string>()
+    reasons.add(text)
+    byLine.set(line, reasons)
+  }
+  const result: EditorDiagnostic[] = []
+  let start = 0, line = 1
+  for (const content of source.split('\n')) {
+    const messages = byLine.get(line++)
+    if (messages) {
+      const end = start + content.replace(/\r$/, '').length
+      const to = end === start ? Math.min(source.length, start + 1) : end
+      const from = to === start ? Math.max(0, start - 1) : start
+      result.push({ from, to, severity: 'error', message: [...messages].join('；') })
+    }
+    start += content.length + 1
+  }
+  return result
+}
+
 /** 未来函数允许使用，但要在编辑器里明确提示；同一函数只标首次出现。 */
 export function futureFunctionDiagnostics(source: string, names: readonly string[]): EditorDiagnostic[] {
+  if (!names.length) return []
+  const tokens = tokenizeFormula(source)
   return names.flatMap(name => {
-    const from = source.search(new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'))
-    if (from < 0) return []
-    return [{ from, to: from + name.length, severity: 'warning' as const, message: `${name} 是未来函数：允许使用，但确认前可能重绘` }]
+    const token = tokens.find(t => t.kind === 'function' && t.text.toUpperCase() === name.toUpperCase())
+    if (!token) return []
+    return [{ from: token.from, to: token.to, severity: 'warning' as const, message: `${name} 是未来函数：允许使用，但确认前可能重绘` }]
   })
 }
 

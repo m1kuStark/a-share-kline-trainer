@@ -1,3 +1,4 @@
+import { openDrawingPanel } from './training-flow'
 import { test, expect, type Page, type Browser } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { evidencePath } from './runtime'
@@ -20,6 +21,7 @@ async function verifySpace(page: Page, browser: Browser, width: number, height: 
   for (const name of ['VOL','MACD','KDJ']) expect(sizes.panes.find((p:any)=>p.name===name).height,name).toBeGreaterThan(100)
   expect(sizes.mainHeight).toBeGreaterThanOrEqual(230); expect(sizes.axisWidth).toBeLessThan(62)
   if (width === 1440) {
+    await openDrawingPanel(page)
     await page.getByRole('button', { name: '折叠画线工具条' }).click()
     await expect(page.getByRole('button', {name:'展开画线工具条'})).toBeVisible()
     await page.locator('.chart-host').focus()

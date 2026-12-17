@@ -3,11 +3,14 @@ import { evidencePath } from './runtime'
 
 type Marker = { price: number; y: number; height: number; lineFigures: Array<{ type: string; styles: { color: string; size: number; dashedValue: number[] } }>; axisFigures: Array<{ type: string; attrs: { text: string }; styles: { backgroundColor: string } }> }
 type Probe = { count: number; previousClose: number; markers: Marker[] }
-const state = (page: Page): Promise<Probe> => page.evaluate(() => (window as unknown as { __trainerChart: { phasePriceMark: () => Probe } }).__trainerChart.phasePriceMark())
+type PhaseWindow = Window & { __trainerChart: { phasePriceMark(): Probe; bars(): Array<{ date: string }> } }
+const state = (page: Page): Promise<Probe> => page.evaluate(() => (window as PhaseWindow).__trainerChart.phasePriceMark())
+const lastDate = (page: Page) => page.evaluate(() => (window as PhaseWindow).__trainerChart.bars().at(-1)?.date)
 
 async function assertMarker(page: Page, color: string): Promise<Marker> {
   await expect.poll(async () => (await state(page)).count).toBe(1)
-  // Advance updates the phase label before its async bars reload completes.
+  // The phase line follows the accepted bars, even when the phase label changes earlier.
+  await expect(page.locator('.loading-dot')).not.toBeVisible()
   await expect.poll(async () => (await state(page)).markers[0]?.lineFigures[0]?.styles.color ?? null).toBe(color)
   const marker = (await state(page)).markers[0]
   expect(marker.y).toBeGreaterThan(0)
@@ -55,6 +58,8 @@ test('open and close use one matching line and one axis label; gap price remains
 
   await page.getByRole('button', { name: '推进下一日' }).click()
   await expect(page.locator('.phase-tag')).toContainText('收盘阶段')
+  await expect.poll(() => lastDate(page)).toBe(meta.training.currentDate)
+  await expect(page.locator('.kline-pop-mask')).toHaveCount(0)
   const closeState = await state(page)
   const close = closeState.markers[0]
   await assertMarker(page, close.price > closeState.previousClose ? '#ef4444' : close.price < closeState.previousClose ? '#16a34a' : '#94a3b8')
@@ -125,4 +130,54 @@ test('manual price-axis scaling survives a theme switch', async ({ page }) => {
   const dragged = await range()
   await page.locator('.theme-toggle').click()
   await expect.poll(range).toEqual(dragged)
+})
+
+test('KLINE_ADVANCE_SYNC: without animation the phase line advances with the last bar', async ({ page }) => {
+  const active = (await (await page.request.get('/api/trainings/active')).json()).training
+  if (active) expect((await page.request.post(`/api/trainings/${active.id}/abandon`)).ok()).toBe(true)
+  const created = await page.request.post('/api/trainings', { data: { code: '600519', tier: '1Y', start_date: '2025-01-02', clock_mode: 'close_only', initial_cash: 100_000_000 } })
+  expect(created.status()).toBe(201)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.addInitScript(() => localStorage.setItem('trainer_kline_pop_motion', '0'))
+  await page.goto('/')
+  await expect(page.getByRole('status').filter({ hasText: '正在记录' })).toBeVisible()
+  await expect.poll(() => lastDate(page)).toBe('2025-01-02')
+  await expect(page.locator('.loading-dot')).not.toBeVisible()
+  await expect.poll(async () => (await state(page)).markers[0]?.price).toBe(1488)
+
+  const timeline = await page.evaluateHandle(() => {
+    const chart = (window as PhaseWindow).__trainerChart
+    const frames: Array<{ frame: number; ms: number; date?: string; price?: number; title: string; message: string }> = []
+    let raf = 0
+    window.addEventListener('keydown', () => {
+      const start = performance.now()
+      const sample = () => {
+        frames.push({ frame: frames.length, ms: +(performance.now() - start).toFixed(1), date: chart.bars().at(-1)?.date, price: chart.phasePriceMark().markers[0]?.price,
+          title: document.querySelector('.training-current-date strong')!.textContent!, message: document.querySelector('.status-message')!.textContent! })
+        raf = requestAnimationFrame(sample)
+      }
+      sample() // 帧 0 记录按键瞬间，后续每个 rAF 采样一次。
+    }, { capture: true, once: true })
+    return () => { cancelAnimationFrame(raf); return frames }
+  })
+  await page.locator('.chart-host').first().press('Space')
+  await expect.poll(() => lastDate(page)).toBe('2025-01-03')
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  const frames = await timeline.evaluate(stop => stop())
+  const keys = ['date', 'price', 'title', 'message'] as const
+  const changes = frames.filter((f, i) => !i || keys.some(k => f[k] !== frames[i - 1]![k]))
+  console.log('KLINE_ADVANCE_SYNC', JSON.stringify({ frames: frames.length, changes }))
+  const bar = frames.findIndex(f => f.date === '2025-01-03')
+  const price = frames.findIndex(f => f.price === 1475)
+  expect(bar).toBeGreaterThan(0)
+  expect(frames.findIndex(f => f.title === '2025-01-03')).toBe(bar)
+  expect(frames.findIndex(f => f.message === '推进至 2025-01-03，收盘 1475.00')).toBe(bar)
+  for (const selector of ['.status-message', '.status-strip .chart-quote']) {
+    expect(await page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth), `${selector} 必须完整可读`).toBe(true)
+  }
+  expect(frames[0]?.date).toBe('2025-01-02')
+  expect(frames.find(f => f.date === '2025-01-02' && f.price !== 1488), '末柱还是 01-02 时阶段线必须保持 1488').toBeUndefined()
+  expect(price).toBeGreaterThanOrEqual(bar)
+  expect(price - bar).toBeLessThanOrEqual(1)
+  expect(frames.at(-1)?.price).toBe(1475)
 })

@@ -1,3 +1,4 @@
+import { openDrawingPanel } from './training-flow'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 
@@ -155,6 +156,7 @@ test('training keeps trading and drawing available together without shifting cha
     const buy = (await page.getByRole('button', { name: '买入', exact: true }).boundingBox())!
     expect(buy.y + buy.height, 'buy action remains visible with default drawing tools').toBeLessThanOrEqual(consoleBox.y + consoleBox.height + 1)
     for (const label of ['买入', '卖出']) await reachable(page.getByRole('button', { name: label, exact: true }), label)
+    await openDrawingPanel(page)
     await expect(page.getByRole('button', { name: '自定义常用', exact: true })).toBeVisible()
     for (const target of [page.locator('.favorite-tools [data-tool-name]').first(), page.getByRole('button', { name: '自定义常用', exact: true }), page.getByRole('button', { name: '多选', exact: true }), page.getByRole('combobox', { name: '吸附', exact: true })]) await reachable(target, 'default drawing action')
     const first = page.locator('.favorite-tools [data-tool-name]').first()
@@ -189,6 +191,7 @@ test('training keeps enlarged text and every drawing entry reachable by local wh
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1008, height: 641 })
   const id = await openTraining(page)
+  await openDrawingPanel(page)
   await page.evaluate(() => {
     const root = document.documentElement, style = getComputedStyle(root)
     const sizes = ['2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl'].map(key => [key, parseFloat(style.getPropertyValue(`--font-size-${key}`))] as const)

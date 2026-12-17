@@ -1,4 +1,4 @@
-// REL-LAUNCH-UX-01 保存并退出：浏览器 journey（全部走路由 mock，不依赖真实后端）。
+// REL-LAUNCH-UX-01 保存并退出：模拟生命周期回包，不关闭 Journey 服务；/api/env 取本轮隔离服务的真实响应。
 // 覆盖：单标签保存→排空→端口不可达判"已退出"；另一页面确认/拒绝；刷新不误停由
 // 服务端会话续约语义保证（服务端回归见 server/test/api.test.ts lifecycle 组）。
 import { expect, test, type Page } from '@playwright/test'
@@ -13,10 +13,6 @@ function exitState(phase: string, extra: Record<string, unknown> = {}) {
 async function installBaseMocks(page: Page) {
   sessionId += 1
   const sid = `session-${sessionId}`
-  await page.route('**/api/env', route => route.fulfill({
-    status: 200, contentType: 'application/json',
-    body: JSON.stringify({ status: 'ok', tdx: { connected: true, source: 'saved-choice' }, dataCutoff: '2026-09-28', stockCount: 5321, capabilities: {}, activeTrainingId: null }),
-  }))
   await page.route('**/api/trainings/active', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ training: null }),
   }))
@@ -107,12 +103,56 @@ test('b) 多标签：另一页面拒绝后发起方收到"退出未完成"，服
   }))
 
   await page.goto('/')
+  const home = page.getByRole('heading', { name: '创建训练', exact: true })
+  await expect(home).toBeVisible()
   await page.getByRole('button', { name: '保存并退出训练器' }).click()
   await page.getByRole('button', { name: '保存并退出', exact: true }).click()
   await expect(page.getByRole('heading', { name: '等待其他页面确认…' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '退出未完成' })).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByText('服务仍在运行，未保存的内容不会丢失。')).toBeVisible()
-  await expect(page.locator('.exit-error')).toHaveCSS('color', 'rgb(224, 160, 160)')
+  const dialog = page.getByRole('dialog', { name: '退出训练器', exact: true })
+  await expect(dialog.getByRole('heading', { name: '退出未完成', exact: true })).toBeVisible({ timeout: 10_000 })
+  const reason = dialog.getByRole('alert')
+  await expect(reason).toHaveText('有页面拒绝了退出，已停止本次退出（服务未停止）')
+  await expect(dialog.getByText('服务仍在运行，已保存的内容不会丢失；未保存的部分可以选择放弃后直接退出。', { exact: true })).toBeVisible()
+  await expect(reason).toHaveCSS('color', 'rgb(224, 160, 160)')
+  await page.screenshot({ path: evidencePath('exit-peer-refused.png') })
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(dialog).not.toBeVisible()
+  await expect(home).toBeVisible()
+})
+
+// V14-ABANDON-FIX-01（P0-3）：保存失败/退出失败不再是死路——确认面板与失败面板都提供
+// 「放弃未保存内容并退出」，该按钮跳过 flushLocalSaves 直接走退出协调。
+test('d) 退出失败后可选「放弃未保存内容并退出」并完成退出', async ({ page }) => {
+  await installBaseMocks(page)
+  let exitCalls = 0
+  await page.route('**/api/lifecycle/exit', route => {
+    exitCalls += 1
+    // 第一次失败（保存未完成），第二次（不保存退出）成功
+    if (exitCalls === 1) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '录像尚未保存成功（模拟）' }) })
+    return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify(exitState('draining', { requestId: 'req-4', remaining: 0 })) })
+  })
+  let statusCalls = 0
+  await page.route('**/api/lifecycle/status', route => {
+    statusCalls += 1
+    if (statusCalls === 1) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(exitState('draining')) })
+    return route.abort('connectionrefused')
+  })
+  await page.route('**/api/health', route => route.abort('connectionrefused'))
+
+  await page.goto('/')
+  await page.getByRole('button', { name: '保存并退出训练器' }).click()
+  const dialog = page.getByRole('dialog', { name: '退出训练器' })
+  await expect(dialog).toBeVisible()
+  // 确认面板就有不保存出口，不必先失败一次
+  await expect(dialog.getByRole('button', { name: '放弃未保存内容并退出', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: '保存并退出', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '退出未完成' })).toBeVisible()
+  await expect(page.locator('.exit-error')).toContainText('录像尚未保存成功')
+  // 失败面板同样给出口：不保存也能退出
+  await page.getByRole('button', { name: '放弃未保存内容并退出', exact: true }).click()
+  await expect(page.getByText('训练器已退出')).toBeVisible({ timeout: 10_000 })
+  expect(exitCalls).toBe(2)
 })
 
 test('c) 其他页面发来退出请求：出现确认横幅，拒绝后横幅消失且不显示已退出页', async ({ page }) => {

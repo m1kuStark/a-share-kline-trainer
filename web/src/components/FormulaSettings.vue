@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  ApiError, createFormula, deleteFormula, evaluateFormula, fetchActiveTraining, fetchFormulas, formulaDisclosureOf, hasPendingFormulaWrite,
+  createFormula, deleteFormula, evaluateFormula, fetchActiveTraining, fetchFormulas, formulaDisclosureOf, hasPendingFormulaWrite,
   updateFormula, validateFormula,
   type FormulaEvaluationResult, type FormulaValidationResult, type FormulaView,
 } from '../api'
+import { displayError } from '../errorText'
 import FormulaPlotPreview from './FormulaPlotPreview.vue'
 import type FormulaSourceEditor from './FormulaSourceEditor.vue'
 import type FormulaExportCompare from './FormulaExportCompare.vue'
@@ -56,7 +57,7 @@ const form = ref<{ name: string; description: string; placement: Placement; dial
   name: '', description: '', placement: 'sub', dialect: 'trainer-legacy', source: '', enabled: true,
 })
 
-const exportDraft=computed(()=>({name:form.value.name,source:form.value.source,dialect:form.value.dialect,
+const exportDraft=computed(()=>({name:form.value.name,source:form.value.source,
   parameters:parameterRows.value.map(({name,min,max,defaultValue,trial})=>({name,min,max,defaultValue,trial}))}))
 const isBuiltin = computed(() => items.value.find(item => item.id === selectedId.value)?.builtin ?? false)
 const canEditSource = computed(() => !busy.value && !isBuiltin.value)
@@ -70,8 +71,7 @@ const validationMessage=computed(()=>{
 })
 function updateSource(text:string){form.value.source=text;resetTransientState()}
 function messageOf(failure: unknown): string {
-  if (failure instanceof ApiError) return failure.message
-  return failure instanceof Error ? failure.message : '请求失败'
+  return displayError(failure, '请求失败')
 }
 
 function invalidatePreview(): void {
@@ -339,14 +339,6 @@ onMounted(async () => {
             </select>
           </label>
         </div>
-        <label class="formula-field">
-          <span>公式口径</span>
-          <select v-model="form.dialect" aria-label="公式口径" :disabled="!canEditSource" @change="resetTransientState">
-            <option value="trainer-legacy">训练器原口径（成交量：股）</option>
-            <option value="tdx-a-share-v1">通达信 A 股 v1（成交量：手）</option>
-          </select>
-          <small class="settings-section-note">{{ form.dialect === 'tdx-a-share-v1' ? '日 / 周 / 月周期码为 5 / 6 / 7；普通周月柱的日期取最后一个已披露交易日。' : '保留旧公式的成交量、周期码和日期；切换口径后可先预览，再决定是否保存。' }}</small>
-        </label>
         <label class="formula-field">
           <span>说明（可选）</span>
           <input v-model="form.description" aria-label="公式说明" maxlength="500" :disabled="busy" />

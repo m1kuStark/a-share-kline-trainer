@@ -1,3 +1,4 @@
+import { openDrawingPanel } from './training-flow'
 import { evidencePath } from './runtime'
 import { expect, test, type Page } from '@playwright/test'
 import { join } from 'node:path'
@@ -26,6 +27,7 @@ async function openChart(page: Page): Promise<void> {
   await expect(page.locator('.loading-dot')).not.toBeVisible()
   // M6-01：KDJ 副图默认随偏好挂载（candle/VOL/MACD/KDJ）
   await expect.poll(() => page.evaluate(() => (window as any).__trainerChart?.panes().length)).toBe(4)
+  await openDrawingPanel(page)
   await page.getByRole('combobox', { name: '吸附', exact: true }).selectOption('normal')
 }
 

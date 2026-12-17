@@ -1,7 +1,6 @@
 /** Local, daily TDX screen exports. Never fetch a substitute bar or fill an absent output with zero. */
 import type { Bar } from './api'
 import { FormulaEngine } from './formula-engine/FormulaEngine'
-import type { FormulaDialect } from './formula-engine/types/MarketData'
 import { visitFormulaNodes, type FormulaParameterDefinition } from './formula-engine/parameters'
 import { isExpressionStatement, isFunctionCall, isIdentifier, isOutputDeclaration, isPeriodReference } from './formula-engine/parser/ast/nodes'
 import { isDrawingEventFunction } from './formula-engine/interpreter/functions'
@@ -11,7 +10,7 @@ export const MAX_EXPORT_BYTES = 2 * 1024 * 1024
 const MAX_ROWS = 2000, MAX_COLUMNS = 256
 const decimal = /^[+-]?\d+(?:\.\d+)?$/
 export interface ScreenExport { code:string; headers:string[]; rows:string[][]; bars:Bar[] }
-export interface ExportDraft { name:string; source:string; dialect:FormulaDialect; parameters:{name:string;min:number|'';max:number|'';defaultValue:number|'';trial?:number|''}[] }
+export interface ExportDraft { name:string; source:string; parameters:{name:string;min:number|'';max:number|'';defaultValue:number|'';trial?:number|''}[] }
 export interface ExportBasis {code:string;market?:string;terminalVersion?:string;period:string;adjustment:string;seed:string;nativeParameters:string;digits:string;flagMode:string;confirmed:boolean}
 export type DifferenceKind = 'numeric'|'missing'|'condition'
 export interface Difference {kind:DifferenceKind; index:number; date:string; line:string; native:string|null; calculated:number|boolean|null}
@@ -103,26 +102,26 @@ export function printedDifference(a:string|null,b:number|null):'missing'|'numeri
   return delta < -den || delta > den ? 'numeric' : null
 }
 export function compareScreenExport(file:ScreenExport,draft:ExportDraft,basis:ExportBasis){
-  if(!basis.confirmed)throw new Error('请先在通达信核对本次导出的口径。')
+  if(!basis.confirmed)throw new Error('请先在通达信核对本次导出的数据依据。')
   if(basis.code.trim()!==file.code)throw new Error('原生证券代码与文件题头不同。')
   if(basis.period!=='1D')throw new Error('当前仅对照已确认的日线导出。')
-  if(!['forward','raw'].includes(basis.adjustment))throw new Error('需确认前复权或不复权口径。')
+  if(!['forward','raw'].includes(basis.adjustment))throw new Error('需确认前复权或不复权方式。')
   if(basis.seed!==file.bars[0].date)throw new Error('暖机首日须等于本表首日；有更早历史参与计算时，请连同暖机行情重导。')
   if(!/^[0-6]$/.test(basis.digits))throw new Error('请确认具名输出的打印小数位（0 至 6）。')
-  if(draft.dialect!=='tdx-a-share-v1')throw new Error('请在编辑器选择通达信 A 股 v1 口径。')
   if(!draft.source.trim()||draft.source.length>20000)throw new Error('草稿源码不能为空或超过 20000 字符。')
   const name=draft.name.trim();if(!name)throw new Error('草稿名称须与原表指标前缀一致。')
   const venue=basis.market??''
   if(venue!=='' && !['sh','sz','bj'].includes(venue))throw new Error('证券市场无效，请按原终端核对。')
   // The title identifies a code, not its venue or name history. No directory or other market data is consulted.
-  const options={...parameters(draft,basis.nativeParameters), dialect:draft.dialect,seriesTimeframe:'1D' as const,contextMode:'standalone' as const,
+  // 对照面向通达信原表，固定按兼容方言求值，不读取编辑器隐藏的 dialect。
+  const options={...parameters(draft,basis.nativeParameters), dialect:'tdx-a-share-v1' as const,seriesTimeframe:'1D' as const,contextMode:'standalone' as const,
     ...(venue?{stockContext:{code:file.code,market:venue,name:'',industry:null}}:{})}
   const effectiveParameters=options.parameters.map(({name,defaultValue})=>({name,value:options.parameterOverrides[name]??defaultValue}))
   const named=new Map<string,number>(),flags:number[]=[];const prefix=name+'.'
   file.headers.forEach((h,i)=>{if(!h.startsWith(prefix))return;const label=h.slice(prefix.length);if(!label){flags.push(i);return}if(named.has(label))throw new Error(`重复具名输出列：${label}`);named.set(label,i)})
   if(!named.size)throw new Error(`没有 ${name} 的具名输出列。请核对公式名称。`)
   const digits=Number(basis.digits),tolerance=0.5*10**-digits,printed=new RegExp(digits?`^[+-]?\\d+\\.\\d{${digits}}$`:'^[+-]?\\d+$')
-  const mapped=basis.flagMode==='stickline';if(!mapped && basis.flagMode!=='none')throw new Error('无名列的条件口径不明。')
+  const mapped=basis.flagMode==='stickline';if(!mapped && basis.flagMode!=='none')throw new Error('无名列的条件含义不明。')
   for(const [i,row] of file.rows.entries()){
     for(const [label,col] of named){const s=row[col];if(!s)continue
       if(!printed.test(s)||!Number.isFinite(+s))throw new Error(`${file.bars[i].date} ${label} 不是声明的 ${digits} 位打印数，也不是空值。`)

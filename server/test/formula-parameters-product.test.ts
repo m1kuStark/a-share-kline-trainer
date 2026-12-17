@@ -121,6 +121,38 @@ it('evaluates draft and stored parameters read-only while auxiliary formulas use
 })
 
 
+it('accepts Chinese parameter names end to end and keeps rejecting reserved or leading-digit names', async () => {
+  const f = await fixture()
+  try {
+    const chinese = [{ name: '周期', min: 2, max: 60, defaultValue: 3 }]
+    const created = await f.app.inject({
+      method: 'POST', url: '/api/formulas',
+      payload: { name: 'LOCAL_CN', source: 'MID:MA(CLOSE,周期);', parameters: chinese },
+    })
+    expect(created.statusCode).toBe(201)
+    const id = created.json().id
+    expect((await f.app.inject('/api/formulas/' + id)).json()).toMatchObject({ parameters: chinese })
+    const evaluated = await f.app.inject({
+      method: 'POST', url: '/api/formulas/evaluate',
+      payload: { formulaId: id, code: '600519', limit: 10, parameterOverrides: { 周期: 2 } },
+    })
+    expect(evaluated.json()).toMatchObject({ ok: true, outputs: [{ name: 'MID', data: expectedPreview }] })
+    const validate = async (name: string) => (await f.app.inject({
+      method: 'POST', url: '/api/formulas/validate', payload: { source, parameters: [{ ...parameters[0], name }] },
+    })).json()
+    expect(await validate('1周期')).toMatchObject({ ok: false })
+    for (const name of ['MA', 'KDJ', 'CLOSE', 'INDEXC']) {
+      expect(await validate(name), name).toMatchObject({ ok: false })
+    }
+    const rejected = await f.app.inject({
+      method: 'POST', url: '/api/formulas',
+      payload: { name: 'LOCAL_BAD', source, parameters: [{ ...parameters[0], name: '1周期' }] },
+    })
+    expect(rejected.statusCode).toBe(400)
+    expect(f.db.prepare('SELECT count(*) AS count FROM formulas').get()?.count).toBe(1)
+  } finally { await f.close() }
+})
+
 it('rejects removal or rename of a still referenced parameter without writing the formula', async () => {
   const f = await fixture()
   try {

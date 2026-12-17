@@ -45,7 +45,7 @@ test('settings keeps the default save action anchored outside scrolling content 
   const target = { x: before.x + before.width / 2, y: before.y + before.height / 2 }
   expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent?.trim(), target)).toBe('保存设置')
   await page.mouse.click(target.x, target.y)
-  await expect(dialog.getByRole('status')).toContainText('已保存')
+  await expect(page.locator('.toast-message')).toContainText('已保存')
   expect(Math.abs((await bounds(save)).y - before.y)).toBeLessThanOrEqual(2)
   await page.screenshot({ path: evidencePath('uiux-settings-default-footer.png') })
 })

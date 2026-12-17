@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 
 export interface WorkItem {
   id: string; title: string; state: string; summary: string; next_action: string
@@ -12,19 +12,24 @@ export interface Card { path: string; kind: 'tasks' | 'milestones'; data: WorkIt
 export interface Issue { level: 'ERROR' | 'WARN'; path: string; message: string }
 export const slash = (value: string) => value.replace(/\\/g, '/')
 
-export async function readCards(root: string): Promise<{ cards: Card[]; issues: Issue[] }> {
+export async function readCards(root: string, extraRoot?: string): Promise<{ cards: Card[]; issues: Issue[] }> {
   const cards: Card[] = [], issues: Issue[] = []
-  for (const kind of ['tasks', 'milestones'] as const) {
-    const directory = join(root, 'docs/work-items', kind)
+  const cardRoot = resolve(root, slash(extraRoot ?? 'docs/work-items'))
+  const kinds: Card['kind'][] = extraRoot === undefined ? ['tasks', 'milestones'] : ['tasks']
+  for (const kind of kinds) {
+    const directory = join(cardRoot, kind)
     let names: string[]
     try { names = await readdir(directory) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      names = []
+      if (extraRoot !== undefined || (error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        issues.push({ level: 'ERROR', path: slash(relative(root, directory)), message: `无法读取卡片目录：${String(error)}` })
+      }
+      continue
     }
     for (const name of names.filter(name => name.endsWith('.md')).sort()) {
-      const path = slash(relative(root, join(directory, name)))
+      const file = join(directory, name)
+      const path = slash(relative(root, file))
       try {
-        const source = await readFile(join(root, path), 'utf8')
+        const source = await readFile(file, 'utf8')
         const block = /^\s*```json\s*\r?\n([\s\S]*?)^\s*```\s*$/m.exec(source)
         if (!block) throw new Error('缺少第一块 json 元信息')
         cards.push({ path, kind, data: JSON.parse(block[1]) as WorkItem })

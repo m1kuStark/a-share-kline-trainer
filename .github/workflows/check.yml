@@ -42,6 +42,13 @@ jobs:
         with:
           node-version: 24.15.0
           cache: npm
+      # 隐私门禁：只跑仓库内置规则。本机词表含私有标识，绝不以 secret 注入 GitHub。
+      - name: Privacy gate (built-in rules only, no machine deny list)
+        env:
+          TRAINER_PRIVACY_ALLOW_MISSING: "1"
+        run: node scripts/git/check-privacy.mjs --tree HEAD
+      - name: Privacy gate self-test
+        run: node --test scripts/git/check-privacy.test.mjs
       - run: npm ci
       - run: npm run build
       - name: Test source and compiled launcher

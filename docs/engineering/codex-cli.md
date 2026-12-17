@@ -17,7 +17,38 @@
 - 无任何内建超时 flag；调用方必须自管（run_codex.py 用 deadline + `taskkill /PID /T /F`，随后枚举整棵进程树逐 PID 验证消亡才记 cleanup_confirmed；探测一律读 bytes（不依赖控制台代码页），命令失败/非零退出/stderr 报错/空输出均视为未知，未知按存活保守处理并保留会话锁）。事件回调经 `event-log` 子命令以 O_EXCL 认领文件原子授予发送许可：同一 event_id 并发只有一个调用方拿到 duplicate=false。
 - resume 续接实测成立：CLI 自建会话追问上一轮暗号准确答出；**同轮次缓存命中可观**（续接轮 69096/95841 ≈ 72%，工具链路轮 146512/208328 ≈ 70%，Desktop 大线程轮 ≈95%）。缓存命中是 provider 计数事实；**无计费基线，不构成费用节省证明**，不做节省结论。
 - `--output-schema <schema.json>`、`-c key=value` 配置覆盖、`--ephemeral`（不落盘、不可 resume）可用；`--last` 按 cwd 过滤且不区分来源，程序化唤醒应捕获自己的 thread id，不依赖 `--last`。
-- 每次调用的沙箱：`-s read-only|workspace-write|danger-full-access`。config.toml 全局默认 danger-full-access，**桥工具默认显式 read-only，执行类派发按需显式提权**。2026-09-26 澄清：`.git` 只读限制是单次环境实测（workspace-write 下），不是普适规则；是否对执行类使用 danger-full-access 由各环境实测决定，与 GLM yolo 对位仅为本机现行选择。
+- 每次调用的沙箱：`-s read-only|workspace-write|danger-full-access`。`run_codex.py wake --sandbox` **必填**（2026-12-12 起）：缺参按用法错误退出 7，不再静默回退 read-only。实际档位写入 `jobs/<batch>.json` 的 `sandbox` 字段与 wake 结果 JSON，供事后核对派发口径。
+- `~/.codex/config.toml` 实测只有 `[windows]` 段的 `sandbox = "elevated"`（第 118–119 行），**没有** `sandbox_mode` 键，文件里也不出现 danger-full-access／workspace-write／read-only。本文旧版「config.toml 全局默认 danger-full-access」与实测不符，已按实测更正；exec 的实际默认档位不由该文件证明，所以桥工具要求每次显式传参。是否为 config.toml 增加 `sandbox_mode` 是待定项，未经用户点头不改该文件。
+
+## 强制安全口径（2026-12-12 起，run_codex.py 强制）
+
+每轮 codex 调用的 argv 必须齐全，缺一项即拒绝启动（`EXIT_USAGE=7`），不再依赖 `~/.codex/config.toml` 兜底：
+
+```text
+codex -a never exec --ephemeral \
+  -c 'notify=[]' \
+  -c 'mcp_servers.node_repl.enabled=false' \
+  -m gpt-6.2-astra \
+  -c 'model_reasoning_effort="max"' \
+  --disable plugins --disable hooks --disable computer_use \
+  --disable browser_use --disable browser_use_external \
+  --disable browser_use_full_cdp_access --disable in_app_browser \
+  --disable apps --disable daemon_auto_start --disable memories \
+  --disable local_thread_store_compression \
+  -s <read-only|workspace-write|danger-full-access> -C <任务工作树> \
+  --skip-git-repo-check resume <thread-id> - --json -o <last.txt>
+```
+
+- 全局前置 `-a never` 必须放在 `exec` 之前（`codex exec` 不接受 `-a`）；`--ephemeral`、`-c`、`-m`、`--disable`、`-s`、`-C` 放在 `exec` 之后、`resume` 之前。
+- 桥工具启动前用 `validate_codex_argv()` 自检：缺项、`-a` 未前置、出现 `--dangerously-bypass-approvals-and-sandbox`／`--dangerously-bypass-hook-trust`／`--approve-for-me`／`--ignore-user-config`／`--yolo` 一律拒绝启动。
+- 确需覆盖只能显式传：`--model <id>`、`--reasoning-effort <level>`、`--no-ephemeral`、`--allow-feature <feature>`（可重复）。覆盖项写入 `jobs/<batch>.json` 的 `security.overrides`；不提供覆盖 node_repl／notify 的开关。
+- 完整 argv 写进 `jobs/<batch>.json` 的 `codexArgv`，用于事后核对有没有静默省略。
+- 生效值记录：`effectiveConfig`（jobs 与结果 JSON）含 `model`、`reasoning_effort`、`approval_policy`、`sandbox_policy`、`ephemeral`、`disabled_plugin_ids`、`disabled_features`、`feature_state`（含 memories／local_thread_store_compression）、`session_file`／`session_persisted`、`sources` 与 `rollout_note`。来源顺序：rollout 的 `turn_context`／`thread_settings_applied` 优先，其次事件流同名字段，最后回落到 argv；默认 `--ephemeral` 不落盘，`sources` 会标 `argv`，不伪装成已从落盘核对。
+- 若 rollout 的 model／reasoning_effort／approval_policy／sandbox_policy 与请求值不一致，或请求了 ephemeral 却出现新 rollout，该轮判 `invalid`（退出码 9）。
+- 风险功能判定：`item.type` 命中 `mcp_tool_call`／computer use／browser／hooks／daemon／notify 痕迹，命令或 stderr 出现 `node_repl`／`codex-computer-use`／`browser_use`／`app-server daemon`／`ralph-loop` 等标记，或出现 `Under-development features enabled: ...` 告警，均与 Git 写命令同等待遇：该轮 `invalid`（退出码 9），写 `riskActivity` 与原因，不自动重跑。
+- codex 的 `--json` 输出在 Windows 可能带 UTF-8 BOM（2026-12-12 实测 `events3.jsonl` 首字节 EF BB BF）；桥工具一律用 `utf-8-sig` 读事件流，BOM 不会再把 `thread.started` 当成坏行。
+
+2026-12-12 实测偏离：两个任务用工作树本地 `run-codex.ps1`，实参只有 `exec -s workspace-write -C <工作树> --skip-git-repo-check --json`，缺上述参数。后果：① 未 `--ephemeral`，会话落盘到 `~/.codex/sessions/2026/12/12/rollout-*.jsonl`；② 一个会话真实调用了 `node_repl`（事件流 4 次 `mcp_tool_call(server=node_repl, tool=js)`，用户计数 12 次 js 调用）；③ `local_thread_store_compression` 处于启用态并打出 under-development 告警；④ model／effort／approval 仅靠 config.toml 全局兜底（这次恰好是 gpt-6.2-astra／max／never）。这些参数不是建议，是桥工具的强制项。
 
 ## 写入者锁（并发与 Desktop 共存的硬约束）
 
@@ -25,6 +56,13 @@
 - **Desktop 打开着的会话持续持有写入者锁**（空闲 30 秒稳定窗口后仍冲突）；用户在 Desktop 关闭该会话后锁即释放，外部 resume 可继续同一会话。
 - 结论：唤醒前先做 rollout 稳定窗口检测，冲突时要么等待释放重试（`--wait-writer-minutes`），要么报告忙交回调用方；不可强抢。
 - 版本偏斜：Desktop 0.155+ 写入的线程事件（如 `subagent-completed`）在 npm CLI 0.145 反序列化失败（`thread/resume failed`，-32603）；升级到 0.157.0 后可读。**桥工具要求 npm CLI ≥ Desktop 写入版本**，版本差异先查 `session_meta.cli_version`。
+
+## Windows 沙箱与 Git 元数据（2026-12-12 实测更正）
+
+- codex 的 Windows 沙箱每次调用先对 `-C` 目录授可写 ACE，紧接着对工作树 Git 元数据下**显式 Deny**：工作树 `.git` 指针文件、主仓 `.git/worktrees/<名>`、gitdir 三处。链接工作树的 index／HEAD／refs 恰在主仓 `.git/worktrees/<名>` 下，所以 `workspace-write` 档下 codex 改源码可以、`git add`／`git commit` 按设计不可能成功（`git add` 退出 128）。
+- 这不是单次环境噪声，也不是权限没给够：**不要用 `--add-dir` 指 gitdir**——Deny 在授权之后重放，补授权救不回来；也不改 ACL 或索引位置来绕过。
+- 标准做法：**codex 只交补丁＋逐文件 sha256**，由任务会话用 `git hash-object` 比对后**代为提交**；派发 prompt 里明确禁止 codex 执行 `git add`／`commit`／`reset`／`checkout`／`stash` 等写命令。
+- 桥工具跑完自动扫 `events.jsonl`：`item.*` 里的 `command_execution.command` 命中 Git 写命令，即把该轮标 `invalid`（退出码 9），并在 jobs 记录写 `gitWriteViolations`（子命令、命令、事件行号、观察时间）与 `error` 原因；**不自动重跑**，交人工核对。判定偏保守：`git branch`／`tag`／`remote` 这类可读可写子命令一律按写处理；只读命令把 `git add` 当引号内文本且恰好收尾时（如 `rg "git add"`）也可能被误判。误判方向是「判无效」而不是放行。
 
 ## 与 run_glm（ZCode CLI）的对照
 
@@ -73,9 +111,9 @@
 ```powershell
 py -3.9 -B scripts/agent-monitor/run_codex.py pin --cwd <工作区根目录>   # 发现并 pin 中枢会话
 py -3.9 -B scripts/agent-monitor/run_codex.py list --cwd <工作区根目录>  # 列候选会话
-py -3.9 -B scripts/agent-monitor/run_codex.py wake --prompt-file <决策请求.txt> --timeout-minutes 15
+py -3.9 -B scripts/agent-monitor/run_codex.py wake --sandbox read-only --prompt-file <决策请求.txt> --timeout-minutes 15
 ```
 
-- wake 输出机器可读 JSON（`answer`/`usage`/`state`），登记 `jobs/<batch>.json`（与 controller_runner 归属校验兼容）；冲突/超时分别退出 3/4。`--log <path>`（控制器固定事件日志路径）与 `--add-dir <dir>`（沙箱附加可写目录，供 GPT worker 写控制区报告）为控制器派发设计。
+- wake 输出机器可读 JSON（`answer`/`usage`/`state`/`sandbox`/`securityOverrides`/`effectiveConfig`/`riskActivity`/`gitWriteViolations`），登记 `jobs/<batch>.json`（与 controller_runner 归属校验兼容）；缺 `--sandbox` 退出 7，冲突/超时/派发无效分别退出 3/4/9。覆盖项只能经 `--model`／`--reasoning-effort`／`--no-ephemeral`／`--allow-feature` 显式传入并记录。`--log <path>`（控制器固定事件日志路径）与 `--add-dir <dir>`（沙箱附加可写目录，供 GPT worker 写控制区报告）为控制器派发设计；`--add-dir` **不要**指向 gitdir。
 - prompt 只含任务事实（结论请求、反例、精确代码位置），凭据与无关个人文件不进 prompt；唤醒成功以"首次续接事实"为准（答案与 rollout 追加可核验），进程退出 0 不算数。
 - 控制器侧 gpt_direct 自动派发已接线（GPT-WAKE-02）：policy `gpt_dispatch=true`＋runner config v2 `gpt` 段双旗标齐备时，controller 经 run_gpt_job 派发到 pinned 中枢会话；旗标缺省或写入者锁忙仍 waiting_control。

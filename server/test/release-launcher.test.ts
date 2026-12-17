@@ -67,6 +67,8 @@ interface LaunchOptions {
   lockWaitMs?: number
   /** PORT-01：端口 bind 探测注入点（测试模拟 WinNAT 保留段等不可 bind 场景） */
   portProbe?: (port: number) => Promise<{ ok: boolean, code?: string }>
+  /** PORT-01：未写 port 时用哪个默认端口（测试自配，产品默认仍是 DEFAULT_PORT 8787） */
+  defaultPort?: number
 }
 
 interface LauncherModule {
@@ -74,7 +76,7 @@ interface LauncherModule {
   DATA_DIR_NAME: string
   DEFAULT_PORT: number
   parseArgs(argv: string[]): { root?: string, configPath?: string, openBrowser: boolean, stop?: boolean, help?: boolean, restartAttemptPath?: string }
-  resolveConfig(root: string, raw: unknown, env?: Record<string, string | undefined>): {
+  resolveConfig(root: string, raw: unknown, env?: Record<string, string | undefined>, options?: { defaultPort?: number }): {
     port: number
     portExplicit: boolean
     dataDir: string
@@ -285,6 +287,85 @@ async function freePort() {
   await new Promise<void>(resolveClose => probe.close(() => resolveClose()))
   expect(port).toBeGreaterThan(0)
   return port
+}
+
+/**
+ * 该端口当前能否真正被本进程监听。Windows 上被系统保留或被独占的端口会直接返回 EACCES，
+ * 而"没有应答"探测不出来（实测 2026-12-09：注入的默认端口 5907 无应答但 listen EACCES）。
+ */
+async function canListen(port: number): Promise<boolean> {
+  const probe = http.createServer()
+  try {
+    await new Promise<void>((resolveListen, rejectListen) => {
+      probe.once('error', rejectListen)
+      probe.listen(port, '127.0.0.1', resolveListen)
+    })
+    return true
+  } catch {
+    return false
+  } finally {
+    await new Promise<void>(resolveClose => probe.close(() => resolveClose())).catch(() => {})
+  }
+}
+
+// 测试自配的"默认端口 + 回退落点"（2026-12-09 用户口径：跑测试不依赖 8787——用户自己也在用
+// 已安装桌面版训练，不能要求他关闭桌面版，测试也不结束任何进程）。
+//  - 回退落点由操作系统分配（listen(0)），与本文件其它用例同一来源，避免挑到刚被释放的端口；
+//  - 默认端口＝落点下方 41 个：注入的探测把 [默认端口, 默认端口+40] 与其余候选一律标为系统
+//    保留（EACCES），只有落点走真实 bind 探测——PORT-01"默认端口不可用 → 越过 40 个窗口自动
+//    回退"的语义不变，但落点确定；
+//  - 默认端口必须没有训练器应答：启动器在 bind 之前先探测占用者身份，若默认端口上恰是用户的
+//    训练器就会进入"复用还是清理"的询问分支（绝不能因此清理任何进程）。
+async function injectedDefaultPortPlan(): Promise<{ defaultPort: number; fallbackPort: number }> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const fallbackPort = await freePort()
+    const defaultPort = fallbackPort - 41
+    if (defaultPort < 1024) continue
+    if ([launcher.DEFAULT_PORT, 8791, 5173].includes(defaultPort)) continue
+    const occupancy = await launcher.probeHealth(defaultPort, { timeoutMs: 400 })
+    if (occupancy.responded) continue
+    // 仅"无应答"不够：保留段/被独占端口会 EACCES，占用者夹具根本监听不上去。
+    if (!(await canListen(defaultPort))) continue
+    return { defaultPort, fallbackPort }
+  }
+  throw new Error('no usable injected default port plan found')
+}
+
+/** 只有回退落点可用，其余候选一律模拟为系统保留段（EACCES）。 */
+function pinnedFallbackProbe(plan: { defaultPort: number; fallbackPort: number }, probed?: number[]) {
+  return (port: number) => {
+    probed?.push(port)
+    return port === plan.fallbackPort
+      ? launcher.bindCheckPort(port)
+      : Promise.resolve({ ok: false, code: 'EACCES' })
+  }
+}
+
+// 端口竞态保护：探测通过与子进程真正 listen 之间，落点可能被本机其它进程占用或仍在释放
+// （用户自己的训练器、其它会话的夹具、刚结束的用例）。断言不变，只换一组端口重试；
+// 身份不匹配、冲突询问等确定性失败不重试。
+async function launchOnInjectedDefaultPort(
+  root: string,
+  overrides: Record<string, string | undefined> = {},
+): Promise<{ result: LaunchResult; plan: { defaultPort: number; fallbackPort: number }; probed: number[] }> {
+  let lastError: unknown
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const plan = await injectedDefaultPortPlan()
+    const probed: number[] = []
+    try {
+      const result = await launchFixture(root, overrides, {
+        portProbe: pinnedFallbackProbe(plan, probed),
+        defaultPort: plan.defaultPort,
+      })
+      return { result, plan, probed }
+    } catch (error) {
+      lastError = error
+      const message = String((error as Error)?.message ?? '')
+      const transient = /启动超时|readiness timed out|启动期间退出|exited during startup|都不可用|are all unavailable/.test(message)
+      if (!transient) throw error
+    }
+  }
+  throw lastError
 }
 
 // 一个解析为"无进程"的 PID：不需要真实退出过的进程，只要 pidAlive 判死即可。
@@ -684,28 +765,26 @@ describe('release launcher lifecycle', () => {
 // 根因：默认端口 8787 可落进 Windows WinNAT 排除端口段（bind EACCES，无监听者），
 // HTTP 探针无法发现。未配置端口 → 自动改用邻近可用端口并提示；显式端口 → 必须
 // 尊重，失败按错误码给出明确原因＋netsh 排查指引＋改端口方法。
-// 隔离注记：注入的 portProbe 把 8787（被模拟为保留段）与 8788–8827（历史 40 次窗口）
-// 都标为不可用，回退扫描必须越过 8827；绝不会在测试里绑定 8787/8791/5173。
+// 隔离注记（2026-12-09 改）：这两条"未配置端口"用例不再使用产品默认端口 8787，而是注入一组
+// 本机自配的端口（见 injectedDefaultPortPlan）——用户可能正在用已安装桌面版占着 8787 训练，
+// 测试不得要求他关闭桌面版，也不结束任何进程。语义不变：默认端口不可用就自动回退并留痕；
+// 注入的探测把 [默认端口, 默认端口+40]（历史 40 次窗口）与其余候选标为系统保留，只有回退落点
+// 走真实 bind 探测；绝不探测/绑定 8787/8791/5173。
 describe('PORT-01 port fallback and explicit-port failures', () => {
-  const UNAVAILABLE = new Set<number>([launcher.DEFAULT_PORT])
-  for (let port = launcher.DEFAULT_PORT + 1; port <= launcher.DEFAULT_PORT + 40; port += 1) UNAVAILABLE.add(port)
-  const fallbackProbe = (port: number) => (UNAVAILABLE.has(port)
-    ? Promise.resolve({ ok: false, code: 'EACCES' })
-    : launcher.bindCheckPort(port))
-
   it('auto-falls back to a nearby port when the unconfigured default port is reserved', async () => {
     const root = await makeFixture()
     const dataDir = join(root, '数 据 dir')
-    await writeConfig(root, { dataDir }) // 不写 port：默认 8787，属"未显式配置"
+    await writeConfig(root, { dataDir }) // 不写 port：属"未显式配置"，默认端口由 defaultPort 注入
     const counter = spawnCounter(dataDir)
-
-    const first = await launchFixture(root, { FIXTURE_SPAWN_COUNTER: counter }, { portProbe: fallbackProbe })
+    const { result: first, plan, probed } = await launchOnInjectedDefaultPort(root, { FIXTURE_SPAWN_COUNTER: counter })
     expect(first.reused).toBe(false)
-    expect(first.port).not.toBe(launcher.DEFAULT_PORT)
-    expect(first.port).toBeGreaterThan(launcher.DEFAULT_PORT + 40)
+    expect(first.port).toBe(plan.fallbackPort)
+    expect(first.port).toBeGreaterThan(plan.defaultPort + 40)
     expect([launcher.DEFAULT_PORT, 8791, 5173]).not.toContain(first.port)
+    // 测试不依赖产品默认端口：整条启动链不得探测或绑定 8787
+    expect(probed).not.toContain(launcher.DEFAULT_PORT)
     expect(first.url).toBe(`http://127.0.0.1:${first.port}`)
-    expect(first.portFallback).toMatchObject({ from: launcher.DEFAULT_PORT, to: first.port, reason: 'reserved' })
+    expect(first.portFallback).toMatchObject({ from: plan.defaultPort, to: plan.fallbackPort, reason: 'reserved' })
 
     const health = await fetchHealth(first.url)
     expect(health).toMatchObject({ status: 200, body: { status: 'ok', runId: first.runId, pid: first.pid } })
@@ -716,12 +795,12 @@ describe('PORT-01 port fallback and explicit-port failures', () => {
       pid: first.pid,
       port: first.port,
       runId: first.runId,
-      portFallback: { from: launcher.DEFAULT_PORT, reason: 'reserved' },
+      portFallback: { from: plan.defaultPort, reason: 'reserved' },
     })
 
     // 启动器日志必须留痕（诊断"为什么换端口"），内容不含令牌
     const serverLog = await readFile(first.logPath, 'utf8')
-    expect(serverLog).toContain(`auto-fallback from default port ${launcher.DEFAULT_PORT}`)
+    expect(serverLog).toContain(`auto-fallback from default port ${plan.defaultPort}`)
     expect(serverLog).toContain(`on port ${first.port}`)
   }, 30_000)
 
@@ -730,14 +809,17 @@ describe('PORT-01 port fallback and explicit-port failures', () => {
     const dataDir = join(root, '数 据 dir')
     await writeConfig(root, { dataDir })
     const counter = spawnCounter(dataDir)
-
-    const first = await launchFixture(root, { FIXTURE_SPAWN_COUNTER: counter }, { portProbe: fallbackProbe })
-    const second = await launchFixture(root, { FIXTURE_SPAWN_COUNTER: counter }, { portProbe: fallbackProbe })
+    const { result: first, plan } = await launchOnInjectedDefaultPort(root, { FIXTURE_SPAWN_COUNTER: counter })
+    // 第二次启动走"复用自己记录的服务"路径：不探测端口、不启第二个写库进程
+    const second = await launchFixture(root, { FIXTURE_SPAWN_COUNTER: counter }, {
+      portProbe: pinnedFallbackProbe(plan),
+      defaultPort: plan.defaultPort,
+    })
     expect(second.reused).toBe(true)
     expect(second.url).toBe(first.url)
     expect(second.port).toBe(first.port)
     expect(second.pid).toBe(first.pid)
-    expect(second.portFallback).toMatchObject({ from: launcher.DEFAULT_PORT, to: first.port, reason: 'reserved' })
+    expect(second.portFallback).toMatchObject({ from: plan.defaultPort, to: first.port, reason: 'reserved' })
     expect(await spawnCount(dataDir)).toBe(1)
   }, 30_000)
 
@@ -794,6 +876,53 @@ describe('PORT-01 port fallback and explicit-port failures', () => {
     expect(await (await fetch(new URL(`http://127.0.0.1:${port}/`))).text()).toContain('hello')
     await expect(readFile(join(dataDir, 'trainer-state.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   }, 30_000)
+})
+
+// 用户口径（2026-12-09）：跑测试不依赖 8787——用户自己也在用已安装桌面版做训练，
+// 被占用时测试必须照样全绿，且不得要求用户关闭桌面版、不得结束任何进程。
+// 这组用例证明：占用裁决与端口回退都针对"本次解析出的默认端口"，产品默认端口 8787
+// 本身不变（CLI 与已安装包不受影响）。
+describe('PORT-01 default-port injection keeps tests off the product default port', () => {
+  it('keeps the product default at 8787 and only moves the default when one is injected', () => {
+    expect(launcher.DEFAULT_PORT).toBe(8787)
+    expect(launcher.resolveConfig('D:\\pkg', null, {})).toMatchObject({ port: 8787, portExplicit: false })
+    expect(launcher.resolveConfig('D:\\pkg', {}, {}, { defaultPort: 9123 })).toMatchObject({ port: 9123, portExplicit: false })
+    // 显式端口必须继续优先于注入的默认端口（PORT-01 显式端口语义不变）
+    expect(launcher.resolveConfig('D:\\pkg', { port: '9400' }, {}, { defaultPort: 9123 })).toMatchObject({ port: 9400, portExplicit: true })
+    expect(() => launcher.resolveConfig('D:\\pkg', null, {}, { defaultPort: 0 })).toThrow(/port|端口/)
+  })
+
+  it('asks about an occupant on the injected default port instead of the product default port', async () => {
+    const root = await makeFixture()
+    const dataDir = join(root, '数 据 dir')
+    await writeConfig(root, { dataDir }) // 不写 port：默认端口由 defaultPort 注入
+    const plan = await injectedDefaultPortPlan()
+    const defaultPort = plan.defaultPort
+    const occupantPid = 424_242
+    const occupant = http.createServer((request, response) => {
+      if (request.url === '/api/health') {
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        response.end(JSON.stringify({ status: 'ok', runId: 'run-55555555-5555-5555-5555-555555555555', pid: occupantPid }))
+        return
+      }
+      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+      response.end('occupant\n')
+    })
+    // 监听失败必须变成明确的用例失败，而不是挂到超时 + 未捕获异常。
+    await new Promise<void>((resolveListen, rejectListen) => {
+      occupant.once('error', rejectListen)
+      occupant.listen(defaultPort, '127.0.0.1', resolveListen)
+    })
+    activeClosers.push(() => new Promise<void>(resolveClose => occupant.close(() => resolveClose())))
+
+    // 未提供 conflictAnswer → 库层抛决策请求；占用者端口必须是注入的默认端口，而不是 8787。
+    // 断言同时证明：没有任何进程被结束、没有新服务被启动、没有状态文件落盘。
+    await expect(launchFixture(root, {}, { defaultPort }))
+      .rejects.toThrow(new RegExp(`端口 ${defaultPort} 上有训练器服务（PID ${occupantPid}）`))
+    await expect(readFile(spawnCounter(dataDir))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readFile(stateFile(dataDir))).rejects.toMatchObject({ code: 'ENOENT' })
+  // 满载时端口方案要多试几组候选；断言不变，只放宽预算。
+  }, 60_000)
 })
 
 describe('release launcher stop lifecycle', () => {

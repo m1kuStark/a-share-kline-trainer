@@ -40,7 +40,8 @@ describe('REC-CHART-A readOnly chart contract', () => {
     // undo/redo 是除 recordDrawings 外仅有的 emit('drawingsChange') 入口
     expect(source).toMatch(/function undoDrawing\(\): void \{ if \(props\.readOnly\) return/)
     expect(source).toMatch(/function redoDrawing\(\): void \{ if \(props\.readOnly\) return/)
-    expect(source).toMatch(/if \(props\.readOnly \|\| !chart \|\| !drawings\(\)\.length \|\| !window\.confirm/)
+    expect(source).toMatch(/if \(clearingDrawings \|\| props\.readOnly \|\| !chart \|\| !drawings\(\)\.length\) return/)
+    expect(source).toMatch(/await confirmAction\(/)
     expect(blockOf(source, 'function deleteSelected(', '\n}\n')).toMatch(/if \(props\.readOnly \|\| !chart\) return false/)
     expect(source).toMatch(/if \(props\.readOnly \|\| !chart \|\| !ctxMenu\.value\) return/)
     expect(blockOf(source, 'function applyEdit(', '// Delete 删除选中画线')).toMatch(/if \(props\.readOnly \|\| !chart\) return/)

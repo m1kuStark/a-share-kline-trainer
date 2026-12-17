@@ -1,113 +1,92 @@
-import { evidencePath } from './runtime'
 import { expect, test, type Page } from '@playwright/test'
+import { evidencePath } from './runtime'
+import { closeStudio, openIndependentPreview, openStudio } from './support/formula-studio'
 
-// M9-04B 公式指标设置分栏（用户 2026-11-16 拍板默认方案）真实浏览器回归：
-// ① 设置面板新增「公式指标」分栏，可新建/编辑/保存公式（SQLite 持久化，关闭重开仍在）；
-// ② 校验失败显示中文错误，未来函数显式标记（允许使用），全角标点给出告警；
-// ③ 支持粘贴通达信单行/多行文本；中文公式名可保存；
-// ④ 预览使用 M9-04A 只读 evaluate（无进行中训练时按证券代码读通达信日线），曲线可见；
-// ⑤ 删除需二次确认，删除不影响其他公式。
-
+// 公式库在侧边栏工作台；试算结果只在独立预览窗，不能用设置对话框代替这两个入口。
 const FORMULA_NAMES = ['E2E_MA5', '周线MACD', 'E2E_UI_MA5', 'E2E_UI_MACD', 'E2E_UI_KDJ']
 
 async function cleanFormulas(page: Page): Promise<void> {
   const response = await page.request.get('/api/formulas')
-  if (!response.ok()) return
+  expect(response.ok()).toBe(true)
   const payload = (await response.json()) as { formulas: Array<{ id: number; name: string; builtin: boolean }> }
   for (const formula of payload.formulas) {
     if (!formula.builtin && FORMULA_NAMES.includes(formula.name)) {
-      await page.request.delete('/api/formulas/' + formula.id)
+      expect((await page.request.delete('/api/formulas/' + formula.id)).status()).toBe(204)
     }
   }
 }
 
-async function openFormulaSection(page: Page) {
-  await page.goto('/')
-  await expect(page.getByRole('button', { name: '训练默认设置' })).toBeVisible({ timeout: 30_000 })
-  await page.getByRole('button', { name: '训练默认设置' }).click()
-  const dialog = page.getByRole('dialog', { name: '训练默认设置' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByRole('button', { name: '公式指标' }).click()
-  const section = dialog.getByRole('region', { name: '公式指标' })
-  await expect(section).toBeVisible()
-  return { dialog, section }
-}
-
 test.beforeEach(async ({ page }) => {
   const active = await page.request.get('/api/trainings/active')
-  if (active.ok()) {
-    const payload = (await active.json()) as { training: { id: number } | null }
-    if (payload.training) await page.request.post('/api/trainings/' + payload.training.id + '/abandon')
-  }
+  expect(active.ok()).toBe(true)
+  const { training } = await active.json()
+  if (training) expect((await page.request.post(`/api/trainings/${training.id}/abandon`)).ok()).toBe(true)
   await cleanFormulas(page)
+  await page.goto('/')
 })
 test.afterEach(async ({ page }) => { await cleanFormulas(page) })
 
 test('公式指标：新建/校验/预览/保存持久化/删除（副图指标）', async ({ page }) => {
-  const { dialog, section } = await openFormulaSection(page)
+  const studio = await openStudio(page)
+  await studio.getByRole('button', { name: '+ 副图', exact: true }).click()
+  await studio.getByLabel('公式名称', { exact: true }).fill('E2E_MA5')
+  await studio.getByLabel('公式源码', { exact: true }).fill('MA5:MA(CLOSE,5);\nMA10:MA(CLOSE,10);')
+  await expect(studio.getByRole('combobox', { name: /^位置/ })).toHaveValue('sub')
+  await studio.getByRole('button', { name: '校验', exact: true }).click()
+  await expect(studio.locator('.status-validation')).toHaveText('语法通过')
 
-  await section.getByRole('button', { name: '新建' }).click()
-  await section.getByLabel('公式名称').fill('E2E_MA5')
-  await section.getByLabel('公式源码').fill('MA5:MA(CLOSE,5);\nMA10:MA(CLOSE,10);')
-  await section.getByLabel('显示位置').selectOption('sub')
-  await section.getByRole('button', { name: '校验' }).click()
-  await expect(section.locator('.formula-status')).toContainText('校验通过')
+  const win = await openIndependentPreview(page, studio, '600519')
+  await expect(win.locator('.preview-adjust')).toContainText('前复权')
+  await expect(win.locator('.chart-host canvas').first()).toBeVisible()
+  const legend = win.getByRole('list', { name: '公式输出图例' })
+  await expect(legend.getByRole('listitem')).toHaveText([/^MA5（\d+\.\d{3}）$/, /^MA10（\d+\.\d{3}）$/])
+  await page.screenshot({ path: evidencePath('formula-manager-independent-preview.png') })
+  await win.getByRole('button', { name: '关闭预览' }).click()
+  await studio.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(studio.locator('.library-foot')).toContainText('已保存新公式')
+  await expect(studio.getByRole('button', { name: /E2E_MA5/ })).toBeVisible()
+  await closeStudio(page)
 
-  // 预览：无进行中训练时按证券代码走通达信日线只读求值（dataSource 标注不复权）
-  await section.getByRole('button', { name: '预览' }).click()
-  await expect(section.getByRole('img', { name: /公式预览曲线/ })).toBeVisible({ timeout: 30_000 })
-  await expect(section.getByLabel('公式预览', { exact: true })).toContainText('不复权')
-  await expect(section.getByLabel('公式预览', { exact: true })).toContainText('MA5')
-
-  await section.getByRole('button', { name: '保存新公式' }).click()
-  await expect(section.locator('.settings-saved')).toContainText('已保存')
-  await expect(section.getByLabel('公式列表')).toContainText('E2E_MA5')
-  await page.screenshot({ path: evidencePath('formula-settings-preview.png') })
-
-  // 持久化：关闭设置重开仍在（SQLite 公式库）
-  await dialog.getByRole('button', { name: '关闭' }).click()
-  const reopened = await openFormulaSection(page)
-  const list = reopened.section.getByLabel('公式列表')
-  await expect(list).toContainText('E2E_MA5')
-  await list.getByRole('button', { name: /E2E_MA5/ }).click()
-  await expect(reopened.section.getByLabel('公式源码')).toHaveValue(/MA5:MA\(CLOSE,5\)/)
-
-  // 删除二次确认
-  await reopened.section.getByRole('button', { name: '删除', exact: true }).click()
-  await expect(reopened.section.getByRole('button', { name: '再次点击确认删除' })).toBeVisible()
-  await reopened.section.getByRole('button', { name: '再次点击确认删除' }).click()
-  await expect(reopened.section.getByLabel('公式列表')).not.toContainText('E2E_MA5')
-  await expect(reopened.section.locator('.settings-saved')).toContainText('已删除')
+  const reopened = await openStudio(page)
+  const item = reopened.getByRole('button', { name: /E2E_MA5/ })
+  await item.click()
+  await expect(reopened.getByLabel('公式源码', { exact: true })).toContainText('MA5:MA(CLOSE,5);')
+  await reopened.getByRole('tab', { name: '说明与参数' }).click()
+  await reopened.getByRole('button', { name: '删除公式' }).click()
+  await expect(item).toBeVisible()
+  await reopened.getByRole('button', { name: '确认删除', exact: true }).click()
+  await expect(item).toHaveCount(0)
+  await expect(reopened.locator('.library-foot')).toContainText('已删除公式')
 })
 
 test('公式指标：中文错误/未来函数标记/全角告警/中文名单行导入', async ({ page }) => {
-  const { dialog, section } = await openFormulaSection(page)
+  const studio = await openStudio(page)
+  await studio.getByRole('button', { name: '+ 副图', exact: true }).click()
+  await studio.getByLabel('公式名称', { exact: true }).fill('周线MACD')
+  const source = studio.getByLabel('公式源码', { exact: true })
+  const validate = studio.getByRole('button', { name: '校验', exact: true })
+  const problems = studio.getByRole('region', { name: '问题列表' })
+  await source.fill('A:MA(CLOSE,;')
+  await validate.click()
+  await expect(studio.locator('.status-validation')).toContainText('语法未通过')
+  await expect(problems.getByRole('button', { name: /错误.*第\s*1\s*行/ })).toBeVisible()
 
-  await section.getByRole('button', { name: '新建' }).click()
-  await section.getByLabel('公式名称').fill('周线MACD')
+  await source.fill('A:MA(CLOSE,5); B:BACKSET(CLOSE>OPEN,3);')
+  await validate.click()
+  await expect(studio.locator('.status-validation')).toHaveText('语法通过 · 1 处提示')
+  await expect(problems).toContainText('BACKSET 是未来函数')
 
-  // 语法错误：中文原因
-  await section.getByLabel('公式源码').fill('A:MA(CLOSE,;')
-  await section.getByRole('button', { name: '校验' }).click()
-  await expect(section.locator('.formula-status')).toContainText('语法错误')
+  await source.fill('MA5:MA(CLOSE，5);')
+  await validate.click()
+  await expect(problems).toContainText('全角')
+  await expect(source).toHaveText('MA5:MA(CLOSE，5);')
 
-  // 未来函数：允许并显式标记
-  await section.getByLabel('公式源码').fill('A:MA(CLOSE,5); B:BACKSET(CLOSE>OPEN,3);')
-  await section.getByRole('button', { name: '校验' }).click()
-  await expect(section.locator('.formula-status')).toContainText('BACKSET')
-
-  // 全角标点：校验失败且显式告警（不静默改写用户文本）
-  await section.getByLabel('公式源码').fill('MA5:MA(CLOSE，5);')
-  await section.getByRole('button', { name: '校验' }).click()
-  await expect(section.getByLabel('公式告警')).toContainText('全角')
-
-  // 通达信单行粘贴版 + 中文公式名保存
-  await section.getByLabel('公式源码').fill('MA5:MA(CLOSE,5); MA10:MA(CLOSE,10);')
-  await section.getByRole('button', { name: '校验' }).click()
-  await expect(section.locator('.formula-status')).toContainText('校验通过')
-  await section.getByRole('button', { name: '保存新公式' }).click()
-  await expect(section.getByLabel('公式列表')).toContainText('周线MACD')
-  await dialog.getByRole('button', { name: '关闭' }).click()
+  await source.fill('MA5:MA(CLOSE,5); MA10:MA(CLOSE,10);')
+  await validate.click()
+  await expect(studio.locator('.status-validation')).toHaveText('语法通过')
+  await studio.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(studio.getByRole('button', { name: /周线MACD/ })).toBeVisible()
+  await closeStudio(page)
 })
 
 test('公式指标：桌面尺寸与深浅主题布局无横向溢出（视觉证据）', async ({ page }) => {
@@ -118,34 +97,33 @@ test('公式指标：桌面尺寸与深浅主题布局无横向溢出（视觉�
     { width: 1440, height: 900, theme: 'dark' },
   ]
   for (const name of ['E2E_UI_MA5', 'E2E_UI_MACD', 'E2E_UI_KDJ']) {
-    await page.request.post('/api/formulas', { data: { name, description: '视觉证据', placement: name === 'E2E_UI_MA5' ? 'main' : 'sub', source: 'MA5:MA(CLOSE,5);' } })
+    const created = await page.request.post('/api/formulas', { data: { name, description: '视觉证据', placement: name === 'E2E_UI_MA5' ? 'main' : 'sub', source: 'MA5:MA(CLOSE,5);' } })
+    expect(created.status()).toBe(201)
   }
   for (const preset of presets) {
-    await page.addInitScript((theme: string) => localStorage.setItem('trainer_theme', theme), preset.theme)
     await page.setViewportSize({ width: preset.width, height: preset.height })
-    await page.reload()
-    const { dialog, section } = await openFormulaSection(page)
-    await expect(section).toBeVisible()
-    await expect(section.locator('.formula-list-pane')).not.toContainText('读取中', { timeout: 15_000 })
-    const overflow = await section.evaluate(element => {
-      const content = element.closest('.settings-content') as HTMLElement | null
-      return content ? content.scrollWidth - content.clientWidth : -1
-    })
+    const button = page.locator('.theme-toggle')
+    const label = preset.theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'
+    if (await button.getAttribute('aria-label') !== label) await button.click()
+    await expect(button).toHaveAttribute('aria-label', label)
+    const studio = await openStudio(page)
+    await expect(studio.getByRole('button', { name: /E2E_UI_MA5/ })).toBeVisible()
+    await expect(studio.getByRole('heading', { name: '独立预览', exact: true })).toBeVisible()
+    const overflow = await studio.evaluate(element => Math.max(element.scrollWidth - element.clientWidth,
+      document.documentElement.scrollWidth - document.documentElement.clientWidth))
     expect(overflow).toBeLessThanOrEqual(0)
-    await page.screenshot({ path: evidencePath('formula-settings-' + preset.width + 'x' + preset.height + '-' + preset.theme + '.png') })
-    await dialog.getByRole('button', { name: '关闭' }).click()
+    await page.screenshot({ path: evidencePath(`formula-studio-${preset.width}x${preset.height}-${preset.theme}.png`) })
+    await closeStudio(page)
   }
 })
 
 test('公式指标：内置示例可见且不可删除', async ({ page }) => {
-  const { dialog, section } = await openFormulaSection(page)
-  const list = section.getByLabel('公式列表')
-  // M9-04D：启动幂等 seed 的 3 个内置示例在列表中可见（内置徽标 + 名称）
-  await expect(list.locator('.formula-badge', { hasText: '内置' }).first()).toBeVisible({ timeout: 15_000 })
-  await expect(list).toContainText(/WEEK_MACD_SUB|MA_BULL_MAIN|MACD_CROSS_SUB/)
-  const builtinItem = list.locator('.formula-item', { hasText: '内置' }).first()
-  await builtinItem.click()
-  // 内置公式不可删除（服务端 403 + UI 不提供删除按钮）
-  await expect(section.getByRole('button', { name: '删除', exact: true })).toHaveCount(0)
-  await expect(dialog).toBeVisible()
+  const studio = await openStudio(page)
+  for (const name of ['MA_BULL_MAIN', 'WEEK_MACD_SUB', 'MACD_CROSS_SUB']) {
+    const item = studio.getByRole('button', { name: new RegExp(`${name}.*内置`) })
+    await expect(item).toBeVisible()
+    await item.click()
+    await studio.getByRole('tab', { name: '说明与参数' }).click()
+    await expect(studio.getByRole('button', { name: '删除公式' })).toBeDisabled()
+  }
 })
