@@ -11,6 +11,7 @@
 | L1 本地 pre-push | `git push` | `scripts/git/check-push.mjs` | 禁止从当前分支直推 main；分支命名提示 |
 | L2 PR `docs` | PR / push main | `npm run docs:check`、`npm run docs:status -- --check` | 链接、任务卡元信息、状态生成区 |
 | L2 PR `verify` | PR / push main | `npm run build`、`npm test` | 类型/构建/单测/契约/launcher |
+| L2 PR `verify`（隐私门禁） | PR / push main | `TRAINER_PRIVACY_ALLOW_MISSING=1 node scripts/git/check-privacy.mjs --tree HEAD`、`npm run privacy:selftest` | 整树内置规则扫描＋门禁自测；**不注入本机词表** |
 | L2 PR `pr-policy` | PR | `node scripts/ci/check-pr-policy.mjs` | PR 标题、Task 卡、分支名 |
 | L3 发布候选（本地/手动） | 发布前 | `npm run verify:baseline`、`journey:parallel` | 全量单测 + 全量 journey + 文档/构建/M2 |
 | L4 发布 | tag | 发布检查清单 + 资产 SHA256 + 用户验收 | 可发布性（见 [发布](release.md)） |
@@ -31,7 +32,7 @@ hooks 是本地提示与快速拦截，**不是唯一防线**；main Ruleset 与
 `.github/workflows/check.yml` 在 Windows 上运行：
 
 - `docs`：`npm ci` → `docs:check` → `docs:status -- --check`。统一状态在仓库外（`.control/trainer-state.json`），CI/独立仓库没有该文件时状态生成区新鲜度只能告警（docs job 显式设置 `TRAINER_DOCS_ALLOW_MISSING_STATE=1`）；在带状态的工作区（本地/verify:baseline）仍按 ERROR 强制，交付前必须跑。
-- `verify`：`npm ci` → `npm run build` → `npm test`，保留 test-results.json artifact。
+- `verify`：隐私门禁两步（`--tree HEAD` 仅内置规则＋自测，零依赖，先于 `npm ci`）→ `npm ci` → `npm run build` → `npm test`，保留 test-results.json artifact。门禁细节见[隐私门禁扫描细则](privacy-gate-scanning.md)。
 - `pr-policy`：仅 PR；校验标题 conventional、同仓 `task/<ID>` 分支的 `Task: <ID>` 与任务卡存在；fork PR 只要求标题规范。
 
 main Ruleset 的 required checks 使用这三个 job 名（`docs`、`verify`、`pr-policy`）。修改 job 名时必须同步更新 Ruleset，否则 PR 会永远等待旧检查。

@@ -68,8 +68,16 @@ describe('M9-04A 随机训练 evaluate 信息遮蔽（M7-01 不旁路）', () =>
       const response = await app.inject({ method: 'POST', url: '/api/formulas/evaluate', payload: { source: "A:NAMELIKE('贵');", trainingId: id } })
       expect(response.statusCode).toBe(200)
       const body = response.json()
-      expect(body.ok).toBe(false)
-      expect(body.error.message).toMatch(/运行错误/)
+      // V14-FORMULA-CTX-01：没有 StockContext 时上下文函数改为按行留空——响应成功，
+      // 但隐藏的名称/代码仍不得被逐字探测：不得出任何数值，诊断原因也不得含代码/名称。
+      expect(body.ok).toBe(true)
+      const probed = body.outputs.find((line: { name: string }) => line.name === 'A')?.data as unknown[]
+      expect(probed.length).toBeGreaterThan(0)
+      expect(probed.every(value => value === null),'隐藏身份下不得回任何可探测的数值').toBe(true)
+      const reasons = (body.unsupported ?? []).map((item: { reason: string }) => item.reason).join('；')
+      expect(reasons).toMatch(/上下文|StockContext/)
+      expect(body.warnings.join('；')).not.toMatch(/贵州茅台|600519/)
+      expect(JSON.stringify(body)).not.toMatch(/贵州茅台|600519/)
     } finally {
       await app.close()
       database.close()

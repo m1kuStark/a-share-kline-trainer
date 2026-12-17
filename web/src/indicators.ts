@@ -1,5 +1,11 @@
 import { registerIndicator } from 'klinecharts'
 
+// THEME-CUSTOM-01：MACD 柱的涨跌配色由 KlineChart 注入。本模块保持零外部依赖
+// （server/test/kdj-indicator.test.ts 的隔离加载器只放行 klinecharts），未注入时用 1.4.0 经典三色。
+export interface IndicatorBarPalette { up: string; down: string; flat: string }
+let barPalette: IndicatorBarPalette = { up: '#ef4444', down: '#16a34a', flat: '#94a3b8' }
+export function setIndicatorBarPalette(palette: IndicatorBarPalette): void { barPalette = palette }
+
 /** Shared by the built-in indicator and the workspace reference pane. Seed on the first disclosed bar. */
 export interface MacdPoint { dif:number; dea:number; macd:number }
 export function chartMacd(bars:readonly {close?:number}[], [fast, slow, signal]:readonly number[] = [12,26,9]): MacdPoint[] {
@@ -34,7 +40,7 @@ registerIndicator({
       attrs: ({ barSpace }) => ({ width: Math.max(1, barSpace.halfGapBar * 2 * 0.4) }),
       styles: ({ data }) => {
         const macd = (data.current as unknown as MacdPoint | undefined)?.macd ?? 0
-        const color = macd > 0 ? '#ef4444' : macd < 0 ? '#16a34a' : '#94a3b8'
+        const color = macd > 0 ? barPalette.up : macd < 0 ? barPalette.down : barPalette.flat
         return { style: 'fill', color, borderColor: color }
       },
     },

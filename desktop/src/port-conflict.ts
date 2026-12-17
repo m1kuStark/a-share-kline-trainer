@@ -4,6 +4,7 @@
 //   - probeHealth：仅 127.0.0.1、重定向即拒（redirects:'error'）、仅 HTTP 200 计身份
 //   - PORT-01：bind 探测（EACCES→reserved，其他→occupied）＋preferred+1 起向上至多 200 次找首个可 bind
 //     （WinNAT 排除段可整段覆盖默认端口上方数十个端口，40 次会全部落空）
+//     WinNAT 保留段也能覆盖上方数百个端口，重启后任何固定备用端口都可能被保留；扫描耗尽时向系统申请临时端口。
 //   - PORT-02：reuse＝复核存活后不启第二进程；restart＝复核 pid 一致才杀→等退出＋端口释放
 //   - 桌面第三应答 cancel（PACK-02 派发简报决策③）；应答可注入 env（对齐 launcher --conflict-answer）
 // P0-4（PORT-UPD-01）：probeHealthHttp 换 server 侧 safe-http 原生网络层产物（与
@@ -15,6 +16,7 @@ import { spawn } from 'node:child_process'
 import { safeRequest } from '../../server/dist/update/safe-http.js'
 
 export const FALLBACK_ATTEMPTS = 200
+const EPHEMERAL_ATTEMPTS = 20
 
 // PORT-COEXIST-V127-NODE：重启分支杀后等端口真释放的预算与节奏
 export const PORT_RELEASE_WAIT_MS = 3_000
@@ -99,6 +101,7 @@ export function portFallbackEnvValue(fallback: PortFallback | null): string {
 export interface PortPlanDeps {
   probeHealth: (port: number) => Promise<HealthProbe>
   bindCheck: (port: number) => Promise<BindState>
+  pickEphemeralPort?: () => Promise<number | null>
   askConflict: (occupant: TrainerIdentity) => Promise<ConflictAnswer>
   killOccupant: (occupant: TrainerIdentity) => Promise<{ exited: boolean; error?: string }>
   fallbackAttempts?: number
@@ -167,11 +170,14 @@ export async function resolvePortPlan(desiredPort: number, deps: PortPlanDeps): 
   const bind = await deps.bindCheck(desiredPort)
   if (bind.ok) return { action: 'start', port: desiredPort, fallback: null }
   const reason = portUnavailableReason(bind.code)
-  const picked = await pickFallbackPort(desiredPort, deps.bindCheck, deps.fallbackAttempts ?? FALLBACK_ATTEMPTS)
-  if (picked === null) {
+  const attempts = deps.fallbackAttempts ?? FALLBACK_ATTEMPTS
+  const picked = await pickFallbackPort(desiredPort, deps.bindCheck, attempts)
+    ?? await (deps.pickEphemeralPort ?? bindEphemeralPort)()
+  if (picked === null || !Number.isInteger(picked) || picked < 1 || picked > 65535) {
     return {
       action: 'quit',
-      reason: `port ${desiredPort} and ${deps.fallbackAttempts ?? FALLBACK_ATTEMPTS} nearby ports above are all unavailable (${reason}); cannot pick a port automatically`,
+      reason: `首选端口 ${desiredPort} 与其上方 ${attempts} 个邻近端口均不可用，也无法分配临时端口；请在 trainer.config.json 中将 "port" 设为可用端口后重新启动`
+        + ` / port ${desiredPort} and ${attempts} nearby ports above are all unavailable (${reason}); cannot pick a port automatically; set "port" in trainer.config.json to a free port and restart`,
     }
   }
   return { action: 'start', port: picked, fallback: { from: desiredPort, reason } }
@@ -322,4 +328,21 @@ export function bindCheckTcp(port: number): Promise<BindState> {
     probe.once('listening', () => { probe.close(() => settle({ ok: true })) })
     probe.listen(port, '127.0.0.1')
   })
+}
+
+/** 关闭临时监听后再验证一次；释放后若被抢占，重新向系统申请。 */
+export async function bindEphemeralPort(): Promise<number | null> {
+  for (let attempt = 0; attempt < EPHEMERAL_ATTEMPTS; attempt += 1) {
+    const port = await new Promise<number | null>(resolve => {
+      const probe = net.createServer()
+      probe.once('error', () => resolve(null))
+      probe.listen(0, '127.0.0.1', () => {
+        const address = probe.address()
+        const assigned = address && typeof address === 'object' ? address.port : null
+        probe.close(error => resolve(error ? null : assigned))
+      })
+    })
+    if (port !== null && port > 0 && (await bindCheckTcp(port)).ok) return port
+  }
+  return null
 }

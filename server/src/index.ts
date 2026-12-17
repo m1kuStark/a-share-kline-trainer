@@ -1,6 +1,7 @@
 import Fastify from 'fastify'
 import staticFiles from '@fastify/static'
 import { registerApi } from './api.js'
+import { feedbackTarget, releaseFeedback, type FeedbackTarget } from './feedback.js'
 import { registerSetupControlApi } from './setup/control-api.js'
 import { createDrainController, type DrainController } from './setup/drain-controller.js'
 import { getActiveTraining } from './train/engine.js'
@@ -38,8 +39,9 @@ export interface StartedTrainerServer {
   drain: DrainController
 }
 
-export async function startTrainerServer(): Promise<StartedTrainerServer> {
-  const config = await loadConfig()
+// 只有可信宿主可绑定收件端；未指定时关闭，网页、请求和用户环境变量不能改写。
+export async function startTrainerServer(options: { desktop?: boolean; feedback?: FeedbackTarget } = {}): Promise<StartedTrainerServer> {
+  const config = await loadConfig({ desktop: options.desktop })
   await ensureDatabaseDirectory(config.databasePath)
   const database = openDatabase(config.databasePath)
   migrateDatabase(database)
@@ -73,6 +75,7 @@ export async function startTrainerServer(): Promise<StartedTrainerServer> {
   // DIAG-OPLOG-01：本地操作日志（事件面/读取面 + /api/** onResponse 自动记录），只落本机。
   const diagnostics = registerDiagnosticsApi(app, config)
   await registerApi(app, config, database, {
+    feedback: options.feedback ?? feedbackTarget(releaseFeedback),
     drain: drainController.gate,
     // REL-LAUNCH-UX-01：页面"保存并退出"与控制桥共用同一冻结排空实现与真实关闭函数
     lifecycle: { controller: drainController, shutdown: () => shutdown() },

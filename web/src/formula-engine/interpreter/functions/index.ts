@@ -39,6 +39,7 @@ import {
   BARSLASTCOUNT,
   COUNT,
   FILTER,
+  FILTERX,
   NOT,
 } from './logical';
 import {
@@ -125,6 +126,7 @@ export {
   BARSLASTCOUNT,
   COUNT,
   FILTER,
+  FILTERX,
   NOT,
 } from './logical';
 export {
@@ -266,6 +268,7 @@ export function registerBuiltinFunctions(registry: FunctionRegistry): void {
   registry.register(createArrayFunction('BARSLASTCOUNT', 1, 1, (data) => BARSLASTCOUNT(data)));
   registry.register(createArrayFunction('COUNT', 2, 2, (data, period) => COUNT(data, period[0])));
   registry.register(createArrayFunction('FILTER', 2, 2, (data, period) => FILTER(data, period[0])));
+  registry.register(createArrayFunction('FILTERX', 2, 2, (data, period) => FILTERX(data, period[0])));
   registry.register(createArrayFunction('NOT', 1, 1, (data) => NOT(data)));
 
   // Statistical functions
@@ -400,7 +403,7 @@ export function registerBuiltinFunctions(registry: FunctionRegistry): void {
 }
 
 const drawingEventFunctions = new Set([
-  'DRAWTEXT', 'DRAWICON', 'DRAWNUMBER', 'STICKLINE',
+  'DRAWTEXT', 'DRAWICON', 'DRAWNUMBER', 'STICKLINE', 'DRAWTEXT_FIX', 'DRAWNUMBER_FIX',
   'DRAWLINE', 'POLYLINE', 'DRAWBAND', 'DRAWKLINE',
 ]);
 
@@ -423,7 +426,7 @@ export function getAllFunctions(): string[] {
     'REF', 'REFV', 'REFX', 'REFXV', 'HHV', 'LLV', 'HHVBARS', 'LLVBARS', 'BACKSET',
     // Logical functions (13)
     'IF', 'IFF', 'IFN', 'CROSS', 'LONGCROSS', 'EVERY', 'EXIST',
-    'BARSLAST', 'BARSLASTCOUNT', 'COUNT', 'FILTER', 'NOT', 'DRAWNULL',
+    'BARSLAST', 'BARSLASTCOUNT', 'COUNT', 'FILTER', 'FILTERX', 'NOT', 'DRAWNULL',
     // String functions (M9-01 patch)
     'VARCAT', 'STRCAT',
     // Statistical functions (15)
@@ -449,6 +452,6 @@ export function getAllFunctions(): string[] {
     'SAR', 'CCI',
     'DMI_PDI', 'DMI_MDI', 'DMI_ADX', 'DMI_ADXR',
     'ADX', 'ADXR',
-    'TRIX', 'OBV', 'BIAS', 'ROC', 'MTM', 'WR', 'PSY'
+    'TRIX', 'OBV', 'BIAS', 'ROC', 'MTM', 'WR', 'PSY', 'TR'
   ];
 }

@@ -52,9 +52,17 @@ export interface FormulaValidationError {
   column?: number
 }
 
-export type FormulaValidationResult =
+interface FormulaPosition { offset: number; line: number; column: number }
+interface FormulaSpan { source: string; start: FormulaPosition; end: FormulaPosition }
+export interface FormulaDiagnostic {
+  code: string; severity: 'error' | 'warning' | 'info'; stage: string; revision: string
+  cause?: { kind: 'runtime' | 'downstream' | 'unsupported'; upstreamLine?: number | null }
+  span: FormulaSpan; statement?: FormulaSpan; nodeId: number | null; related: FormulaSpan[]; message: string; fix: string; evidence: string
+}
+export type FormulaValidationResult = { diagnostics?: FormulaDiagnostic[] } & (
   | { ok: true; futureFunctions: string[]; warnings: string[] }
   | { ok: false; error: FormulaValidationError; warnings: string[] }
+)
 
 /** 引擎输入行情（与 web/src/formula-engine MarketData 结构一致；timestamp 为本地午夜毫秒） */
 export interface FormulaBar {
@@ -100,7 +108,28 @@ export interface FormulaDependencyReport {
   items: Array<{field:string; axis:'1D'|'1W'|'1M'; origin:'root'|'helper'; kind:'data'|'drawing'; state:'available'|'unavailable'|'unsupported'|'unverified'|'undetermined'; purpose:string; source:string; reason:string}>
   firstMissing:string|null; complete:boolean
 }
-export type FormulaEvaluationResult = {dependencies?:FormulaDependencyReport} & (
+/**
+ * V14-FORMULA-10：本机取不到的专有数据调用（按行提示）。这些行整行留空（null），其余语句照常求值；
+ * 同一批提示也并入 warnings（人话文案），本字段给界面按行定位用。
+ */
+export interface FormulaUnsupportedCall {
+  name: string
+  line: number | null
+  column: number | null
+  reason: string
+  /**
+   * V14-FORMULA-CTX-01：这一行为什么留空。
+   * - unsupported：本机取不到的专有数据（既有口径）；
+   * - runtime：本行运行期出错（未定义变量、类型不符、上下文缺数据等）；
+   * - downstream：本行引用了上游出错行的结果，跟着留空。
+   * 缺省按 unsupported 解释（兼容既有调用方）。
+   */
+  kind?: 'unsupported' | 'runtime' | 'downstream'
+  /** downstream 时：上游出错行号。 */
+  upstreamLine?: number | null
+}
+
+export type FormulaEvaluationResult = {diagnostics?: FormulaDiagnostic[]; dependencies?:FormulaDependencyReport; unsupported?:FormulaUnsupportedCall[]} & (
   | {
       ok: true
       outputs: FormulaOutputLine[]

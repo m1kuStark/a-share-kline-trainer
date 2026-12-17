@@ -1,7 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 import { startTrainingFromForm } from './training-flow'
+import { clickLockedStudioEntry, closeStudio, openStudio, studioEntry, studioRegion } from './support/formula-studio'
 
+// V14-PREVIEW-MERGE-01：训练页顶栏的旧公式对话框已移除，公式工作台是唯一的公式 IDE。
+// 真实现状（web/src/App.vue、formulaStudioPanel.ts）：入口只在左侧侧边栏；打开后是整页 region；
+// 训练进行中入口锁定（aria-disabled），点击只留一条 role=alert 提示，不会打开工作台。
 const names = ['E2E_WORKBENCH_CHANGE', 'E2E_WORKBENCH_LATE', 'E2E_WORKBENCH_PANE', 'E2E_WORKBENCH_PENDING', 'E2E_WORKBENCH_CONTEXT']
 const formulaPath = '/api/formulas'
 
@@ -60,19 +64,6 @@ async function startTraining(page: Page): Promise<void> {
   await expect(page.locator('.drawing-save-status')).toHaveText('已保存')
 }
 
-function toolbarEntry(page: Page) {
-  return page.locator('.training-topbar').getByRole('button', { name: '公式管理', exact: true })
-}
-
-async function direct(page: Page) {
-  await toolbarEntry(page).click({ timeout: 5_000 })
-  const dialog = page.getByRole('dialog', { name: '公式管理', exact: true })
-  await expect(dialog).toBeVisible()
-  const editor = dialog.getByRole('region', { name: '公式指标' })
-  await expect(editor).toBeVisible()
-  return { dialog, editor }
-}
-
 async function setTheme(page: Page, next: 'light' | 'dark'): Promise<void> {
   const button = page.locator('.theme-toggle')
   const afterLabel = next === 'light' ? '切换到深色主题' : '切换到浅色主题'
@@ -101,76 +92,8 @@ function drawingMode(page: Page) {
 test.beforeEach(({ page }) => cleanup(page))
 test.afterEach(({ page }) => cleanup(page))
 
-test('训练栏直达公式管理并保持周期视区和训练时点', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await startTraining(page)
-  await setTheme(page, 'light')
-  const chart = page.locator('.chart-host')
-  const weekly = page.getByRole('tab', { name: '周K', exact: true })
-  const dailyFirst = (await viewport(page)).first
-  await weekly.click()
-  await expect.poll(async () => (await viewport(page)).first).not.toBe(dailyFirst)
-  const rect = await chart.boundingBox()
-  expect(rect).not.toBeNull()
-  const unzoomed = (await viewport(page)).bar
-  await page.mouse.move(rect!.x + rect!.width / 2, rect!.y + rect!.height / 4)
-  await page.keyboard.down('Control')
-  await page.mouse.wheel(0, -120)
-  await page.keyboard.up('Control')
-  await expect.poll(async () => (await viewport(page)).bar).not.toBe(unzoomed)
-  const beforeViewport = await viewport(page)
-  const beforeTraining = await activeState(page)
-  const writes: string[] = []
-  const reads: string[] = []
-  page.on('request', request => {
-    const path = new URL(request.url()).pathname
-    if (request.method() !== 'GET' && (path.startsWith('/api/trainings/') || path.startsWith(formulaPath))) writes.push(path)
-    if (request.method() === 'GET' && path === formulaPath) reads.push(path)
-  })
-
-  const entry = toolbarEntry(page)
-  const stock = page.locator('.training-topbar .workspace-title')
-  await expect(entry).toBeVisible({ timeout: 5_000 })
-  const a = await stock.boundingBox()
-  const b = await entry.boundingBox()
-  expect(a).not.toBeNull()
-  expect(b).not.toBeNull()
-  expect(Math.abs(a!.y + a!.height / 2 - (b!.y + b!.height / 2))).toBeLessThan(3)
-  expect(b!.x).toBeGreaterThanOrEqual(a!.x + a!.width)
-  const panes = await page.evaluate(() => (window as unknown as { __trainerChart: ChartProbe }).__trainerChart.indicatorPanes())
-  expect(panes).toEqual(expect.arrayContaining(['VOL', 'MACD']))
-  await page.screenshot({ path: evidencePath('formula-workbench-toolbar-light.png'), animations: 'disabled' })
-
-  const { dialog, editor } = await direct(page)
-  await expect(dialog.getByRole('navigation', { name: '设置类别' })).toHaveCount(0)
-  await expect(page.locator('main.workspace')).toHaveAttribute('inert', '')
-  await expect(dialog).toBeFocused()
-  await expect(editor.getByRole('button', { name: '新建' })).toBeEnabled()
-  await page.keyboard.press('Space')
-  await page.keyboard.press('b')
-  await page.keyboard.press('s')
-  const opened = reads.length
-  expect(opened).toBeGreaterThan(0)
-  await editor.getByLabel('公式名称').fill('未保存的草稿')
-  await page.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0)
-  await expect(entry).toBeFocused()
-  await expect(weekly).toHaveAttribute('aria-selected', 'true')
-  expect(await viewport(page)).toEqual(beforeViewport)
-  expect(await activeState(page)).toEqual(beforeTraining)
-  expect(reads).toHaveLength(opened)
-  expect(writes).toEqual([])
-
-  await page.setViewportSize({ width: 1600, height: 900 })
-  await setTheme(page, 'dark')
-  const second = await direct(page)
-  await expect(second.editor.getByLabel('公式名称')).toHaveValue('')
-  await page.screenshot({ path: evidencePath('formula-workbench-direct-dark.png'), animations: 'disabled' })
-  await second.dialog.getByRole('button', { name: '关闭', exact: true }).click()
-  await expect(entry).toBeFocused()
-})
-
-test('只读打开公式管理不重建已调高的公式副图', async ({ page }) => {
+test('训练中侧边栏公式入口锁定：只弹提示，不打开工作台，也不改已调高的公式副图', async ({ page }) => {
+  // 训练进行中不能进公式 IDE（V14-FORMULA-LOCK-01）：入口 aria-disabled + 提示条，工作台不挂载。
   await page.setViewportSize({ width: 1600, height: 1000 })
   const created = await page.request.post(formulaPath, {
     data: { name: names[2], placement: 'sub', source: 'OUT:CLOSE*0+37;', enabled: true },
@@ -203,112 +126,137 @@ test('只读打开公式管理不重建已调高的公式副图', async ({ page 
   await expect.poll(async () => (await readLayout()).pane.height - original.pane.height).toBeGreaterThan(10)
   const adjusted = (await readLayout()).pane
 
-  const read = page.waitForResponse(response => isFormulaRequest(response.url()) && response.request().method() === 'GET')
-  const { dialog, editor } = await direct(page)
-  expect((await read).ok()).toBe(true)
-  await expect(editor.getByText('读取中…', { exact: true })).toHaveCount(0)
-  await expect(editor.locator(`button[data-formula-id="${id}"]`)).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0)
-  await expect(toolbarEntry(page)).toBeFocused()
+  const entry = studioEntry(page)
+  await expect(entry).toHaveAttribute('aria-disabled', 'true')
+  await expect(entry).toHaveAttribute('title', /训练进行中不能使用公式 IDE/)
+  const before = await activeState(page)
+  const beforeViewport = await viewport(page)
+  await clickLockedStudioEntry(page)
+  await expect(page.getByRole('alert').filter({ hasText: '训练进行中不能使用公式 IDE' })).toBeVisible()
+  await expect(studioRegion(page)).toHaveCount(0)
+  await expect(page.locator('main.workspace')).not.toHaveAttribute('inert', '')
+  // 顶栏不再有旧入口；全局也只有侧边栏这一个按钮。
+  await expect(page.locator('.training-topbar').getByRole('button', { name: '公式管理' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '公式管理', exact: true })).toHaveCount(0)
+  expect(await activeState(page)).toEqual(before)
+  expect(await viewport(page)).toEqual(beforeViewport)
   expect((await readLayout()).pane).toEqual(adjusted)
+  await page.screenshot({ path: evidencePath('formula-workbench-locked.png'), animations: 'disabled' })
 })
 
-test('键盘关闭公式弹层不会取消后台标注草稿', async ({ page }) => {
-  await startTraining(page)
-  await page.locator('.draw-toolbar').getByRole('button', { name: '文本', exact: true }).click()
-  await expect(page.locator('.status-strip')).toContainText('画线模式：文本')
-  const rect = await page.locator('.chart-host').boundingBox()
-  expect(rect).not.toBeNull()
-  await page.mouse.click(rect!.x + rect!.width * .55, rect!.y + rect!.height * .18)
-  const input = page.getByRole('textbox', { name: '标注内容', exact: true })
-  await input.fill('还没提交的图表标注')
-  const entry = toolbarEntry(page)
-  for (let i = 0; i < 90 && !await entry.evaluate(el => el === document.activeElement); i++) {
-    await page.keyboard.press('Shift+Tab')
-  }
-  await expect(entry).toBeFocused()
-  await page.keyboard.press('Enter')
-  const dialog = page.getByRole('dialog', { name: '公式管理', exact: true })
-  await expect(dialog).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0, { timeout: 4_000 })
-  await expect(input).toHaveValue('还没提交的图表标注')
-  await expect(entry).toBeFocused()
-})
-
-test('两入口共享公式库且成功写入在关闭前更新图表', async ({ page }) => {
-  await startTraining(page)
-  const settings = page.getByRole('button', { name: '训练默认设置', exact: true })
-  await settings.click()
-  const settingsDialog = page.getByRole('dialog', { name: '训练默认设置', exact: true })
-  await settingsDialog.getByRole('button', { name: '公式指标', exact: true }).click()
-  const legacy = settingsDialog.getByRole('region', { name: '公式指标' })
-  await legacy.getByLabel('公式名称').fill(names[0])
-  await legacy.getByLabel('公式源码').fill('OUT:CLOSE*0+17;')
-  const created = page.waitForResponse(r => isFormulaRequest(r.url()) && r.request().method() === 'POST')
-  await legacy.getByRole('button', { name: '保存新公式', exact: true }).click()
+test('首页唯一入口打开整页工作台，保存的公式在开始训练后挂到图表', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '创建训练', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '公式管理', exact: true })).toHaveCount(0)
+  const entry = studioEntry(page)
+  await expect(entry).toBeVisible()
+  await expect(entry).toHaveAttribute('aria-disabled', 'false')
+  const studio = await openStudio(page)
+  await expect(page.locator('main.workspace')).toHaveAttribute('inert', '')
+  await studio.getByRole('button', { name: '+ 副图', exact: true }).click()
+  await studio.getByLabel('公式名称', { exact: true }).fill(names[0])
+  await studio.getByLabel('公式源码', { exact: true }).fill('OUT:CLOSE*0+17;')
+  await studio.getByRole('button', { name: '校验', exact: true }).click()
+  await expect(studio.locator('.status-validation')).toContainText('语法通过')
+  const created = page.waitForResponse(response => isFormulaRequest(response.url()) && response.request().method() === 'POST')
+  await studio.getByRole('button', { name: '保存', exact: true }).click()
   const response = await created
   expect(response.status()).toBe(201)
   const { id } = await response.json() as { id: number }
-  await expect(legacy.locator('.settings-saved')).toHaveText('已保存新公式')
-  await expect.poll(() => lastFormulaValue(page, id), { timeout: 6_000 }).toBe(17)
-  await expect(settingsDialog).toBeVisible()
-  await settingsDialog.getByRole('button', { name: '关闭', exact: true }).click()
-  await expect(settings).toBeFocused()
+  await expect(studio.locator('.library-foot')).toContainText('已保存新公式')
+  await page.screenshot({ path: evidencePath('formula-workbench-studio-light.png'), animations: 'disabled' })
+  await closeStudio(page)
+  await expect(page.locator('main.workspace')).not.toHaveAttribute('inert', '')
 
-  const { dialog, editor } = await direct(page)
-  await editor.locator(`button[data-formula-id="${id}"]`).click()
-  const reads: string[] = []
-  page.on('request', request => {
-    if (request.method() === 'GET' && isFormulaRequest(request.url())) reads.push(request.url())
-  })
-  await editor.getByLabel('公式源码').fill('OUT:CLOSE*0+23;')
-  await editor.getByRole('button', { name: '校验', exact: true }).click()
-  await expect(editor.locator('.formula-status')).toContainText('校验通过')
-  await editor.getByRole('button', { name: '预览', exact: true }).click()
-  await expect(editor.getByRole('img', { name: '公式预览曲线：OUT' })).toBeVisible()
-  expect(await lastFormulaValue(page, id)).toBe(17)
-  expect(reads).toEqual([])
-
-  await editor.getByLabel('公式源码').fill('OUT:MA(;')
-  const rejected = page.waitForResponse(r => isFormulaRequest(r.url(), id) && r.request().method() === 'PUT')
-  await editor.getByRole('button', { name: '保存修改', exact: true }).click()
-  expect((await rejected).status()).toBeGreaterThanOrEqual(400)
-  await expect(editor.getByRole('alert')).toBeVisible()
-  expect(await lastFormulaValue(page, id)).toBe(17)
-  expect(reads).toEqual([])
-
-  // Formula persistence still succeeds even when the subsequent list endpoint is unavailable.
-  await page.route('**/api/formulas', async route => {
-    if (route.request().method() === 'GET') await route.fulfill({ status: 503, json: { error: 'fixture list unavailable' } })
-    else await route.continue()
-  })
-  await editor.getByLabel('公式源码').fill('OUT:CLOSE*0+23;')
-  await editor.getByRole('button', { name: '保存修改', exact: true }).click()
-  await expect(editor.locator('.settings-saved')).toHaveText('已保存修改')
-  await expect.poll(() => lastFormulaValue(page, id), { timeout: 6_000 }).toBe(23)
-  await editor.locator(`button[data-formula-id="${id}"]`).click()
-  await expect(editor.getByLabel('公式源码')).toHaveValue('OUT:CLOSE*0+23;')
-  await editor.getByRole('button', { name: '删除', exact: true }).click()
-  await editor.getByRole('button', { name: '再次点击确认删除', exact: true }).click()
-  await expect(editor.locator('.settings-saved')).toHaveText('已删除公式')
-  await expect.poll(() => formulaMounted(page, id)).toBe(false)
-  await expect(dialog).toBeVisible()
-  expect(reads).toEqual([])
+  // 训练开始后同一公式立即挂图；工作台同时被锁定，不能再改。
+  await startTraining(page)
+  await expect.poll(() => lastFormulaValue(page, id)).toBe(17)
+  const panes = await page.evaluate(() => (window as unknown as { __trainerChart: ChartProbe }).__trainerChart.indicatorPanes())
+  expect(panes).toEqual(expect.arrayContaining(['VOL', 'MACD']))
+  await clickLockedStudioEntry(page)
+  await expect(page.getByRole('alert').filter({ hasText: '训练进行中不能使用公式 IDE' })).toBeVisible()
+  await expect(studioRegion(page)).toHaveCount(0)
 })
 
-test('公式保存晚于关闭回执仍更新训练图表', async ({ page }) => {
+test('训练结束后入口恢复，关闭工作台后焦点回到侧边栏且不写训练数据', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
   await startTraining(page)
-  const chart = await page.locator('.chart-host').elementHandle()
+  const entry = studioEntry(page)
+  await expect(entry).toHaveAttribute('aria-disabled', 'true')
   const before = await activeState(page)
-  await page.locator('.draw-toolbar').getByRole('button', { name: '水平直线', exact: true }).click()
-  await expect(page.locator('.status-strip')).toContainText('画线模式：水平直线')
-  const draw = await drawingMode(page)
-  expect(draw).toBeTruthy()
-  const { dialog, editor } = await direct(page)
-  await editor.getByLabel('公式名称').fill(names[1])
-  await editor.getByLabel('公式源码').fill('OUT:CLOSE*0+31;')
+  expect((await page.request.post(`/api/trainings/${before.id}/abandon`)).ok()).toBe(true)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '创建训练', exact: true })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: '训练进行中不能使用公式 IDE' })).toHaveCount(0)
+  await expect(entry).toHaveAttribute('aria-disabled', 'false')
+
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (request.method() !== 'GET' && (path.startsWith('/api/trainings/') || path.startsWith(formulaPath))) writes.push(path)
+  })
+  const studio = await openStudio(page)
+  await expect(studio.getByLabel('公式名称', { exact: true })).toBeVisible()
+  await closeStudio(page)
+  expect(writes).toEqual([])
+})
+
+test('重开工作台时正在写入的公式不可从旧列表起草', async ({ page }) => {
+  const oldSource = 'OUT:CLOSE*0+41;'
+  const newSource = 'OUT:CLOSE*0+43;'
+  const created = await page.request.post(formulaPath, { data: { name: names[3], placement: 'sub', source: oldSource } })
+  expect(created.status()).toBe(201)
+  const { id } = await created.json() as { id: number }
+  await page.goto('/')
+  const first = await openStudio(page)
+  await first.locator('.library-row').filter({ hasText: names[3] }).click()
+  await first.getByLabel('公式源码', { exact: true }).fill(newSource)
+
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const putStarted = page.waitForRequest(request => isFormulaRequest(request.url(), id) && request.method() === 'PUT')
+  const putResponse = page.waitForResponse(response => isFormulaRequest(response.url(), id) && response.request().method() === 'PUT')
+  await page.route(`**${formulaPath}/${id}`, async route => {
+    if (route.request().method() === 'PUT') await held
+    await route.continue()
+  })
+  let reopened: Awaited<ReturnType<typeof openStudio>>
+  try {
+    await first.getByRole('button', { name: '保存', exact: true }).click()
+    await putStarted
+    await closeStudio(page)
+    reopened = await openStudio(page)
+    const list = await (await page.request.get(formulaPath)).json()
+    expect(list.formulas.find((item: { id: number }) => item.id === id)?.source).toBe(oldSource)
+    await expect(reopened.getByText('读取公式库…', { exact: true })).toHaveCount(0)
+    const row = reopened.locator('.library-row').filter({ hasText: names[3] })
+    await expect(row).toBeVisible()
+    await expect(row).toBeDisabled({ timeout: 2_000 })
+    await expect(reopened.getByRole('button', { name: '+ 主图', exact: true })).toBeEnabled()
+  } finally {
+    release()
+    expect((await putResponse).ok()).toBe(true)
+  }
+  await reopened!.locator('.library-row').filter({ hasText: names[3] }).click()
+  await expect(reopened!.getByLabel('公式源码', { exact: true })).toContainText(newSource)
+  await reopened!.getByRole('tab', { name: '说明与参数', exact: true }).click()
+  await reopened!.getByLabel('说明', { exact: true }).fill('只编辑说明，保留已经保存的源码')
+  await reopened!.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(reopened!.locator('.library-foot')).toContainText('已保存修改')
+  const current = await (await page.request.get(formulaPath)).json()
+  expect(current.formulas.find((item: { id: number }) => item.id === id)).toMatchObject({
+    source: newSource, description: '只编辑说明，保留已经保存的源码',
+  })
+})
+
+test('公式保存晚于关闭仍在开始训练后挂图', async ({ page }) => {
+  // 关闭工作台不能再打断在途保存：下次挂图必须取到新值。
+  await page.goto('/')
+  const studio = await openStudio(page)
+  await studio.getByRole('button', { name: '+ 副图', exact: true }).click()
+  await studio.getByLabel('公式名称', { exact: true }).fill(names[1])
+  await studio.getByLabel('公式源码', { exact: true }).fill('OUT:CLOSE*0+31;')
   let release!: () => void
   const hold = new Promise<void>(resolve => { release = resolve })
   let committed!: (result: { id: number; status: number }) => void
@@ -321,93 +269,37 @@ test('公式保存晚于关闭回执仍更新训练图表', async ({ page }) => 
     await hold
     await route.fulfill({ response: actual })
   })
+  const delivered = page.waitForResponse(response => isFormulaRequest(response.url()) && response.request().method() === 'POST')
   let id: number
   try {
-    await editor.getByRole('button', { name: '保存新公式', exact: true }).click()
+    await studio.getByRole('button', { name: '保存', exact: true }).click()
     const result = await onCommit
     expect(result.status).toBe(201)
     id = result.id
-    expect(await formulaMounted(page, id)).toBe(false)
-    // When the disabled save button loses focus, Escape takes the document fallback.
-    await expect(page.locator('body')).toBeFocused()
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
-    await expect(toolbarEntry(page)).toBeFocused()
-    expect(await drawingMode(page)).toBe(draw)
-    expect(await formulaMounted(page, id)).toBe(false)
+    await closeStudio(page)
   } finally {
     release()
   }
-  await expect.poll(() => lastFormulaValue(page, id)).toBe(31)
-  expect(await chart.evaluate(node => node === document.querySelector('.chart-host'))).toBe(true)
-  expect(await activeState(page)).toEqual(before)
-  expect(await drawingMode(page)).toBe(draw)
-})
-
-test('重开时正在写入的公式不可从旧列表起草', async ({ page }) => {
-  const oldSource = 'OUT:CLOSE*0+41;'
-  const newSource = 'OUT:CLOSE*0+43;'
-  const created = await page.request.post(formulaPath, { data: { name: names[3], placement: 'sub', source: oldSource } })
-  expect(created.status()).toBe(201)
-  const { id } = await created.json() as { id: number }
+  expect((await delivered).ok()).toBe(true)
   await startTraining(page)
-  const first = await direct(page)
-  await first.editor.locator(`button[data-formula-id="${id}"]`).click()
-  await first.editor.getByLabel('公式源码').fill(newSource)
-
-  let release!: () => void
-  const held = new Promise<void>(resolve => { release = resolve })
-  const putStarted = page.waitForRequest(request => isFormulaRequest(request.url(), id) && request.method() === 'PUT')
-  const putResponse = page.waitForResponse(response => isFormulaRequest(response.url(), id) && response.request().method() === 'PUT')
-  await page.route(`**${formulaPath}/${id}`, async route => {
-    if (route.request().method() === 'PUT') await held
-    await route.continue()
-  })
-  let reopened: Awaited<ReturnType<typeof direct>>
-  try {
-    await first.editor.getByRole('button', { name: '保存修改', exact: true }).click()
-    await putStarted
-    await first.dialog.getByRole('button', { name: '关闭', exact: true }).click()
-    const listReady = page.waitForResponse(response => isFormulaRequest(response.url()) && response.request().method() === 'GET')
-    reopened = await direct(page)
-    const list = await (await listReady).json()
-    expect(list.formulas.find((item: { id: number }) => item.id === id)?.source).toBe(oldSource)
-    await expect(reopened.editor.getByText('读取中…', { exact: true })).toHaveCount(0)
-    const row = reopened.editor.locator(`button[data-formula-id="${id}"]`)
-    await expect(row).toBeVisible()
-    await expect(row).toBeDisabled({ timeout: 2_000 })
-    await expect(reopened.editor.getByRole('button', { name: '新建', exact: true })).toBeEnabled()
-  } finally {
-    release()
-    expect((await putResponse).ok()).toBe(true)
-  }
-  await reopened!.editor.locator(`button[data-formula-id="${id}"]`).click()
-  await expect(reopened!.editor.getByLabel('公式源码')).toHaveValue(newSource)
-  await reopened!.editor.getByLabel('公式说明').fill('只编辑说明，保留已经保存的源码')
-  await reopened!.editor.getByRole('button', { name: '保存修改', exact: true }).click()
-  await expect(reopened!.editor.locator('.settings-saved')).toHaveText('已保存修改')
-  const current = await (await page.request.get(formulaPath)).json()
-  expect(current.formulas.find((item: { id: number }) => item.id === id)).toMatchObject({
-    source: newSource, description: '只编辑说明，保留已经保存的源码',
-  })
+  await expect.poll(() => lastFormulaValue(page, id)).toBe(31)
+  expect(await formulaMounted(page, id)).toBe(true)
 })
 
 test('启动页已启用的证券上下文公式在首次挂图时出值', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: '训练默认设置', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: '训练默认设置', exact: true })
-  await settings.getByRole('button', { name: '公式指标', exact: true }).click()
-  const editor = settings.getByRole('region', { name: '公式指标' })
-  await editor.getByLabel('公式名称').fill(names[4])
-  await editor.getByLabel('公式源码').fill("NAMEOK:NAMELIKE('贵');")
+  const studio = await openStudio(page)
+  await studio.getByRole('button', { name: '+ 副图', exact: true }).click()
+  await studio.getByLabel('公式名称', { exact: true }).fill(names[4])
+  await studio.getByLabel('公式源码', { exact: true }).fill("NAMEOK:NAMELIKE('贵');")
   const write = page.waitForResponse(response => isFormulaRequest(response.url()) && response.request().method() === 'POST')
-  await editor.getByRole('button', { name: '保存新公式', exact: true }).click()
+  await studio.getByRole('button', { name: '保存', exact: true }).click()
   const response = await write
   expect(response.status()).toBe(201)
   const { id, enabled } = await response.json()
   expect(enabled).toBe(true)
-  await expect(editor.locator('.settings-saved')).toHaveText('已保存新公式')
-  await settings.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(studio.locator('.library-foot')).toContainText('已保存新公式')
+  await closeStudio(page)
   await page.getByLabel('股票代码', { exact: true }).fill('600519')
   await page.locator('.suggestions button').filter({ hasText: '600519' }).click()
 
@@ -423,19 +315,42 @@ test('启动页已启用的证券上下文公式在首次挂图时出值', async
   expect(await activeState(page)).toEqual(before)
 })
 
-test('鼠标打开与关闭公式窗口不会取消后台标注草稿', async ({ page }) => {
+test('训练中鼠标或键盘触发公式入口只出提示，不取消后台标注草稿', async ({ page }) => {
   await startTraining(page)
-  await page.locator('.draw-toolbar').getByRole('button', { name: '文本', exact: true }).click()
+  await setTheme(page, 'light')
+  const toolbar = page.getByRole('button', { name: '划线', exact: true })
+  if (await toolbar.getAttribute('aria-pressed') !== 'true') await toolbar.click()
+  const expand = page.getByRole('button', { name: '展开全部划线工具' })
+  if (await expand.isVisible()) await expand.click()
+  const tools = page.locator('.draw-toolbar')
+  const textTool = tools.getByRole('button', { name: '文本', exact: true })
+  if (!await textTool.isVisible()) await tools.getByRole('button', { name: /^其他工具/ }).click()
+  await textTool.click()
   await expect(page.locator('.status-strip')).toContainText('画线模式：文本')
+  expect(await drawingMode(page)).toBe('textAnnotation')
   const rect = await page.locator('.chart-host').boundingBox()
   expect(rect).not.toBeNull()
   await page.mouse.click(rect!.x + rect!.width * .55, rect!.y + rect!.height * .18)
   const draft = page.getByRole('textbox', { name: '标注内容', exact: true })
   await draft.fill('鼠标操作前未提交的标注')
-  const { dialog, editor } = await direct(page)
-  await editor.getByLabel('公式名称').click()
-  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
+  const entry = studioEntry(page)
+  const draw = await drawingMode(page)
+  // 文本工具是单点取位：弹出未提交的草稿后，取点模式应退出。
+  expect(draw).toBeNull()
+  await expect(entry).toHaveAttribute('aria-disabled', 'true')
+  await clickLockedStudioEntry(page)
+  await expect(page.getByRole('alert').filter({ hasText: '训练进行中不能使用公式 IDE' })).toBeVisible()
+  await expect(studioRegion(page)).toHaveCount(0)
   await expect(draft).toHaveValue('鼠标操作前未提交的标注', { timeout: 2_000 })
-  await expect(toolbarEntry(page)).toBeFocused()
+  expect(await drawingMode(page)).toBe(draw)
+
+  for (let i = 0; i < 90 && !await entry.evaluate(el => el === document.activeElement); i++) {
+    await page.keyboard.press('Shift+Tab')
+  }
+  await expect(entry).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert').filter({ hasText: '训练进行中不能使用公式 IDE' })).toBeVisible()
+  await expect(studioRegion(page)).toHaveCount(0)
+  await expect(draft).toHaveValue('鼠标操作前未提交的标注')
+  expect(await drawingMode(page)).toBe(draw)
 })

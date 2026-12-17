@@ -1,24 +1,31 @@
 import { expect, test } from '@playwright/test'
 import { evidencePath } from './runtime'
 import { startTrainingFromForm } from './training-flow'
+import { closeStudio, openStudio } from './support/formula-studio'
 
-test('M9 resume keeps ordinary settings and restores the formula library tab', async ({ page }) => {
+test.beforeEach(async ({ page }) => {
+  const active = (await (await page.request.get('/api/trainings/active')).json()).training
+  if (active) expect((await page.request.post(`/api/trainings/${active.id}/abandon`)).ok()).toBe(true)
+})
+
+test('M9 resume keeps ordinary settings and opens the formula library from the sidebar', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '训练默认设置' }).click()
   const dialog = page.getByRole('dialog', { name: '训练默认设置' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('button', { name: '默认设置', exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: '公式指标' }).click()
-  await expect(dialog.getByRole('region', { name: '公式指标' })).toBeVisible()
-  await expect(dialog.getByRole('button', { name: /MA_BULL_MAIN/ })).toBeVisible()
-  await expect(page.getByText('正在连接本地服务', { exact: false })).toBeHidden()
+  await expect(dialog.getByRole('button', { name: '公式指标', exact: true })).toHaveCount(0)
   await dialog.getByRole('button', { name: '偏好设置' }).click()
   await expect(dialog.getByRole('region', { name: '应用偏好' })).toBeVisible()
   await page.screenshot({ path: evidencePath('m9-resumed-settings.png') })
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  const studio = await openStudio(page)
+  await expect(studio.getByRole('button', { name: /MA_BULL_MAIN/ })).toBeVisible()
+  await expect(page.getByText('正在连接本地服务', { exact: false })).toBeHidden()
+  await closeStudio(page)
 })
+
 test('M9 resume disables ending controls while it refreshes the chart after a trade', async ({ page }) => {
-  const active = (await (await page.request.get('/api/trainings/active')).json()).training
-  if (active) expect((await page.request.post(`/api/trainings/${active.id}/abandon`)).ok()).toBe(true)
   await page.goto('/')
   await page.getByPlaceholder('股票代码，如 600519').fill('600519')
   await page.locator('.suggestions button').first().click()

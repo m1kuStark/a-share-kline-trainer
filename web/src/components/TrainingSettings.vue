@@ -2,8 +2,12 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { fetchTrainingSettings, putTrainingSettings, saveSetupChoice, applySetupChoice, fetchRestartStatus, selectSetupDirectory, type TrainingSettingsView } from '../api'
 import { directoryPickFeedback, tdxSourceLocked } from '../dataSourcePresentation'
+import CompanionPicker from './CompanionPicker.vue'
 import { notifySettingsSaved } from '../settingsPanel'
-import { checkDataStatus } from '../dataStatus'
+import { confirmAction } from '../confirm'
+import { displayError } from '../errorText'
+import { showToast } from '../toast'
+import { checkDataStatus, scanConnectedDirectory } from '../dataStatus'
 import {
   RECONNECT_MAX_ATTEMPTS, UPDATE_STATE_TEXT, decidePollStep, detectUpdateChannel, desktopEventToApplyView,
   DESKTOP_APPLY_STATE_TEXT, isBusyUpdatePhase, updateGuardText, versionLabel,
@@ -11,15 +15,16 @@ import {
 } from '../updateFlow'
 import {
   supportsOpenLogDir,
-  DIAG_COPY_DONE_TEXT, DIAG_COPY_FAILED_PREFIX, DIAG_FEEDBACK_MS, detectDesktopDiagnostics,
+  DIAG_COPY_DONE_TEXT, DIAG_COPY_FAILED_PREFIX, detectDesktopDiagnostics,
 } from '../diagnosticsFlow'
 import {
   fetchAppSettings, putAppSettings, fetchTdxPathSettings, validateTdxPath,
   runTdxApplyFlow,
   fetchKeyboardShortcuts, putKeyboardShortcuts, type TdxPathSettingsView, type TdxCandidateCheckInfo,
   fetchDataDirSettings, putDataDir, type DataDirSettingsView,
-  appOdoMotion, setOdoMotion,
+  appOdoMotion, setOdoMotion, appKlinePopMotion, setKlinePopMotion, appKittenMotion, setKittenMotion, appKittenGaze, setKittenGaze, appCompanionEnabled, setCompanionEnabled,
 } from '../appSettings'
+import { tourMotion, setTourMotion } from '../onboarding/tourMotion'
 import { DRAW_TOOLS } from '../drawTools'
 import { DEFAULT_FAVORITE_TOOLS, DEFAULT_TOOL_STYLE, loadFavoriteTools, loadToolStylePreferences, saveFavoriteTools, saveToolStylePreferences, type ToolStylePreference, type ToolStylePreferences } from '../toolFavorites'
 import {
@@ -28,6 +33,12 @@ import {
   notifyKeyboardShortcutsChanged, saveKeyboardShortcuts, shortcutConflict, validateKeyboardShortcuts,
   type KeyboardShortcutPreferences, type ShortcutAction,
 } from '../keyboardShortcuts'
+import {
+  PRESETS, PRESET_ORDER, clearAccent, clearChartColor, clearChartLineColor, resetOverrides, resetTheme,
+  setAccent, setChartColor, setChartLineColor, setPreset, themeState, tokens,
+  type ChartLineKey, type ChartScalarKey,
+} from '../theme'
+import { MA_THEMED_LINES, appMaSettings, resetMaLineColor, setMaLineColor } from '../maSettings'
 
 // TRAIN-01/M5-DEFAULTS 训练默认设置面板：局部弹层（不卸载正在录制的训练）。
 // 四字段一起原子保存：费用开关、T+1、默认初始资金（0.01..1,000,000,000 元、至多两位小数）、
@@ -36,22 +47,22 @@ import {
 // 损坏默认（409 TRAINING_DEFAULTS_UNREADABLE）不是死局：面板即修复入口，完整保存即可修复。
 // M5-01 新增两个区块：应用偏好（自动检查日线数据，即时保存即时生效）与
 // 数据目录（通达信）（查看/校验/保存；TDX-RECONNECT-01 起保存即走与首配向导相同的
-// 受控重启链立即生效，不再要求手动重启应用；保存失败保留原选择、重启未达 ready 自动回滚并如实呈现）。
+// 连接流程，桌面版无需重启；旧启动器的重启未达 ready 时回滚并说明原因）。
 
-const emit = defineEmits<{ close: []; 'tdx-connected': []; 'open-migration': [] }>()
+const emit = defineEmits<{ close: []; 'tdx-connected': []; 'open-migration': []; 'open-whats-new': []; 'open-usage-help': []; 'open-onboarding-tour': [] }>()
 
 // UPD-NOTIFY-01：首页更新提示跳转入口——打开即直入指定分栏，并（desktop 通道）以主进程
 // boot 自动检查的结果为初值呈现；两个 prop 均缺省时行为与既有打开完全一致（默认分栏＋手动检查）。
 const props = defineProps<{
-  initialSection?: 'defaults' | 'preferences' | 'animation' | 'data' | 'about'
+  initialSection?: 'defaults' | 'preferences' | 'animation' | 'data' | 'about' | 'theme'
   seededUpdateNotice?: { latestVersion: string, releaseNotes: string | null } | null
+  trainingInProgress?: boolean
 }>()
 
 const panelRef = ref<HTMLElement | null>(null)
 const settings = ref<TrainingSettingsView | null>(null)
 const loadError = ref('')
 const saveError = ref('')
-const saveSuccess = ref('')
 const saving = ref(false)
 const feesEnabled = ref(false)
 const tPlusOne = ref(true)
@@ -78,10 +89,134 @@ function applyFeePreset(wan: number, minimum: number): void {
   commissionWanText.value = String(wan)
   minimumCommissionText.value = String(minimum)
   markFormDirty()
-  saveSuccess.value = ''
 }
 const adjustMode = ref<'forward' | 'raw'>('forward')
-const activeSection = ref<'defaults' | 'preferences' | 'animation' | 'data' | 'about'>(props.initialSection ?? 'defaults')
+const activeSection = ref<'defaults' | 'preferences' | 'theme' | 'animation' | 'companion' | 'data' | 'about'>(props.initialSection ?? 'defaults')
+
+// ===== THEME-CUSTOM-01 主题配色分栏：预设卡片 + 逐项自定义 + 实时预览 =====
+// 硬口径（用户 2026-12-06 拍板）：涨跌方向色锁死红涨绿跌（themeTokens 色相带夹取）、
+// K 线锁死阳空阴实（theme.ts chartStyles）、主题只存本机浏览器。
+const THEME_SCALAR_FIELDS: Array<{ key: ChartScalarKey; label: string; hint: string }> = [
+  { key: 'up', label: '上涨色', hint: '锁定红系，只能调深浅与饱和度' },
+  { key: 'down', label: '下跌色', hint: '锁定绿系，只能调深浅与饱和度' },
+  { key: 'flat', label: '平盘色', hint: '无方向语义，不受色相限制' },
+  { key: 'background', label: '图表背景', hint: '' },
+  { key: 'grid', label: '网格线', hint: '' },
+  { key: 'axisText', label: '坐标轴文字', hint: '' },
+  { key: 'crosshair', label: '十字线', hint: '' },
+  { key: 'draw', label: '画线默认色', hint: '' },
+]
+const THEME_LINE_GROUPS: Array<{ key: ChartLineKey; label: string; lines: string[]; hint: string }> = [
+  { key: 'macd', label: 'MACD 线', lines: ['DIF', 'DEA'], hint: 'MACD 柱沿用上面的涨跌方向色' },
+  { key: 'kdj', label: 'KDJ 线', lines: ['K', 'D', 'J'], hint: '' },
+]
+// 均线线色与顶栏「MA 设置」共用一份数据：这里改的就是 MA 设置里的线色，不是第二份主题覆盖
+const THEME_MA_INDEXES = Array.from({ length: MA_THEMED_LINES }, (_, index) => index)
+const themeChart = computed(() => tokens.value.chart)
+const themeAccent = computed(() => tokens.value.accent)
+const themeHasOverrides = computed(() => {
+  const overrides = themeState.value.overrides
+  if (overrides.accent !== undefined) return true
+  if (overrides.chart !== undefined && Object.keys(overrides.chart).length > 0) return true
+  return appMaSettings.value.custom?.some(flag => flag) === true
+})
+function themeScalarOverridden(key: ChartScalarKey): boolean {
+  return themeState.value.overrides.chart?.[key] !== undefined
+}
+function themeLineOverridden(key: ChartLineKey, index: number): boolean {
+  const line = themeState.value.overrides.chart?.[key]
+  return Array.isArray(line) && typeof line[index] === 'string'
+}
+function themeLineColor(key: ChartLineKey, index: number): string {
+  const lines: readonly string[] = themeChart.value[key]
+  return lines[index] ?? lines[0] ?? '#ffffff'
+}
+function themeMaLabel(index: number): string {
+  const period = appMaSettings.value.lines[index]?.period ?? 0
+  return period > 0 ? `MA${period}` : `第 ${index + 1} 条（未启用）`
+}
+function themeMaColor(index: number): string {
+  return appMaSettings.value.lines[index]?.color ?? '#ffffff'
+}
+function themeMaOverridden(index: number): boolean {
+  return appMaSettings.value.custom?.[index] === true
+}
+function themeMaPresetColor(index: number): string {
+  return PRESETS[themeState.value.presetId].tokens.chart.ma[index] ?? themeMaColor(index)
+}
+function onThemeMaInput(index: number, event: Event): void {
+  setMaLineColor(index, (event.target as HTMLInputElement).value)
+}
+function onThemeMaRestore(index: number): void {
+  resetMaLineColor(index, themeMaPresetColor(index))
+}
+function onThemeScalarInput(key: ChartScalarKey, event: Event): void {
+  setChartColor(key, (event.target as HTMLInputElement).value)
+}
+function onThemeLineInput(key: ChartLineKey, index: number, event: Event): void {
+  setChartLineColor(key, index, (event.target as HTMLInputElement).value)
+}
+function onThemeAccentInput(event: Event): void {
+  setAccent((event.target as HTMLInputElement).value)
+}
+// 预览用固定夹具（与实现无关的常量序列），只用来呈现配色，不参与任何计算口径
+const THEME_PREVIEW_BARS = (() => {
+  const deltas = [0.32, -0.21, 0.44, -0.35, 0.12, 0.51, -0.42, 0.28, -0.18, 0.36, -0.29, 0.47, -0.38, 0.22, 0.31, -0.25]
+  const bars: Array<{ open: number; high: number; low: number; close: number }> = []
+  let price = 10
+  for (const delta of deltas) {
+    const open = price
+    const close = Number((open + delta).toFixed(2))
+    bars.push({
+      open,
+      high: Number((Math.max(open, close) + 0.18).toFixed(2)),
+      low: Number((Math.min(open, close) - 0.15).toFixed(2)),
+      close,
+    })
+    price = close
+  }
+  return bars
+})()
+const themePreview = computed(() => {
+  const chart = themeChart.value
+  const width = 360, height = 150, padLeft = 8, padRight = 46, padTop = 10, padBottom = 14
+  const plotWidth = width - padLeft - padRight
+  const plotHeight = height - padTop - padBottom
+  const closes = THEME_PREVIEW_BARS.map(bar => bar.close)
+  const highest = Math.max(...THEME_PREVIEW_BARS.map(bar => bar.high))
+  const lowest = Math.min(...THEME_PREVIEW_BARS.map(bar => bar.low))
+  const step = plotWidth / THEME_PREVIEW_BARS.length
+  const xOf = (index: number) => padLeft + (index + 0.5) * step
+  const yOf = (value: number) => padTop + ((highest - value) / (highest - lowest || 1)) * plotHeight
+  const candles = THEME_PREVIEW_BARS.map((bar, index) => ({
+    x: Number(xOf(index).toFixed(1)),
+    width: Number(Math.max(4, step * 0.55).toFixed(1)),
+    up: bar.close > bar.open,
+    bodyTop: Number(yOf(Math.max(bar.open, bar.close)).toFixed(1)),
+    bodyHeight: Number(Math.max(1.5, Math.abs(yOf(bar.open) - yOf(bar.close))).toFixed(1)),
+    wickTop: Number(yOf(bar.high).toFixed(1)),
+    wickBottom: Number(yOf(bar.low).toFixed(1)),
+  }))
+  const maLines = [3, 5, 8].map((window, lineIndex) => {
+    const points: string[] = []
+    for (let index = window - 1; index < closes.length; index++) {
+      const slice = closes.slice(index - window + 1, index + 1)
+      const average = slice.reduce((sum, value) => sum + value, 0) / window
+      points.push(`${xOf(index).toFixed(1)},${yOf(average).toFixed(1)}`)
+    }
+    // 预览显示真实均线线色（MA 设置），不是预设色：改过的线与主图一致
+    return { color: appMaSettings.value.lines[lineIndex]?.color ?? chart.ma[lineIndex] ?? chart.ma[0], points: points.join(' ') }
+  })
+  const gridLines = [0, 0.25, 0.5, 0.75, 1].map(ratio => Number((padTop + ratio * plotHeight).toFixed(1)))
+  const axisLabels = [highest, (highest + lowest) / 2, lowest].map(value => ({
+    text: value.toFixed(2),
+    y: Number((yOf(value) + 3).toFixed(1)),
+  }))
+  return {
+    width, height, padLeft, padRight, candles, maLines, gridLines, axisLabels,
+    lastY: Number(yOf(closes[closes.length - 1]!).toFixed(1)),
+  }
+})
 const favoriteToolNames = ref(loadFavoriteTools(localStorage))
 const toolPreferences = ref<ToolStylePreferences>(loadToolStylePreferences(localStorage))
 const selectedTool = ref(favoriteToolNames.value[0] ?? DEFAULT_FAVORITE_TOOLS[0])
@@ -91,7 +226,6 @@ const keyboardShortcuts = ref<KeyboardShortcutPreferences>(loadKeyboardShortcuts
 const shortcutRecording = ref<{ action: ShortcutAction; slot: number } | null>(null)
 const shortcutCaptureKeys = ref<string[]>([])
 const shortcutError = ref('')
-const shortcutSaved = ref('')
 const shortcutSaving = ref(false)
 const shortcutFormDirty = ref(false)
 const shortcutPressedKeys = new Set<string>()
@@ -143,7 +277,6 @@ function stopShortcutCapture(): void {
 function beginShortcutCapture(action: ShortcutAction, slot: number): void {
   stopShortcutCapture()
   shortcutError.value = ''
-  shortcutSaved.value = ''
   shortcutRecording.value = { action, slot }
   shortcutFormDirty.value = true
   document.addEventListener('keydown', onShortcutCaptureKeydown, true)
@@ -198,17 +331,16 @@ async function persistKeyboardShortcuts(next: KeyboardShortcutPreferences, previ
   }
   shortcutSaving.value = true
   shortcutError.value = ''
-  shortcutSaved.value = ''
   try {
     const saved = await putKeyboardShortcuts(next)
     keyboardShortcuts.value = saved.shortcuts
     shortcutFormDirty.value = false
     saveKeyboardShortcuts(localStorage, saved.shortcuts)
     notifyKeyboardShortcutsChanged()
-    shortcutSaved.value = '已保存'
+    showToast('快捷键已保存')
   } catch (error) {
     keyboardShortcuts.value = previous
-    shortcutError.value = error instanceof Error ? error.message : '快捷键保存失败，服务端未更新'
+    shortcutError.value = displayError(error, '快捷键保存失败，服务端未更新')
   } finally {
     shortcutSaving.value = false
   }
@@ -263,7 +395,7 @@ onMounted(async () => {
   } catch (error) {
     if (version !== readVersion || formDirty) return
     // 读取失败（含损坏默认 409）：表单以内建缺省呈现，保存完整四字段即修复入口
-    loadError.value = error instanceof Error ? error.message : '无法读取训练默认设置'
+    loadError.value = displayError(error, '无法读取训练默认设置')
     initialCashText.value = '1000000'
     adjustMode.value = 'forward'
   }
@@ -313,7 +445,6 @@ async function save(): Promise<void> {
   }
   saving.value = true
   saveError.value = ''
-  saveSuccess.value = ''
   try {
     const saved = await putTrainingSettings({
       feesEnabled: feesEnabled.value,
@@ -329,10 +460,10 @@ async function save(): Promise<void> {
     readVersion += 1
     settings.value = saved
     applyView(saved)
-    saveSuccess.value = '已保存：新默认将应用于之后新建的训练，当前训练不受影响'
+    showToast('已保存：新默认将应用于之后新建的训练，当前训练不受影响')
     notifySettingsSaved(saved)
   } catch (error) {
-    saveError.value = error instanceof Error ? error.message : '保存失败，设置未更改'
+    saveError.value = displayError(error, '保存失败，设置未更改')
   } finally {
     saving.value = false
     // 保存按钮 disabled 期间浏览器会把焦点回落到 body：完成后把焦点收回弹层
@@ -345,7 +476,6 @@ const autoDataCheckForm = ref(true)
 const appPrefLoadError = ref('')
 const appPrefSaving = ref(false)
 const appPrefError = ref('')
-const appPrefSaved = ref('')
 
 async function loadAppSections(): Promise<void> {
   appPrefLoadError.value = ''
@@ -354,7 +484,7 @@ async function loadAppSections(): Promise<void> {
     autoDataCheckForm.value = view.autoDataCheck
   } catch (error) {
     // 含损坏偏好 409：表单按缺省呈现，重新切换并保存即修复（服务端 message 已含指引）
-    appPrefLoadError.value = error instanceof Error ? error.message : '无法读取应用偏好'
+    appPrefLoadError.value = displayError(error, '无法读取应用偏好')
     autoDataCheckForm.value = true
   }
   try {
@@ -364,7 +494,7 @@ async function loadAppSections(): Promise<void> {
       saveKeyboardShortcuts(localStorage, view.shortcuts)
     }
   } catch (error) {
-    shortcutError.value = error instanceof Error ? error.message : '无法读取快捷键设置，将使用本机缓存'
+    shortcutError.value = displayError(error, '无法读取快捷键设置，将使用本机缓存')
   }
   tdxLoadError.value = ''
   try {
@@ -372,7 +502,7 @@ async function loadAppSections(): Promise<void> {
     tdxView.value = view
     if (view.savedChoice !== null && !tdxPathTouched.value) tdxPathInput.value = view.savedChoice.root
   } catch (error) {
-    tdxLoadError.value = error instanceof Error ? error.message : '无法读取数据目录设置'
+    tdxLoadError.value = displayError(error, '无法读取数据目录设置')
   }
   dataDirLoadError.value = ''
   try {
@@ -380,7 +510,7 @@ async function loadAppSections(): Promise<void> {
     dataDirView.value = view
     if (!dataDirTouched.value) dataDirInput.value = view.configuredDir ?? view.effectiveDir
   } catch (error) {
-    dataDirLoadError.value = error instanceof Error ? error.message : '无法读取训练数据目录设置'
+    dataDirLoadError.value = displayError(error, '无法读取训练数据目录设置')
   }
 }
 
@@ -389,16 +519,15 @@ async function onAutoDataCheckChange(): Promise<void> {
   const previous = !autoDataCheckForm.value
   appPrefSaving.value = true
   appPrefError.value = ''
-  appPrefSaved.value = ''
   try {
     const saved = await putAppSettings(autoDataCheckForm.value)
     autoDataCheckForm.value = saved.autoDataCheck
-    appPrefSaved.value = saved.autoDataCheck
+    showToast(saved.autoDataCheck
       ? '已保存：自动检查保持开启'
-      : '已保存：将只在点击「更新日线 / 重新读取」时检查日线数据'
+      : '已保存：将只在点击「更新日线 / 重新读取」时检查日线数据')
   } catch (error) {
     autoDataCheckForm.value = previous
-    appPrefError.value = error instanceof Error ? error.message : '保存失败，偏好未更改'
+    appPrefError.value = displayError(error, '保存失败，偏好未更改')
   } finally {
     appPrefSaving.value = false
   }
@@ -411,12 +540,13 @@ async function onAutoDataCheckChange(): Promise<void> {
 function onOdoMotionChange(event: Event): void {
   setOdoMotion((event.target as HTMLInputElement).checked)
 }
+function onKlinePopChange(event: Event): void {
+  setKlinePopMotion((event.target as HTMLInputElement).checked)
+}
 
-// ===== M5-01 数据目录（通达信）：查看 / 校验 / 保存并受控重启生效 =====
-// TDX-RECONNECT-01（2026-10-13 用户验收驱动）：保存按钮不再「仅保存＋提示手动重启」，
-// 而是与首配向导（App.vue saveAndApplyWizard，v1.2.7 体验基准）同一条受控重启链：
-// 保存→服务受控重启（排空→优雅退出→拉起新服务，失败自动回滚）→轮询到 ready→
-// 自动刷新数据状态并通知父级刷新连接状态。用户全程无感，无需重启应用。
+// ===== M5-01 数据目录（通达信）：查看 / 校验 / 保存并连接 =====
+// 与顶栏共用 runTdxApplyFlow。桌面版先在本进程应用，再重扫行情并通知父级重读连接；
+// 旧启动器等待服务重新就绪后执行相同的扫描。训练数据目录不走这条链路。
 const tdxView = ref<TdxPathSettingsView | null>(null)
 const tdxLoadError = ref('')
 const tdxPathInput = ref('')
@@ -428,8 +558,8 @@ const tdxSaving = ref(false)
 const tdxApplying = ref(false)
 // 目录选择器打开期间（原生框可能被主窗遮挡，必须给可见的等待与反馈，不再静默）
 const tdxPicking = ref(false)
+const tdxBusy = computed(() => tdxPicking.value || tdxChecking.value || tdxSaving.value || tdxApplying.value)
 const tdxError = ref('')
-const tdxSavedMessage = ref('')
 // MIG-INLINE-01：桌面迁移桥存在时呈现「从 v1.2.7 迁移」常驻入口（纯浏览器形态隐藏）
 const desktopMigrationInlineAvailable = computed(() => Boolean((window as unknown as { desktopMigration?: unknown }).desktopMigration))
 
@@ -440,7 +570,6 @@ const dataDirInput = ref('')
 const dataDirTouched = ref(false)
 const dataDirSaving = ref(false)
 const dataDirError = ref('')
-const dataDirSavedMessage = ref('')
 
 // MIG-ONECLICK-01（2026-10-13 用户拍板）：旧版本数据迁移分栏整体退役——迁移入口
 // 收敛到一键工具（migrate-v127/一键迁移.cmd：v1.2.7 目录运行产包 → 移到 v1.3.x 安装目录
@@ -487,41 +616,32 @@ const updateSourceDraft = ref<{ source: 'auto' | 'official' | 'custom', customUr
 const updateSourceOrigin = ref<'env' | 'config' | 'setting' | 'default'>('default')
 const updateSourceMirrorConfigured = ref(false)
 const updateSourceSaving = ref(false)
-const updateSourceSavedMessage = ref('')
 const updateSourceError = ref('')
 
 // ===== GAP1-DIAG 关于与更新分栏：复制诊断信息（2026-10-19 拍板 G1） =====
 // 主进程组装纯文本（版本/平台/数据目录/更新通道与最近检查/最近错误/日志尾部，不含训练
 // 与交易数据）并写系统剪贴板；纯浏览器/e2e 形态无桥→区块不渲染（fail-closed 探测）。
-// 反馈形态为 proposed_default：已复制＝role=status 文本停留 DIAG_FEEDBACK_MS；失败＝
-// 主进程结构化中文原因＋可重试。复用既有 ghost-button/语义 token，零新样式体系。
+// 操作成功使用统一 toast；失败原因留在对应按钮下方，可重试。
 const desktopDiagnosticsApi = detectDesktopDiagnostics((window as unknown as { desktopDiagnostics?: unknown }).desktopDiagnostics)
 const desktopDiagnosticsCanOpenLogs = supportsOpenLogDir(desktopDiagnosticsApi)
 const diagCopying = ref(false)
-const diagCopyDone = ref(false)
 const diagCopyError = ref('')
 const diagOpeningLogs = ref(false)
 const diagOpenLogsError = ref('')
-const diagOpenLogsDone = ref(false)
-let diagFeedbackTimer: ReturnType<typeof setTimeout> | undefined
 
 async function copyDiagnostics(): Promise<void> {
   if (diagCopying.value || !desktopDiagnosticsApi) return
   diagCopying.value = true
-  diagCopyDone.value = false
   diagCopyError.value = ''
   try {
     const result = await desktopDiagnosticsApi.copyDiagnostics()
     if (result.ok) {
-      diagCopyDone.value = true
-      clearTimeout(diagFeedbackTimer)
-      diagFeedbackTimer = setTimeout(() => { diagCopyDone.value = false }, DIAG_FEEDBACK_MS)
+      showToast(DIAG_COPY_DONE_TEXT)
     } else {
       diagCopyError.value = `${DIAG_COPY_FAILED_PREFIX}${result.error}`
     }
   } catch (error) {
-    // IPC 契约承诺结构化返回；真异常也如实呈现，绝不吞
-    diagCopyError.value = `${DIAG_COPY_FAILED_PREFIX}${error instanceof Error ? error.message : String(error)}`
+    diagCopyError.value = `${DIAG_COPY_FAILED_PREFIX}${displayError(error, '请重试')}`
   } finally {
     diagCopying.value = false
   }
@@ -529,25 +649,20 @@ async function copyDiagnostics(): Promise<void> {
 async function openOperationLogs(): Promise<void> {
   if (diagOpeningLogs.value || !desktopDiagnosticsApi?.openLogDir) return
   diagOpeningLogs.value = true
-  diagOpenLogsDone.value = false
   diagOpenLogsError.value = ''
   try {
     const result = await desktopDiagnosticsApi.openLogDir()
     if (result.ok) {
-      diagOpenLogsDone.value = true
-      clearTimeout(diagFeedbackTimer)
-      diagFeedbackTimer = setTimeout(() => { diagOpenLogsDone.value = false }, DIAG_FEEDBACK_MS)
+      showToast('已打开操作日志目录')
     } else {
       diagOpenLogsError.value = '打开日志目录失败：' + result.error
     }
   } catch (error) {
-    diagOpenLogsError.value = '打开日志目录失败：' + (error instanceof Error ? error.message : String(error))
+    diagOpenLogsError.value = '打开日志目录失败：' + displayError(error, '请重试')
   } finally {
     diagOpeningLogs.value = false
   }
 }
-
-onUnmounted(() => { clearTimeout(diagFeedbackTimer) })
 
 interface UpdateSourceView {
   source: 'auto' | 'official' | 'custom'
@@ -572,7 +687,6 @@ async function loadUpdateSource(): Promise<void> {
 async function saveUpdateSource(): Promise<void> {
   if (updateSourceSaving.value) return
   updateSourceSaving.value = true
-  updateSourceSavedMessage.value = ''
   updateSourceError.value = ''
   try {
     const payload = updateSourceDraft.value.source === 'custom'
@@ -588,10 +702,10 @@ async function saveUpdateSource(): Promise<void> {
       updateSourceError.value = detail.message ?? `保存失败（HTTP ${response.status}）`
       return
     }
-    updateSourceSavedMessage.value = '更新源已保存，下次检查更新生效'
+    showToast('更新源已保存，下次检查更新生效')
     await loadUpdateSource()
   } catch (error) {
-    updateSourceError.value = `保存失败：${error instanceof Error ? error.message : String(error)}`
+    updateSourceError.value = displayError(error, '更新源保存失败，请重试')
   } finally {
     updateSourceSaving.value = false
   }
@@ -683,7 +797,7 @@ async function runCheckUpdate(): Promise<void> {
       checkPhase.value = 'latest'
     }
   } catch (error) {
-    checkErrorText.value = `无法检查更新：${error instanceof Error ? error.message : String(error)}`
+    checkErrorText.value = displayError(error, '无法连接更新服务，请稍后重试')
     checkPhase.value = 'error'
   }
 }
@@ -737,7 +851,11 @@ async function pollUpdateStatus(): Promise<void> {
 
 async function startUpdateApply(): Promise<void> {
   if (updateInProgress.value) return
-  if (!window.confirm('将下载新版本并自动重启训练器，更新过程中请勿关闭窗口。确定继续？')) return
+  if (!await confirmAction({
+    title: '下载并更新',
+    message: '将下载新版本并自动重启训练器，更新过程中请勿关闭窗口。确定继续？',
+    confirmLabel: '继续更新',
+  })) return
   applyStarting.value = true
   applyGuardMessage.value = ''
   applyFailedReason.value = ''
@@ -772,7 +890,7 @@ async function startUpdateApply(): Promise<void> {
     applyPollProgress.value = 0
     await pollUpdateStatus()
   } catch (error) {
-    applyGuardMessage.value = `更新失败：${error instanceof Error ? error.message : String(error)}`
+    applyGuardMessage.value = displayError(error, '更新失败，请稍后重试')
   } finally {
     applyStarting.value = false
   }
@@ -811,14 +929,13 @@ watch(activeSection, section => {
 async function chooseDataDirDirectory(): Promise<void> {
   if (dataDirSaving.value) return
   dataDirError.value = ''
-  dataDirSavedMessage.value = ''
   try {
     const picked = await selectSetupDirectory()
     if (picked.status !== 'selected' || !picked.path) return
     dataDirInput.value = picked.path
     dataDirTouched.value = true
   } catch (error) {
-    dataDirError.value = error instanceof Error ? error.message : '目录选择失败，可重试'
+    dataDirError.value = displayError(error, '目录选择失败，可重试')
   }
 }
 
@@ -827,13 +944,12 @@ async function saveDataDir(): Promise<void> {
   if (dataDirSaving.value || candidate === '') return
   dataDirSaving.value = true
   dataDirError.value = ''
-  dataDirSavedMessage.value = ''
   try {
     await putDataDir(candidate)
-    dataDirSavedMessage.value = '已保存，重启训练器后生效；切换目录后仅能看到新目录中的历史训练与排行'
+    showToast('已保存，重启训练器后生效')
     dataDirTouched.value = false
   } catch (error) {
-    dataDirError.value = error instanceof Error ? error.message : '保存失败，未更改已保存目录'
+    dataDirError.value = displayError(error, '保存失败，未更改已保存目录')
   } finally {
     dataDirSaving.value = false
   }
@@ -848,20 +964,19 @@ async function checkTdxPath(): Promise<void> {
   }
   tdxChecking.value = true
   tdxCheckError.value = ''
-  tdxSavedMessage.value = ''
   try {
     const result = await validateTdxPath(root)
     tdxCheck.value = result.check
   } catch (error) {
     tdxCheck.value = null
-    tdxCheckError.value = error instanceof Error ? error.message : '检查失败，可重试'
+    tdxCheckError.value = displayError(error, '检查失败，可重试')
   } finally {
     tdxChecking.value = false
   }
 }
 
 async function saveTdxPath(): Promise<void> {
-  if (tdxSaving.value || tdxChecking.value || tdxApplying.value) return
+  if (tdxBusy.value) return
   const root = tdxPathInput.value.trim()
   if (root === '') {
     tdxError.value = '请先填写通达信安装根目录'
@@ -869,10 +984,9 @@ async function saveTdxPath(): Promise<void> {
   }
   tdxSaving.value = true
   tdxError.value = ''
-  tdxSavedMessage.value = ''
   tdxCheck.value = null
   try {
-    // TDX-RECONNECT-01：与向导同一条受控重启链（save-choice→apply→restart-status 轮询）。
+    // TDX-RECONNECT-01：桌面即时连接；旧启动器回退到受控重启链。
     // 保存失败（复验 400 等）由 error 分支呈现可行动 message，已保存选择原样保留；
     // 重启未达 ready 由监管进程回滚保存的选择，restart-failed 分支如实呈现原因。
     tdxApplying.value = true
@@ -884,7 +998,8 @@ async function saveTdxPath(): Promise<void> {
       newAttemptId: () => crypto.randomUUID(),
     })
     if (outcome.kind === 'ready') {
-      tdxSavedMessage.value = '已切换到新的通达信目录。'
+      await scanConnectedDirectory()
+      showToast('已切换到新的通达信目录')
       await refreshTdxView()
       // manual：用户显式保存动作链路，不受「自动检查日线数据」偏好门闩（M5-01 手动路径口径）
       await checkDataStatus({ force: true, manual: true })
@@ -892,7 +1007,7 @@ async function saveTdxPath(): Promise<void> {
       return
     }
     if (outcome.kind === 'saved-only') {
-      tdxSavedMessage.value = `已保存：${outcome.reason ?? '将在下次启动服务时生效'}`
+      showToast(`已保存：${outcome.reason ?? '将在下次启动服务时生效'}`)
       await refreshTdxView()
       return
     }
@@ -921,10 +1036,9 @@ async function refreshTdxView(): Promise<void> {
 }
 
 async function chooseTdxDirectory(): Promise<void> {
-  if (tdxChecking.value || tdxSaving.value || tdxApplying.value || tdxPicking.value) return
+  if (tdxBusy.value) return
   tdxCheckError.value = ''
   tdxError.value = ''
-  tdxSavedMessage.value = ''
   tdxPicking.value = true
   try {
     const picked = await selectSetupDirectory()
@@ -940,7 +1054,7 @@ async function chooseTdxDirectory(): Promise<void> {
     tdxPathTouched.value = true
     await checkTdxPath()
   } catch (error) {
-    tdxCheckError.value = error instanceof Error ? error.message : '目录选择失败，可重试'
+    tdxCheckError.value = displayError(error, '目录选择失败，可重试')
   } finally {
     tdxPicking.value = false
   }
@@ -976,7 +1090,7 @@ function close(): void {
 
 <template>
   <div class="settings-mask" @click.self="close">
-    <div ref="panelRef" class="settings-panel" role="dialog" aria-modal="true" aria-label="训练默认设置" tabindex="-1" @keydown="trapFocus" @keydown.stop>
+    <div ref="panelRef" class="settings-panel training-settings-panel" role="dialog" aria-modal="true" aria-label="训练默认设置" tabindex="-1" @keydown="trapFocus" @keydown.stop>
       <header class="settings-head">
         <h2>训练默认设置</h2>
         <button class="ghost-button" aria-label="关闭" title="关闭" @click="close">✕</button>
@@ -987,7 +1101,9 @@ function close(): void {
         <nav class="settings-nav" aria-label="设置类别">
           <button type="button" :class="{ selected: activeSection === 'defaults' }" @click="activeSection = 'defaults'">默认设置</button>
           <button type="button" :class="{ selected: activeSection === 'preferences' }" @click="activeSection = 'preferences'">偏好设置</button>
+          <button type="button" :class="{ selected: activeSection === 'theme' }" @click="activeSection = 'theme'">主题配色</button>
           <button type="button" :class="{ selected: activeSection === 'animation' }" @click="activeSection = 'animation'">动画效果</button>
+          <button type="button" :class="{ selected: activeSection === 'companion' }" @click="activeSection = 'companion'">陪伴</button>
           <button type="button" :class="{ selected: activeSection === 'data' }" @click="activeSection = 'data'">数据目录</button>
           <button type="button" :class="{ selected: activeSection === 'about' }" @click="activeSection = 'about'">关于与更新</button>
         </nav>
@@ -1003,15 +1119,15 @@ function close(): void {
       <div class="settings-fee-box" role="group" aria-label="费率设置">
         <div class="settings-row settings-column">
           <label class="settings-field-label" for="training-default-commission">佣金率（万分之，仅影响新训练）</label>
-          <input id="training-default-commission" v-model="commissionWanText" type="number" step="0.1" min="0" max="100" aria-label="佣金率（万分之）" @input="markFormDirty(); saveSuccess = ''" />
+          <input id="training-default-commission" v-model="commissionWanText" type="number" step="0.1" min="0" max="100" aria-label="佣金率（万分之）" @input="markFormDirty()" />
         </div>
         <div class="settings-row settings-column">
           <label class="settings-field-label" for="training-default-minimum-commission">最低佣金（元；0＝免 5）</label>
-          <input id="training-default-minimum-commission" v-model="minimumCommissionText" type="number" step="0.01" min="0" max="1000000" aria-label="最低佣金（元）" @input="markFormDirty(); saveSuccess = ''" />
+          <input id="training-default-minimum-commission" v-model="minimumCommissionText" type="number" step="0.01" min="0" max="1000000" aria-label="最低佣金（元）" @input="markFormDirty()" />
         </div>
         <div class="settings-row settings-column">
           <label class="settings-field-label" for="training-default-stamp">卖出印花税率（万分之）</label>
-          <input id="training-default-stamp" v-model="stampWanText" type="number" step="0.1" min="0" max="100" aria-label="卖出印花税率（万分之）" @input="markFormDirty(); saveSuccess = ''" />
+          <input id="training-default-stamp" v-model="stampWanText" type="number" step="0.1" min="0" max="100" aria-label="卖出印花税率（万分之）" @input="markFormDirty()" />
         </div>
         <div class="settings-fee-presets" role="group" aria-label="费率预设">
           <button type="button" class="ghost-button" @click="applyFeePreset(2.5, 5)">万 2.5 · 最低 5</button>
@@ -1033,7 +1149,7 @@ function close(): void {
         <label class="settings-field-label" for="training-default-initial-cash">默认初始资金（元，仅影响新训练）</label>
         <input
           id="training-default-initial-cash" v-model="initialCashText" type="number" step="0.01" min="0.01"
-          :max="1000000000" aria-label="默认初始资金（元）" @input="markFormDirty(); saveSuccess = ''"
+          :max="1000000000" aria-label="默认初始资金（元）" @input="markFormDirty()"
         />
         <small>0.01 至 1,000,000,000 元，至多两位小数；默认 1,000,000。</small>
       </div>
@@ -1042,17 +1158,17 @@ function close(): void {
         <div class="settings-adjust-grid" role="radiogroup" aria-labelledby="training-default-adjust-label">
           <button
             type="button" :class="{ selected: adjustMode === 'forward' }" role="radio"
-            :aria-checked="adjustMode === 'forward'" @click="adjustMode = 'forward'; markFormDirty(); saveSuccess = ''"
+            :aria-checked="adjustMode === 'forward'" @click="adjustMode = 'forward'; markFormDirty()"
           >前复权</button>
           <button
             type="button" :class="{ selected: adjustMode === 'raw' }" role="radio"
-            :aria-checked="adjustMode === 'raw'" @click="adjustMode = 'raw'; markFormDirty(); saveSuccess = ''"
+            :aria-checked="adjustMode === 'raw'" @click="adjustMode = 'raw'; markFormDirty()"
           >不复权</button>
         </div>
         <small>默认复权用于之后新建的训练；创建时仍可显式选择覆盖。</small>
       </div>
       <div class="settings-fixed">
-        <span>固定口径（不可修改）：一手 {{ settings?.lotSize ?? 100 }} 股 · 买入仓位按总权益 · 按当日原始收盘价成交</span>
+        <span>固定规则（不可修改）：一手 {{ settings?.lotSize ?? 100 }} 股 · 买入仓位按总权益 · 按当日原始收盘价成交</span>
       </div>
         </section>
       <section v-if="activeSection === 'preferences'" class="settings-section" aria-label="应用偏好">
@@ -1069,7 +1185,6 @@ function close(): void {
         </label>
         <p v-if="appPrefLoadError" class="error-text" role="alert">{{ appPrefLoadError }}</p>
         <p v-if="appPrefError" class="error-text" role="alert">{{ appPrefError }}</p>
-        <p v-if="appPrefSaved" class="settings-saved" role="status">{{ appPrefSaved }}</p>
         <div class="tool-preferences">
           <h4>常用画线工具</h4>
           <p class="settings-section-note">勾选会显示在训练工具条；选中工具后可设置默认颜色、线宽、线型和文本字号，下一局训练生效。</p>
@@ -1108,7 +1223,105 @@ function close(): void {
             </div>
           </div>
           <p v-if="shortcutError" class="error-text" role="alert">{{ shortcutError }}</p>
-          <p v-if="shortcutSaved" class="settings-saved" role="status">{{ shortcutSaved }}</p>
+        </div>
+      </section>
+      <section v-if="activeSection === 'theme'" class="settings-section" aria-label="主题配色">
+        <h3>主题配色</h3>
+        <p class="settings-section-note">先选一套预设，再按需微调。改动即时生效并保存在本机浏览器，不上传服务器、不写入录像。涨跌方向色锁定红涨绿跌，K 线锁定阳线空心、阴线实心，这两项不可关闭。</p>
+        <div class="theme-presets" role="radiogroup" aria-label="预设主题">
+          <button
+            v-for="id in PRESET_ORDER" :key="id" type="button" role="radio"
+            :aria-checked="themeState.presetId === id ? 'true' : 'false'" :class="{ selected: themeState.presetId === id }"
+            @click="setPreset(id)"
+          >
+            <span class="theme-preset-swatches" aria-hidden="true">
+              <i :style="{ background: PRESETS[id].tokens.chart.background }"></i>
+              <i :style="{ background: PRESETS[id].tokens.chart.up }"></i>
+              <i :style="{ background: PRESETS[id].tokens.chart.down }"></i>
+              <i :style="{ background: PRESETS[id].tokens.chart.ma[0] }"></i>
+              <i :style="{ background: PRESETS[id].tokens.accent }"></i>
+            </span>
+            <strong>{{ PRESETS[id].name }}</strong>
+            <small>{{ PRESETS[id].description }}</small>
+          </button>
+        </div>
+        <div class="theme-preview-box">
+          <svg class="theme-preview" :viewBox="`0 0 ${themePreview.width} ${themePreview.height}`" role="img" aria-label="当前主题的图表配色预览">
+            <rect :width="themePreview.width" :height="themePreview.height" :fill="themeChart.background" />
+            <line
+              v-for="(y, index) in themePreview.gridLines" :key="`grid-${index}`"
+              :x1="themePreview.padLeft" :x2="themePreview.width - themePreview.padRight" :y1="y" :y2="y"
+              :stroke="themeChart.grid" stroke-width="1"
+            />
+            <g v-for="(candle, index) in themePreview.candles" :key="`candle-${index}`">
+              <line :x1="candle.x" :x2="candle.x" :y1="candle.wickTop" :y2="candle.wickBottom" :stroke="candle.up ? themeChart.up : themeChart.down" stroke-width="1" />
+              <rect
+                :x="candle.x - candle.width / 2" :y="candle.bodyTop" :width="candle.width" :height="candle.bodyHeight"
+                :fill="candle.up ? 'none' : themeChart.down" :stroke="candle.up ? themeChart.up : themeChart.down" stroke-width="1"
+              />
+            </g>
+            <polyline
+              v-for="(line, index) in themePreview.maLines" :key="`ma-${index}`"
+              :points="line.points" fill="none" :stroke="line.color" stroke-width="1.2"
+            />
+            <line
+              :x1="themePreview.padLeft" :x2="themePreview.width - themePreview.padRight" :y1="themePreview.lastY" :y2="themePreview.lastY"
+              :stroke="themeChart.crosshair" stroke-width="1" stroke-dasharray="4 4"
+            />
+            <text
+              v-for="label in themePreview.axisLabels" :key="`axis-${label.text}`"
+              :x="themePreview.width - themePreview.padRight + 4" :y="label.y" :fill="themeChart.axisText" font-size="9"
+            >{{ label.text }}</text>
+          </svg>
+          <div class="theme-preview-legend">
+            <span><i :style="{ background: themeChart.up }"></i>涨</span>
+            <span><i :style="{ background: themeChart.down }"></i>跌</span>
+            <span><i :style="{ background: themeChart.flat }"></i>平</span>
+            <span><i :style="{ background: themeAccent }"></i>界面主题色</span>
+          </div>
+        </div>
+        <div class="theme-group">
+          <h4>界面主题色</h4>
+          <p class="settings-section-note">影响按钮、选中态与焦点环等界面强调色，不改变图表涨跌配色。</p>
+          <div class="theme-color-row">
+            <label for="theme-accent">主题色</label>
+            <input id="theme-accent" type="color" :value="themeAccent" @input="onThemeAccentInput" />
+            <button v-if="themeState.overrides.accent" type="button" class="ghost-button" @click="clearAccent()">恢复预设</button>
+          </div>
+        </div>
+        <div class="theme-group">
+          <h4>图表配色</h4>
+          <p class="settings-section-note">上涨色只能在红系、下跌色只能在绿系色相范围内调整；选了范围外的颜色会自动拉回，方向不会反转。</p>
+          <div v-for="field in THEME_SCALAR_FIELDS" :key="field.key" class="theme-color-row">
+            <label :for="`theme-${field.key}`">
+              {{ field.label }}
+              <small v-if="field.hint">{{ field.hint }}</small>
+            </label>
+            <input :id="`theme-${field.key}`" type="color" :value="themeChart[field.key]" @input="onThemeScalarInput(field.key, $event)" />
+            <button v-if="themeScalarOverridden(field.key)" type="button" class="ghost-button" @click="clearChartColor(field.key)">恢复预设</button>
+          </div>
+        </div>
+        <div class="theme-group">
+          <h4>均线</h4>
+          <p class="settings-section-note">与公式工作台「均线设置」共用同一份线色：这里改的就是那里的颜色。预设色只套到没改过的线；训练进行中不能改周期，需训练结束后或退出模拟训练模式后到公式工作台里改。</p>
+          <div v-for="index in THEME_MA_INDEXES" :key="`ma-${index}`" class="theme-color-row">
+            <label :for="`theme-ma-${index}`">{{ themeMaLabel(index) }}</label>
+            <input :id="`theme-ma-${index}`" type="color" :value="themeMaColor(index)" @input="onThemeMaInput(index, $event)" />
+            <button v-if="themeMaOverridden(index)" type="button" class="ghost-button" @click="onThemeMaRestore(index)">恢复预设</button>
+          </div>
+        </div>
+        <div v-for="group in THEME_LINE_GROUPS" :key="group.key" class="theme-group">
+          <h4>{{ group.label }}</h4>
+          <p v-if="group.hint" class="settings-section-note">{{ group.hint }}</p>
+          <div v-for="(lineLabel, index) in group.lines" :key="`${group.key}-${index}`" class="theme-color-row">
+            <label :for="`theme-${group.key}-${index}`">{{ lineLabel }}</label>
+            <input :id="`theme-${group.key}-${index}`" type="color" :value="themeLineColor(group.key, index)" @input="onThemeLineInput(group.key, index, $event)" />
+            <button v-if="themeLineOverridden(group.key, index)" type="button" class="ghost-button" @click="clearChartLineColor(group.key, index)">恢复预设</button>
+          </div>
+        </div>
+        <div class="theme-actions">
+          <button type="button" class="ghost-button" :disabled="!themeHasOverrides" @click="resetOverrides()">清除全部自定义</button>
+          <button type="button" class="ghost-button" @click="resetTheme()">恢复默认主题</button>
         </div>
       </section>
       <section v-if="activeSection === 'animation'" class="settings-section settings-default-section" aria-label="动画效果">
@@ -1119,6 +1332,43 @@ function close(): void {
           <span class="settings-row-text">
             <strong>数字滚动动效</strong>
             <small>开启时，训练中账户权益与收益率数值变化会以约 0.3–0.6 秒的滚动动画过渡；关闭后数值直接跳变。默认开启。</small>
+          </span>
+        </label>
+        <label class="settings-row">
+          <input type="checkbox" :checked="tourMotion" aria-label="引导过渡动效" @change="setTourMotion(($event.target as HTMLInputElement).checked)" />
+          <span class="settings-row-text">
+            <strong>引导过渡动效</strong>
+            <small>开启时，新手引导卡片与高亮环有约 160–200 毫秒淡入；关闭后即时显示。默认开启。</small>
+          </span>
+        </label>
+        <label class="settings-row">
+          <input type="checkbox" :checked="appKlinePopMotion" aria-label="新 K 线弹出动画" @change="onKlinePopChange" />
+          <span class="settings-row-text">
+            <strong>新 K 线弹出动画</strong>
+            <small>训练推进新增一根 K 线时轻弹约半秒；关闭后直接显示，录像回放不播放。默认开启。</small>
+          </span>
+        </label>
+        <label class="settings-row">
+          <input type="checkbox" :checked="appKittenMotion" aria-label="小花猫动画" @change="setKittenMotion(($event.target as HTMLInputElement).checked)" />
+          <span class="settings-row-text">
+            <strong>小花猫动画</strong>
+            <small>只控制小花猫的动作（悬停、表情、尾巴等），不控制语录文案；关闭后立即停止。</small>
+          </span>
+        </label>
+      </section>
+      <section v-if="activeSection === 'companion'" class="settings-section settings-default-section" aria-label="陪伴">
+        <h3>陪伴</h3>
+        <CompanionPicker />
+        <label class="settings-row">
+          <input type="checkbox" :checked="appKittenGaze" aria-label="眼神跟随鼠标" @change="setKittenGaze(($event.target as HTMLInputElement).checked)" />
+          <span class="settings-row-text"><strong>眼神跟随鼠标</strong>
+            <small>{{ appKittenMotion ? '只在训练器窗口内跟随，移出窗口时回正。' : '小花猫动画已关闭，重新开启动画后才会跟随。' }}</small>
+          </span>
+        </label>
+        <label class="settings-row">
+          <input type="checkbox" :checked="appCompanionEnabled" aria-label="训练中的陪伴语录" @change="setCompanionEnabled(($event.target as HTMLInputElement).checked)" />
+          <span class="settings-row-text"><strong>训练中的陪伴语录</strong>
+            <small>控制问候、摸猫回应和训练中的气泡。关闭后，小猫仍会陪在旁边。</small>
           </span>
         </label>
       </section>
@@ -1134,17 +1384,16 @@ function close(): void {
           <input
             id="data-dir-input" v-model="dataDirInput" type="text" spellcheck="false"
             aria-label="历史训练数据保存目录" placeholder="可点击下方按钮选择目录"
-            @input="dataDirTouched = true; dataDirSavedMessage = ''"
+            @input="dataDirTouched = true"
           />
-          <small>历史模拟训练数据（含排行与成绩单复盘用的数据库文件）保存在此目录；保存后需重启训练器生效。旧版本曾默认保存于用户主目录 {{ dataDirView?.legacyDefaultDir ?? '' }}，需要沿用旧数据可填入该路径。</small>
+          <small>历史模拟训练数据（含排行与成绩单复盘用的数据库文件）保存在此目录；保存后需重启训练器生效。切换目录后仅能看到新目录中的历史训练与排行。旧版本曾默认保存于用户主目录 {{ dataDirView?.legacyDefaultDir ?? '' }}，需要沿用旧数据可填入该路径。</small>
         </div>
         <div class="settings-actions">
           <button class="ghost-button" :disabled="dataDirSaving" @click="chooseDataDirDirectory">选择文件夹…</button>
-          <button class="trade-action buy" :disabled="dataDirSaving || dataDirInput.trim() === ''" @click="saveDataDir">{{ dataDirSaving ? '保存中…' : '保存训练数据目录' }}</button>
+          <button class="primary-action" :disabled="dataDirSaving || dataDirInput.trim() === ''" @click="saveDataDir">{{ dataDirSaving ? '保存中…' : '保存训练数据目录' }}</button>
         </div>
         <p v-if="dataDirLoadError" class="error-text" role="alert">{{ dataDirLoadError }}</p>
         <p v-if="dataDirError" class="error-text" role="alert">{{ dataDirError }}</p>
-        <p v-if="dataDirSavedMessage" class="settings-saved" role="status">{{ dataDirSavedMessage }}</p>
 
         <h4 class="settings-subsection">数据目录（通达信）</h4>
         <!-- 2026-10-24 bug-loop：来源为 env/explicit-config（启动方式显式钉死，如验收包冻结样本）时
@@ -1154,7 +1403,7 @@ function close(): void {
         </p>
         <p class="settings-section-note">
           <span>当前生效：<code>{{ tdxView?.effectiveRoot ?? '未找到（离线导入回放仍可用）' }}</code><template v-if="tdxView?.effectiveSource">（来源：{{ tdxView.effectiveSource === 'env' ? '环境变量/启动方式指定' : tdxView.effectiveSource === 'explicit-config' ? '配置文件显式指定' : tdxView.effectiveSource === 'saved-choice' ? '已保存的选择' : '自动发现' }}）</template></span>
-          <span v-if="tdxView?.savedChoice">；已保存：<code>{{ tdxView.savedChoice.root }}</code><template v-if="tdxView.savedChoice.root !== tdxView.effectiveRoot">（与当前不同，下次启动生效）</template></span>
+          <span v-if="tdxView?.savedChoice">；已保存：<code>{{ tdxView.savedChoice.root }}</code><template v-if="tdxView.savedChoice.root !== tdxView.effectiveRoot">（尚未切换，当前仍使用原目录）</template></span>
           <span v-else>；尚未保存过选择</span>
         </p>
         <div class="settings-row settings-column">
@@ -1162,14 +1411,14 @@ function close(): void {
           <input
             id="tdx-path-input" v-model="tdxPathInput" type="text" spellcheck="false"
             aria-label="通达信安装根目录" placeholder="可点击下方按钮选择目录"
-            @input="tdxPathTouched = true; tdxSavedMessage = ''"
+            :disabled="tdxBusy" @input="tdxPathTouched = true; tdxCheck = null; tdxCheckError = tdxError = ''"
           />
-          <small>选择包含 vipdoc 与 T0002 的通达信根目录；保存前会重新校验，保存失败不会改动之前的选择。</small>
+          <small>选择包含 vipdoc 与 T0002 的通达信根目录。连接后自动读取本地日线，保存失败不会改动之前的选择。进行中的训练不会换源。</small>
         </div>
         <div class="settings-actions">
-          <button class="ghost-button" :disabled="tdxChecking || tdxSaving || tdxApplying || tdxPicking" @click="chooseTdxDirectory">{{ tdxPicking ? '已打开选择器…' : '选择文件夹…' }}</button>
-          <button class="ghost-button" :disabled="tdxChecking || tdxSaving || tdxApplying || tdxPicking" @click="checkTdxPath">{{ tdxChecking ? '检查中…' : '检查此路径' }}</button>
-          <button class="trade-action buy" :disabled="tdxSaving || tdxChecking || tdxApplying || tdxPathInput.trim() === ''" @click="saveTdxPath">{{ tdxApplying ? '生效中…' : tdxSaving ? '保存中…' : '保存数据目录' }}</button>
+          <button class="ghost-button" :disabled="tdxBusy" @click="chooseTdxDirectory">{{ tdxPicking ? '已打开选择器…' : '选择文件夹…' }}</button>
+          <button class="ghost-button" :disabled="tdxBusy" @click="checkTdxPath">{{ tdxChecking ? '检查中…' : '检查此路径' }}</button>
+          <button class="primary-action" :disabled="tdxBusy || tdxPathInput.trim() === ''" @click="saveTdxPath">{{ tdxApplying ? '生效中…' : tdxSaving ? '保存中…' : '保存数据目录' }}</button>
         </div>
         <p v-if="tdxPicking" class="settings-section-note" role="status">已打开 Windows 目录选择器，请在前置窗口中选择通达信根目录（包含 vipdoc 与 T0002）；点击取消可返回。</p>
         <div v-if="tdxCheck" class="settings-tdx-check" role="status">
@@ -1185,7 +1434,6 @@ function close(): void {
         <p v-if="tdxCheckError" class="error-text" role="alert">{{ tdxCheckError }}</p>
         <p v-if="tdxLoadError" class="error-text" role="alert">{{ tdxLoadError }}</p>
         <p v-if="tdxError" class="error-text" role="alert">{{ tdxError }}</p>
-        <p v-if="tdxSavedMessage" class="settings-saved" role="status">{{ tdxSavedMessage }}</p>
 
         <!-- MIG-INLINE-01 常驻入口（用户拍板：首启弹一次可跳过，设置页保留入口） -->
         <div v-if="desktopMigrationInlineAvailable" class="settings-actions">
@@ -1196,6 +1444,13 @@ function close(): void {
         <h3>关于与更新</h3>
         <p class="settings-section-note">检查并安装训练器新版本；更新前会自动备份，历史训练数据保留在本地，更新完成后自动重启。</p>
         <p class="update-current-version">当前版本：{{ versionLabel(updateVersion) }}</p>
+        <div class="settings-actions about-entry-actions">
+          <button type="button" class="ghost-button" :disabled="trainingInProgress" @click="emit('open-whats-new')">更新日志</button>
+          <button type="button" class="ghost-button" :disabled="trainingInProgress" @click="emit('open-usage-help')">使用说明</button>
+          <button type="button" class="ghost-button" :disabled="trainingInProgress" data-tour="about-tour-replay" @click="emit('open-onboarding-tour')">新手引导</button>
+          <a class="ghost-button about-github-link" href="https://github.com/m1kuStark/a-share-kline-trainer" target="_blank" rel="noopener noreferrer" title="在浏览器打开 https://github.com/m1kuStark/a-share-kline-trainer" aria-label="在浏览器打开 K 线训练器 GitHub 仓库">GitHub 仓库</a>
+        </div>
+        <p v-if="trainingInProgress" class="about-training-lock" role="note">训练进行中不能查看更新日志、使用说明与新手引导；训练结束后或退出模拟训练模式后才能查看。</p>
         <div class="update-source-setting" role="group" aria-label="更新源">
           <p class="update-source-label">更新源</p>
           <label class="update-source-option"><input type="radio" value="auto" v-model="updateSourceDraft.source">自动（推荐）</label>
@@ -1214,7 +1469,6 @@ function close(): void {
             </button>
           </div>
           <p v-if="updateSourceOrigin === 'env'" class="update-source-origin" role="note">更新源已由环境变量注入，以上设置暂不生效（环境变量优先）</p>
-          <p v-if="updateSourceSavedMessage" class="settings-saved update-source-saved" role="status">{{ updateSourceSavedMessage }}</p>
           <p v-if="updateSourceError" class="error-text update-source-error" role="alert">{{ updateSourceError }}</p>
         </div>
         <div class="settings-actions">
@@ -1222,7 +1476,7 @@ function close(): void {
             {{ checkPhase === 'checking' ? '检查中…' : '检查更新' }}
           </button>
           <button
-            v-if="checkPhase === 'available'" class="trade-action buy" :disabled="updateInProgress"
+            v-if="checkPhase === 'available'" class="primary-action" :disabled="updateInProgress"
             @click="startUpdateApply"
           >{{ applyStarting ? '正在准备更新…' : '下载并更新' }}</button>
           <button v-if="checkPhase === 'error'" class="ghost-button" @click="runCheckUpdate">重试</button>
@@ -1259,10 +1513,8 @@ function close(): void {
               {{ diagOpeningLogs ? '打开中…' : '打开操作日志目录' }}
             </button>
           </div>
-          <p v-if="diagCopyDone" class="settings-saved diag-copy-result" role="status">{{ DIAG_COPY_DONE_TEXT }}</p>
           <p v-if="diagCopyError" class="error-text diag-copy-error" role="alert">{{ diagCopyError }}</p>
           <p class="settings-section-note">操作日志（本机，仅用于问题定位，不联网）：记录页面操作与最近错误；验收或反馈问题时可直接提供该目录内的文件。</p>
-          <p v-if="diagOpenLogsDone" class="settings-saved diag-copy-result" role="status">已打开操作日志目录</p>
           <p v-if="diagOpenLogsError" class="error-text diag-copy-error" role="alert">{{ diagOpenLogsError }}</p>
         </div>
       </section>
@@ -1271,7 +1523,6 @@ function close(): void {
         <div class="settings-save-feedback" aria-live="polite">
         <p v-if="initialCashInvalid()" class="error-text" role="alert">初始资金需在 0.01 至 1,000,000,000 元之间，且至多两位小数</p>
         <p v-if="saveError" class="error-text" role="alert">{{ saveError }}</p>
-        <p v-if="saveSuccess" class="settings-saved" role="status">{{ saveSuccess }}</p>
         </div>
         <div class="settings-actions">
           <!-- UIUX-B2：主操作脱离 trade-action.buy（下单买入按钮的涨色语义不再用于"保存"这类中性主操作，改 accent 填充） -->
@@ -1362,8 +1613,10 @@ function close(): void {
 /* 2026-10-24 显式钉死来源（env/explicit-config）的事前明示框 */
 .settings-tdx-locked { margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 6px; font-size: var(--font-size-sm); line-height: 1.6; color: var(--text-secondary, #51637a); }
 /* UPD-02 关于与更新分栏 */
+.about-entry-actions { margin-top: 8px; }
+.about-training-lock { margin: 6px 0 0; color: var(--text-secondary, #51637a); font-size: var(--font-size-xs); line-height: 1.5; }
 .update-current-version { margin: 0 0 4px; font-size: var(--font-size-md); font-weight: 600; font-variant-numeric: tabular-nums; }
-/* GAP1-DIAG 复制诊断信息（仅区块间距；按钮/反馈全复用既有 ghost-button、settings-saved、error-text） */
+/* GAP1-DIAG 复制诊断信息区块间距 */
 .diag-copy { margin-top: 18px; }
 /* CN-FEED-01 更新源三态设置 */
 .update-source-setting { margin: 8px 0 10px; padding: 8px 10px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 6px; }
@@ -1382,11 +1635,31 @@ function close(): void {
 .settings-saved { margin: 10px 0 0; font-size: var(--font-size-sm); color: #1d7a3d; }
 :global(body.dark .settings-saved){ color: #57bd7c; }
 .settings-actions { display: flex; gap: 10px; margin-top: 14px; }
+/* THEME-CUSTOM-01 主题配色分栏 */
+.theme-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 12px; }
+.theme-presets button { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 6px; background: var(--control-background, #f7faf9); color: var(--text-primary, #1c2733); text-align: left; cursor: pointer; }
+.theme-presets button.selected { border-color: var(--color-accent, #2b8b99); box-shadow: inset 0 0 0 1px var(--color-accent, #2b8b99); }
+.theme-presets strong { font-size: var(--font-size-md); }
+.theme-presets small { font-size: var(--font-size-xs); color: var(--text-secondary, #51637a); line-height: 1.5; }
+.theme-preset-swatches { display: flex; gap: 3px; }
+.theme-preset-swatches i { width: 18px; height: 18px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 3px; }
+.theme-preview-box { margin: 0 0 12px; padding: 8px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 6px; background: var(--control-background, #f7faf9); }
+.theme-preview { display: block; width: 100%; height: auto; border-radius: 4px; }
+.theme-preview-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; font-size: var(--font-size-xs); color: var(--text-secondary, #51637a); }
+.theme-preview-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.theme-preview-legend i { width: 12px; height: 12px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 2px; }
+.theme-group { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--surface-border, #eef2f6); }
+.theme-group h4 { margin: 0 0 4px; font-size: var(--font-size-md); }
+.theme-color-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px auto; align-items: center; gap: 8px; min-height: 32px; }
+.theme-color-row label { display: flex; flex-direction: column; gap: 1px; font-size: var(--font-size-sm); color: var(--text-secondary, #51637a); }
+.theme-color-row label small { font-size: var(--font-size-2xs); color: var(--text-muted, #7b8794); }
+.theme-color-row input[type="color"] { width: 44px; height: 26px; padding: 1px; border: 1px solid var(--surface-border, #d8e0e8); border-radius: 4px; background: var(--surface-background, #fff); }
+.theme-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 @media (max-width: 640px) {
   .settings-panel { width: calc(100vw - 24px); height: min(680px, calc(100dvh - 24px)); min-height: min(520px, calc(100dvh - 24px)); padding: 14px; }
   .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
   .settings-layout.has-save-footer { grid-template-rows: auto minmax(0, 1fr) auto; }
-  .settings-nav { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: static; }
+  .settings-nav { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); position: static; }
   .settings-content { grid-column: 1; grid-row: 2; }
   .settings-save-footer { grid-column: 1; grid-row: 3; grid-template-columns: minmax(0, 1fr) 140px; }
   .settings-nav button { text-align: center; padding: 8px 5px; }
@@ -1397,4 +1670,6 @@ function close(): void {
 @media (prefers-reduced-motion: reduce) {
   .settings-nav button, .settings-adjust-grid button { transition: none; }
 }
+.about-github-link { display: inline-flex; align-items: center; text-decoration: none; }
+
 </style>

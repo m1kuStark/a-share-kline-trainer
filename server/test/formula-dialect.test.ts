@@ -86,9 +86,21 @@ it('DIA-CALENDAR calendar uses actual disclosed period ends and rejects an unava
     expect(chart[0].lines.map(l=>l.points[0].value)).toEqual([1260902,1260902,code,code]); expect(chart[0].lines[0].points[0].timestamp).toBe(Date.parse((tf==='1M'?key+'-01':key)+'T00:00:00Z'))
     expect(chart[1].lines.map(l=>l.points[0].value)).toEqual([tf==='1M'?20260901:20260831,tf==='1M'?20260901:20260831,101,101]);
     const oldRecording=evaluateFormulaChart({timeframe:tf,bars:[day(key,125)],formulas:[definition('日历',dates,tdx),definition('数值','量:VOL;',tdx,2)]})
-    expect(oldRecording[0].error).toMatch(/末.*交易日|末日/); expect(oldRecording[1].lines[0].points[0].value).toBe(1.25)
+    // 缺已披露的末交易日 → 日期行整段留空并按行说明，不得拿图表分组键冒充末交易日（V14-FORMULA-CTX-01）。
+    expect(oldRecording[0].error).toBeNull()
+    expect(oldRecording[0].unsupported?.every(item=>item.kind==='runtime')).toBe(true)
+    expect(oldRecording[0].unsupported?.map(item=>item.reason).join('；')).toMatch(/末.*交易日|末日/)
+    expect(oldRecording[0].lines.slice(0,2).map(l=>l.points[0].value)).toEqual([null,null])
+    expect(oldRecording[0].lines.slice(2).map(l=>l.points[0].value)).toEqual([code,code])
+    expect(oldRecording[1].lines[0].points[0].value).toBe(1.25)
   }
-  for (const use of ['FROMOPEN','FROMOPEN()']) expect(()=>engine.evaluate(`开盘:${use};`,bars,{dialect:tdx})).toThrow(/FROMOPEN.*盘中/)
+  // FROMOPEN 是 pending 能力：日/周/月线没有盘中时钟 → 该行整段留空并按行说明，不得静默返回假值。
+  for (const use of ['FROMOPEN','FROMOPEN()']) {
+    const pending=engine.evaluate(`开盘:${use};`,bars,{dialect:tdx})
+    expect(pending.outputs[0].data.every(value=>Number.isNaN(value)),use+' 无盘中时钟应整行留空').toBe(true)
+    expect(pending.unsupported?.[0].kind,use).toBe('runtime')
+    expect(pending.unsupported?.[0].reason,use).toMatch(/FROMOPEN.*盘中/)
+  }
   expect(engine.evaluate('FROMOPEN:=3; A:FROMOPEN;',bars).outputs[0].data).toEqual([3,3])
 })
 
@@ -231,7 +243,11 @@ it('DIA-REPLAY an old fallback group key is not proof of any optional imported p
   const state = { dailyBars:null, fallback:{timeframe:'1W',bars:[fallback]} } as Parameters<typeof observationBars>[0]
   const bars=observationBars(state,'1W',true)!.bars
   const plots=evaluateFormulaChart({bars,timeframe:'1W',formulas:[definition('日期','日:DATE;',tdx),definition('数量','量:VOL;',tdx,2)]})
-  expect(plots[0]!.error).toMatch(/缺少.*末交易日/);expect(plots[1]!.lines[0]!.points[0]!.value).toBe(1.25)
+  expect(plots[0]!.error).toBeNull()
+  expect(plots[0]!.unsupported?.every(item=>item.kind==='runtime')).toBe(true)
+  expect(plots[0]!.unsupported?.map(item=>item.reason).join('；')).toMatch(/缺少.*末交易日/)
+  expect(plots[0]!.lines[0]!.points[0]!.value).toBeNull()
+  expect(plots[1]!.lines[0]!.points[0]!.value).toBe(1.25)
   expect(fallback.periodEndDate).toBe('2026-07-31') // projection must not alter the recording
 })
 

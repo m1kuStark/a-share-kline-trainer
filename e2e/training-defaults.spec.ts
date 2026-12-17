@@ -2,7 +2,8 @@
 // 真实隔离服务＋冻结样本（300857）。覆盖 DEFAULTS-user-flow：
 // 设置→保存重开持久→创建A→A活跃录制中改默认A不变→结束→B新默认→显式覆盖C；
 // 保存失败/取消/重试、键盘路径、迟到读取不覆盖已编辑字段；840/1440 深浅与 pageerror。
-import { expect, test, type Page } from '@playwright/test'
+import { expectRejectedSettings, saveTrainingSettings, trainingSettingsSaved } from './training-flow'
+import { expect, test, type Page, type Response } from '@playwright/test'
 
 const SAMPLE = { code: '300857', startDate: '2026-04-15' }
 
@@ -37,6 +38,39 @@ async function openSettings(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: '训练默认设置' })).toBeVisible()
 }
 
+const isDefaultsRead = (response: Response) => response.request().method() === 'GET'
+  && new URL(response.url()).pathname === '/api/settings/training'
+
+// 必须先由真实服务生成旧响应，再延迟交付给浏览器。仅挂起请求会读到 PUT 后的新值。
+async function holdOldDefaults(page: Page) {
+  let resume!: () => void, captured!: (data: unknown) => void
+  const gate = new Promise<void>(resolve => { resume = resolve })
+  const body = new Promise<unknown>(resolve => { captured = resolve })
+  await page.route('**/api/settings/training', async route => {
+    expect(route.request().method()).toBe('GET')
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    captured(await response.json())
+    await gate
+    await route.fulfill({ response })
+  }, { times: 1 })
+  return {
+    async captured() {
+      expect(await body).toMatchObject({ initialCash: 1_000_000, adjustMode: 'forward' })
+    },
+    async deliver() {
+      const delivered = page.waitForResponse(isDefaultsRead)
+      resume()
+      const response = await delivered
+      expect(await response.finished()).toBeNull()
+      expect(await response.json()).toMatchObject({ initialCash: 1_000_000, adjustMode: 'forward' })
+      // 浏览器读完响应并完成渲染后再断言，不能只等到服务端收到请求。
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    },
+    resume,
+  }
+}
+
 test('默认设置→持久→A(80万/raw显式)→改默认(120万/forward)A不变→B新默认→C显式覆盖', async ({ page }: { page: Page }) => {
   test.setTimeout(180_000)
   const errors: string[] = []
@@ -55,8 +89,7 @@ test('默认设置→持久→A(80万/raw显式)→改默认(120万/forward)A不
   await expect(dialog).toContainText('默认只影响新训练')
   await dialog.getByLabel('默认初始资金（元）').fill('1200000')
   await dialog.getByRole('radio', { name: '不复权' }).click()
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog).toContainText('已保存')
+  await saveTrainingSettings(page, () => dialog.getByRole('button', { name: '保存设置' }).click())
   await dialog.getByRole('button', { name: '关闭' }).click()
   await expect(dialog).not.toBeVisible()
   expect(await (await page.request.get('/api/settings/training')).json())
@@ -77,8 +110,7 @@ test('默认设置→持久→A(80万/raw显式)→改默认(120万/forward)A不
   await openSettings(page)
   await dialog.getByLabel('默认初始资金（元）').fill('1200000')
   await dialog.getByRole('radio', { name: '前复权' }).click()
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog).toContainText('已保存')
+  await saveTrainingSettings(page, () => dialog.getByRole('button', { name: '保存设置' }).click())
   await page.keyboard.press('Escape')
   await expect(page.locator('.recording-strip')).toContainText('正在记录')
   const afterChange = await (await page.request.get(`/api/trainings/${idA}/bars?tf=1D`)).json()
@@ -124,9 +156,11 @@ test('设置保存失败反馈/取消不保存/键盘路径；迟到读取不覆
     await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'initialCash 必须是 0.01 至 1,000,000,000 之间、至多两位小数的数字' }) })
   })
   await dialog.getByLabel('默认初始资金（元）').fill('800000')
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog.getByRole('alert').filter({ hasText: 'initialCash' })).toBeVisible()
-  await expect(dialog).not.toContainText('已保存')
+  await expectRejectedSettings(page, async () => {
+    await dialog.getByRole('button', { name: '保存设置' }).click()
+    await expect(dialog.getByRole('alert').filter({ hasText: 'initialCash' })).toBeVisible()
+    await expect(dialog).not.toContainText('已保存')
+  })
   await page.unroute('**/api/settings/training')
 
   // 取消：不保存；✕ 关闭（E2E-SPEC-SYNC-01 B-7：弹层无「取消」按钮）还焦点设置入口
@@ -152,30 +186,24 @@ test('设置保存失败反馈/取消不保存/键盘路径；迟到读取不覆
   while (!(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.textContent?.includes('保存设置')))) {
     await page.keyboard.press('Tab')
   }
-  await page.keyboard.press('Enter')
-  await expect(dialog).toContainText('已保存')
+  await saveTrainingSettings(page, () => page.keyboard.press('Enter'))
   await page.keyboard.press('Escape')
 
   // 返修 F4（显式门闩，非 sleep）：挂起 GET（旧默认）期间手动改字段，释放后用户输入保留
-  let releaseStaleGet!: () => void
-  const staleGate = new Promise<void>(resolve => { releaseStaleGet = resolve })
   await abandonActive(page)
-  await page.route('**/api/settings/training', async route => {
-    if (route.request().method() !== 'GET') { await route.continue(); return }
-    await staleGate
-    await route.continue()
-  })
-  await page.reload()
-  await expect(page.getByText('创建训练').first()).toBeVisible()
-  const cashInput = page.locator('input[type="number"]').first()
-  await expect(cashInput).toBeDisabled().catch(() => {}) // 读取未完成：输入可能仍不可用属允许
-  await cashInput.fill('666666', { timeoutMs: 8000 })
-  await page.getByRole('button', { name: '不复权' }).last().click()
-  releaseStaleGet()
-  // 迟到响应（默认 1000000/forward）释放后：用户编辑值不被覆盖
-  await expect(cashInput).toHaveValue('666666')
-  await expect(page.getByRole('button', { name: '不复权' }).last()).toHaveClass(/selected/)
-  await page.unroute('**/api/settings/training')
+  const old = await holdOldDefaults(page)
+  try {
+    await page.reload()
+    await expect(page.getByText('创建训练').first()).toBeVisible()
+    await old.captured()
+    const cashInput = page.locator('input[type="number"]').first()
+    await expect(cashInput).toBeEditable()
+    await cashInput.fill('666666')
+    await page.getByRole('button', { name: '不复权' }).last().click()
+    await old.deliver()
+    await expect(cashInput).toHaveValue('666666')
+    await expect(page.getByRole('button', { name: '不复权' }).last()).toHaveClass(/selected/)
+  } finally { old.resume() }
 
   // 返修 F4 真实点击创建：保存默认→表单未手改采用→实际点击创建
   // 数据守卫 mock 为 current：真实点击创建不被"建议先更新"确认弹窗拦截
@@ -202,8 +230,7 @@ test('设置保存失败反馈/取消不保存/键盘路径；迟到读取不覆
   const savedDialog = page.getByRole('dialog', { name: '训练默认设置' })
   await savedDialog.getByLabel('默认初始资金（元）').fill('1200000')
   await savedDialog.getByRole('radio', { name: '不复权' }).click()
-  await savedDialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(savedDialog).toContainText('已保存')
+  await saveTrainingSettings(page, () => savedDialog.getByRole('button', { name: '保存设置' }).click())
   await page.keyboard.press('Escape')
   await expect(savedDialog).not.toBeVisible()
   // 真实用户路径：搜索并选择股票后再点击创建
@@ -227,30 +254,24 @@ test('返修F4 modal迟到GET：保存130万/raw成功后释放旧GET，表单�
   page.on('pageerror', error => errors.push(error.message))
   await resetFullDefaults(page)
   await abandonActive(page)
-  // 门闩：挂起 modal 初次 GET（旧默认）
-  let releaseModalGet!: () => void
-  const modalGate = new Promise<void>(resolve => { releaseModalGet = resolve })
-  await page.route('**/api/settings/training', async route => {
-    if (route.request().method() !== 'GET') { await route.continue(); return }
-    await modalGate
-    await route.continue()
-  })
-  await page.goto('/')
+  // 先让首页完成自己的读取；只扣住随后打开的设置面板的响应。
+  const [initial] = await Promise.all([page.waitForResponse(isDefaultsRead), page.goto('/')])
+  expect(await initial.finished()).toBeNull()
   await expect(page.getByText('创建训练').first()).toBeVisible()
-  await openSettings(page)
+  const old = await holdOldDefaults(page)
   const dialog = page.getByRole('dialog', { name: '训练默认设置' })
-  await expect(dialog).toBeVisible()
-  // GET 仍挂起：用户填 1300000/raw 并保存成功（PUT 不经门闩）
-  await dialog.getByLabel('默认初始资金（元）').fill('1300000')
-  await dialog.getByRole('radio', { name: '不复权' }).click()
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog).toContainText('已保存')
-  // 释放旧 GET：表单不回退 1000000/forward，已保存保持，DB 为 1300000/raw
-  releaseModalGet()
-  await page.waitForTimeout(600)
+  try {
+    await openSettings(page)
+    await expect(dialog).toBeVisible()
+    await old.captured()
+    await dialog.getByLabel('默认初始资金（元）').fill('1300000')
+    await dialog.getByRole('radio', { name: '不复权' }).click()
+    await saveTrainingSettings(page, () => dialog.getByRole('button', { name: '保存设置' }).click())
+    await old.deliver()
+  } finally { old.resume() }
   await expect(dialog.getByLabel('默认初始资金（元）')).toHaveValue('1300000')
   await expect(dialog.getByRole('radio', { name: '不复权' })).toBeChecked()
-  await expect(dialog).toContainText('已保存')
+  await expect(trainingSettingsSaved(page)).toBeVisible()
   expect(await (await page.request.get('/api/settings/training')).json())
     .toMatchObject({ initialCash: 1_300_000, adjustMode: 'raw' })
   await abandonActive(page)
@@ -314,8 +335,7 @@ await page.locator(".suggestions button").first().click()
   await openSettings(page)
   const dialog = page.getByRole('dialog', { name: '训练默认设置' })
   await dialog.getByRole('radio', { name: '不复权' }).click()
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog).toContainText('已保存')
+  await saveTrainingSettings(page, () => dialog.getByRole('button', { name: '保存设置' }).click())
   await page.keyboard.press('Escape')
   await expect(dialog).not.toBeVisible()
   // 失效后的自动重新预览确实发出（第二个请求到达门闩，确定性等待，不靠 sleep）

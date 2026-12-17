@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
+import { displayError } from '../errorText'
 
 // MIG-INLINE-01 v1.2.7 内置迁移向导（用户 2026-10-25 拍板：首启弹一次可跳过＋设置页常驻入口；
 // 历史全自动迁移；录像＝旧地址自动起导出页+浏览器自动上传回流；完成页含安全卸载指引）。
@@ -84,7 +85,7 @@ async function inspect(): Promise<void> {
     if (r.ok) { inspectResult.value = r; step.value = 'summary' }
     else inspectError.value = r.error
   } catch (error) {
-    inspectError.value = error instanceof Error ? error.message : '校验失败，可重试'
+    inspectError.value = displayError(error, '校验失败，可重试')
   } finally { inspecting.value = false }
 }
 
@@ -98,7 +99,7 @@ async function migrateHistory(): Promise<void> {
     if (r.ok) { historyResult.value = r; step.value = 'recordings' }
     else { historyError.value = r.error; step.value = 'summary' }
   } catch (error) {
-    historyError.value = error instanceof Error ? error.message : '迁移失败，可重试'
+    historyError.value = displayError(error, '迁移失败，可重试')
     step.value = 'summary'
   } finally { migrating.value = false }
 }
@@ -113,7 +114,7 @@ async function startRecordingExport(): Promise<void> {
     exportState.value = { phase: 'serving' }
     statusTimer = setInterval(() => { void pollStatus() }, 1500)
   } catch (error) {
-    exportError.value = error instanceof Error ? error.message : '启动导出失败，可重试'
+    exportError.value = displayError(error, '启动导出失败，可重试')
   } finally { exportStarting.value = false }
 }
 

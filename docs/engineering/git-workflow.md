@@ -63,6 +63,12 @@ git -C $repo pull --ff-only
 - 每个 commit 可追溯：`Task` trailer → PR → 合并提交 → 任务卡 `integration_ref` → 签名 tag/Release → 验证记录。
 - 每周体检：`git fetch -p`、`git branch -vv`、`git worktree list`、`gh pr list`、`gh release list`、main CI 状态、Dependabot/Scorecard。
 
+## 取证：合并与未推送
+
+- 声称「0 冲突」必须给三条独立证据：`git merge-tree --write-tree` 预演出树、`git merge` 输出 "Automatic merge went well"、合并后 `--diff-filter=U` 为空；并用「两侧自共同基线起各自修改了哪些文件」解释为什么不冲突。
+- 合并后用 `git diff <pre-merge-main-sha> HEAD --name-only` 与 `git merge-base --is-ancestor` 核对既有成果未被覆盖。
+- 声称「未推送、未动其他任务线」用组合证据：`git status --branch` 的 ahead 数、`git rev-parse origin/main`、`git show --name-only HEAD` 确认提交只含预期文件、`git reflog` 确认本轮只有一次 commit；验证未动其他任务线用 `git rev-parse task/<ID>` 加该工作树 `git status`，并在 `git worktree list` 前后对照工作树数量。
+
 ## 例外
 
 - **紧急 hotfix**：`task/hotfix-<slug>` 从 main 切出，仍走同一 PR 门禁；发布后补任务卡与证据。

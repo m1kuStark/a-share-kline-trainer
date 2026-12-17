@@ -1,21 +1,28 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  ApiError, createFormula, deleteFormula, evaluateFormula, fetchActiveTraining, fetchFormulas, formulaDisclosureOf,
-  hasPendingFormulaWrite, updateFormula, validateFormula,
-  type FormulaEvaluationResult, type FormulaPreviewContext, type FormulaValidationResult, type FormulaView,
+  createFormula, deleteFormula, evaluateFormula, fetchActiveTraining, fetchFormulas, formulaDisclosureOf,
+  hasPendingFormulaWrite, searchStocks, updateFormula, validateFormula,
+  type FormulaPreviewContext, type FormulaValidationResult, type FormulaView, type Stock,
 } from '../api'
 import type { FormulaParameterDefinition } from '../formula-engine/parameters'
 import type { FormulaDialect } from '../formula-engine/types/MarketData'
 import { scanFutureFunctions } from '../formula-engine/futureFunctions'
-import { chartMacd } from '../indicators'
-import { buildStudioWindow, matchesStudioAxis, sourceLocation, studioInputBlock, STUDIO_LIMIT } from '../formulaStudio'
-import { diagnosticsForSource } from '../formulaEditorLanguage'
+import { blankRows, calculationNotices, diagnosticPosition } from '../formulaDiagnostics'
+import { sourceLocation, studioFailureLines, studioProprietaryHints, studioUnrenderableSummary, type StudioFailureLine, type StudioPreviewEvaluation } from '../formulaStudio'
+import { failureDiagnostics, tokenizeFormula, validationDiagnostics } from '../formulaEditorLanguage'
+import { offsetToLineColumn, scanFullWidthPunctuation } from '../formulaSourceIssues'
+import { previewHighlight, previewParameters, type PreviewLegendBadge, type PreviewParameter } from '../formulaOutputMap'
+import { resolvePreviewSecurity } from '../formulaIndicators'
 import { appMaSettings, MA_MAX_PERIOD, MA_PRESETS, maPreset, maValidationError, saveMaSettings, type MaSettings } from '../maSettings'
 import { applyFormulaQuickFix, formulaQuickFixes, type FormulaQuickFix } from '../formulaQuickFix'
 import { formulaLibrary as items } from '../formulaLibraryChanges'
+import { formulaStudioOpen } from '../formulaStudioPanel'
+import { showToast } from '../toast'
+import { displayError } from '../errorText'
 import FormulaCodeEditor from './FormulaCodeEditor.vue'
-import FormulaPlotPreview from './FormulaPlotPreview.vue'
+import FormulaMigrationPrompt from './FormulaMigrationPrompt.vue'
+import FormulaPreviewWindow from './FormulaPreviewWindow.vue'
 
 const props = withDefaults(defineProps<{
   chartContext?: FormulaPreviewContext | null
@@ -23,10 +30,9 @@ const props = withDefaults(defineProps<{
   /** 通达信导出对照仅在非训练场景开放：训练中不得读取外部导出文件。 */
   exportAllowed?: boolean
 }>(), { chartContext: undefined, initialFormulaId: null, exportAllowed: false })
-const emit = defineEmits<{ close: [] }>()
+defineEmits<{ close: [] }>()
 
 type Placement = 'main' | 'sub'
-type OkEvaluation = Extract<FormulaEvaluationResult, { ok: true }>
 type ParameterDraft = { id: number; name: string; min: number | ''; max: number | ''; defaultValue: number | ''; trial: number | '' }
 type ConsoleTab = 'problems' | 'details' | 'export' | 'ma'
 const definitionFields = [['min', '最小值'], ['max', '最大值'], ['defaultValue', '缺省值']] as const
@@ -47,20 +53,17 @@ const consoleTab = ref<ConsoleTab>('problems')
 const cursor = ref({ line: 1, column: 1 })
 const validation = ref<FormulaValidationResult | null>(null)
 const sourceWarnings = ref<string[]>([])
-const trialWarnings = ref<string[]>([])
-const preview = ref<OkEvaluation | null>(null)
-const previewError = ref('')
-const previewVersion = ref(0)
-const previewHideDates = ref(false)
-const previewParameterNote = ref('')
-const previewCode = ref('600519')
-const dependencies = ref<FormulaEvaluationResult['dependencies']>(undefined)
+const hoveredParameter = ref<string | null>(null)
 const parameterRows = ref<ParameterDraft[]>([])
 const form = ref<{ name: string; description: string; placement: Placement; dialect: FormulaDialect; source: string; enabled: boolean }>({
   name: '', description: '', placement: 'sub', dialect: 'trainer-legacy', source: '', enabled: true,
 })
+// 只向引导公开阶段，不暴露用户源码。后台的自动校验不能替代用户点「校验」。
+const guideNew = ref(false)
+const guideChecked = ref(false)
 let nextParameterId = 0
 let listVersion = 0
+let validationVersion = 0
 let autoValidateTimer: ReturnType<typeof setTimeout> | null = null
 
 const isBuiltin = computed(() => items.value.find(item => item.id === selectedId.value)?.builtin ?? false)
@@ -72,80 +75,166 @@ const contextLabel = computed(() => {
   if (!ctx) return '首页 · 独立预览'
   return `训练 ${ctx.trainingId} · ${periodName[ctx.timeframe]} · 已披露到${ctx.hideDates ? '隐藏日期' : (ctx.observation.currentDate ?? '本步')}`
 })
-const studioTail = computed(() => {
-  const ctx = props.chartContext
-  if (!ctx) return undefined
-  return buildStudioWindow(ctx.bars, chartMacd)
-})
 const formulaNames = computed(() => items.value
   .filter(item => !item.builtin && /^[A-Za-z_][A-Za-z0-9_]*$/.test(item.name))
   .map(item => item.name))
 const parameterNames = computed(() => parameterRows.value.map(row => row.name.trim()).filter(Boolean))
-const diagnostics = computed(() => diagnosticsForSource(
-  form.value.source,
-  validation.value,
-  safeFutureFunctions(form.value.source),
+// 参数图例（V14-PREVIEW-01 / V14-PREVIEW-MERGE-01）：只按源码静态推导——工作台已没有小窗画布，
+// 图例不再依赖任何求值结果，颜色与独立预览窗的画笔同源（plotOutputColors）。
+const previewParameterList = computed(() => previewParameters(form.value.source, null))
+// 图例色块：单色项给画笔实际着色；逐根按方向着色的项给涨/跌双色块；不绘制的项不给颜色。
+function parameterSwatch(parameter: PreviewParameter): Record<string, string> {
+  if (parameter.directionColors) {
+    const up = parameter.directionColors[0]
+    const down = parameter.directionColors[1]
+    return { background: 'linear-gradient(90deg, ' + up + ' 50%, ' + down + ' 50%)' }
+  }
+  return parameter.color ? { background: parameter.color } : {}
+}
+// 图例角标文案：语义在模型里（PreviewLegendBadge），文案在界面。
+const LEGEND_BADGE_TEXT: Record<PreviewLegendBadge, string> = {
+  'bar-direction': '按涨跌着色',
+  'icon-direction': '按图标方向着色',
+  'not-drawn': '不绘制',
+}
+function badgeText(parameter: PreviewParameter): string {
+  return parameter.badge ? LEGEND_BADGE_TEXT[parameter.badge] : ''
+}
+// 悬停（或键盘聚焦）某个图例项时，代码区高亮该输出名的声明处。
+const editorHighlight = computed(() => previewHighlight(previewParameterList.value, hoveredParameter.value))
+interface StudioProblem {
+  key: string
+  severity: 'error' | 'warning' | 'info'
+  message: string
+  summary?: string
+  line?: number | null; column?: number | null; from?: number; to?: number
+}
+const lastPreview = ref<StudioPreviewEvaluation | null>(null)
+const failureLines = computed(() => studioFailureLines(form.value.source,
+  blankRows(lastPreview.value?.unsupported, lastPreview.value?.diagnostics, true)))
+const failureSummary = computed(() => studioUnrenderableSummary(failureLines.value))
+const locatedFailureLines = computed(() => failureLines.value.filter(
+  (failure): failure is StudioFailureLine & { line: number } => failure.line !== null,
 ))
+function onEvaluated(payload: StudioPreviewEvaluation): void {
+  if (payload.source !== form.value.source || payload.dialect !== form.value.dialect) return
+  lastPreview.value = payload
+  if (payload.diagnostics?.some(d => d.stage === 'parameters' && d.severity === 'error')) consoleTab.value = 'details'
+  else if (failureSummary.value.lines || !payload.ok) consoleTab.value = 'problems'
+}
 // 均线设置区（2026-12-05 用户拍板：训练页不再提供 MA 设置按钮，均线在公式管理器里改）
 const maDraft = ref<MaSettings>({ version: 1, lines: appMaSettings.value.lines.map(line => ({ ...line })) })
 const maError = ref('')
-const maSaved = ref(false)
 watch(appMaSettings, value => { maDraft.value = { version: 1, lines: value.lines.map(line => ({ ...line })) } }, { deep: true })
-function applyMaPreset(periods: readonly number[]): void { maDraft.value = maPreset(periods); maError.value = ''; maSaved.value = false }
+function applyMaPreset(periods: readonly number[]): void { maDraft.value = maPreset(periods); maError.value = '' }
 function saveMa(): void {
   const problem = maValidationError(maDraft.value)
-  if (problem) { maError.value = problem; maSaved.value = false; return }
+  if (problem) { maError.value = problem; return }
   try {
     saveMaSettings({ version: 1, lines: maDraft.value.lines.map(line => ({ period: Number(line.period), color: line.color })) })
     maError.value = ''
-    maSaved.value = true
+    showToast('已保存，图表已更新')
   } catch (failure) {
-    maError.value = failure instanceof Error ? failure.message : '无法保存均线设置'
-    maSaved.value = false
+    maError.value = displayError(failure, '无法保存均线设置')
   }
 }
 // 一键修复：只改编辑器内容（可撤销），不写公式库。
-const quickFixes = computed(() => formulaQuickFixes(form.value.source))
+// V14-FORMULA-10：专有数据调用检出（独立分组、提示级；不改源码、不写公式库；不拦截预览按钮，预览结果由解释器按未知函数报错）。
+const proprietaryHints = computed(() => studioProprietaryHints(form.value.source))
+const proprietaryRanges = computed(() => proprietaryHints.value.map(hint => ({ from: hint.from, to: hint.to })))
+function locateProprietary(hint: { line: number; column: number }): void {
+  editor.value?.locate(hint.line, hint.column)
+}
+const quickFixes = computed(() => formulaQuickFixes(form.value.source).map(fix => ({ ...fix, ...offsetToLineColumn(form.value.source, fix.from) })))
 function applyQuickFix(fix: FormulaQuickFix): void {
   if (editor.value) { editor.value?.applyEdit(fix.from, fix.to, fix.replaceWith ?? fix.insert ?? ''); return }
   form.value.source = applyFormulaQuickFix(form.value.source, fix)
 }
-const problems = computed(() => {
-  const list: Array<{ key: string; severity: 'error' | 'warning'; message: string; line?: number; column?: number }> = []
+const punctuation = computed<StudioProblem[]>(() => scanFullWidthPunctuation(form.value.source).map(issue => ({
+  ...issue, key: 'punct:' + issue.from,
+  message: `第 ${issue.line} 行第 ${issue.column} 列的全角${issue.name}${issue.zone === 'code'
+    ? '不能用于代码，请改成半角' : '在' + (issue.zone === 'string' ? '字符串' : '注释') + '内，只影响显示文字，不影响语法与渲染'}`,
+})))
+const sourceProblems = computed<StudioProblem[]>(() => {
   const result = validation.value
-  if (result && !result.ok) {
-    const at = sourceLocation(form.value.source, result.error)
-    list.push({
-      key: 'syntax',
-      severity: 'error',
-      message: at ? result.error.message.replace(/（第 \d+ 行第 \d+ 列）/, `（第 ${at.line} 行第 ${at.column} 列）`) : result.error.message,
-      line: at?.line,
-      column: at?.column,
-    })
+  if (!result || result.ok) return punctuation.value
+  // The punctuation scanner has a more specific suggestion at the same position.
+  const errors = result.diagnostics?.filter(item => item.severity === 'error')
+  if (errors?.length) {
+    const seen = new Set(punctuation.value.filter(issue => issue.severity === 'error').map(issue => issue.from))
+    return [...errors.filter(d => !seen.has(d.span.start.offset)).map(diagnosticProblem), ...punctuation.value]
   }
-  for (const name of safeFutureFunctions(form.value.source)) {
-    list.push({ key: 'future:' + name, severity: 'warning', message: `${name} 是未来函数，确认前可能重绘；允许使用。` })
-  }
-  for (const warning of mergedWarnings(sourceWarnings.value, trialWarnings.value)) {
-    if (!list.some(item => item.message === warning)) list.push({ key: 'warning:' + warning, severity: 'warning', message: warning })
-  }
-  if (previewError.value) list.push({ key: 'preview', severity: 'error', message: previewError.value })
-  return list
+  const at = sourceLocation(form.value.source, result.error)
+  if (punctuation.value.some(issue => issue.severity === 'error' && issue.from === at?.offset)) return punctuation.value
+  const message = at ? result.error.message.replace(/（第 \d+ 行第 \d+ 列）/, `（第 ${at.line} 行第 ${at.column} 列）`) : result.error.message
+  return [{ key: 'syntax', severity: 'error', from: at?.offset, line: at?.line, column: at?.column, message }, ...punctuation.value]
 })
-const validationState = computed<'idle' | 'checking' | 'ok' | 'error'>(() => {
+const futureProblems = computed<StudioProblem[]>(() => {
+  const checked = validation.value?.diagnostics?.filter(d => d.code === 'LOOK006')
+  if (checked?.length) return checked.map(diagnosticProblem)
+  const names = safeFutureFunctions(form.value.source)
+  const tokens = names.length ? tokenizeFormula(form.value.source) : []
+  return names.map(name => {
+    const token = tokens.find(t => t.kind === 'function' && t.text.toUpperCase() === name)
+    return { key: 'future:' + name, severity: 'warning', message: `${name} 是未来函数，确认前可能重绘；允许使用。`,
+      ...(token ? { from: token.from, to: token.to, ...offsetToLineColumn(form.value.source, token.from) } : {}) }
+  })
+})
+const otherWarnings = computed(() => [...new Set(sourceWarnings.value.filter(w => !w.startsWith('检测到全角标点')))])
+function diagnosticProblem(d: import('../api').FormulaDiagnostic): StudioProblem {
+  const { start, end, source } = d.span
+  const location = source === 'main' ? { from: start.offset, to: end.offset, line: start.line, column: start.column } : {}
+  return { key: [d.code, source, start.offset].join(':'), severity: d.severity, ...location,
+    summary: source === 'main' ? d.message : undefined,
+    message: (source === 'main' ? '' : diagnosticPosition(d) + '：') + d.message + ' ' + d.fix }
+}
+const additionalProblems = computed(() => [
+  ...(validation.value?.diagnostics ?? []).filter(d => d.severity !== 'error' && d.code !== 'LOOK006' &&
+    !lastPreview.value?.diagnostics?.some(p => p.code === d.code && p.severity === 'error' && p.span.start.offset === d.span.start.offset)),
+  ...calculationNotices(lastPreview.value?.diagnostics),
+].map(diagnosticProblem))
+const previewProblem = computed<StudioProblem[]>(() => {
+  const result = lastPreview.value
+  if (!result || result.ok) return []
+  const d = result.diagnostics?.find(item => item.severity === 'error')
+  return [d ? diagnosticProblem(d) : { key: 'preview-error', severity: 'error', message: '预览失败：' + result.errorMessage }]
+})
+const problems = computed<StudioProblem[]>(() => [
+  ...sourceProblems.value, ...futureProblems.value,
+  ...failureLines.value.map(f => ({ key: 'preview:' + f.key, severity: 'error' as const, message: f.text, summary: f.line && f.kind !== 'downstream' ? f.reason : undefined, line: f.line, column: f.column, from: f.from, to: f.to })),
+  ...previewProblem.value, ...additionalProblems.value,
+  ...otherWarnings.value.map(message => ({ key: 'warning:' + message, severity: 'warning' as const, message })),
+])
+const severityLabels = { error: '错误', warning: '警告', info: '信息' } as const
+const problemGroups = computed(() => (['error', 'warning', 'info'] as const).map(level => ({
+  level, label: severityLabels[level], rows: problems.value.filter(p => p.severity === level),
+})).filter(group => group.rows.length))
+const diagnostics = computed(() => [
+  ...(validation.value?.diagnostics?.some(d => d.severity === 'error') ? [] : validationDiagnostics(form.value.source, validation.value)),
+  ...[...sourceProblems.value, ...futureProblems.value, ...additionalProblems.value, ...previewProblem.value].flatMap(p => p.from !== undefined && p.to !== undefined
+    ? [{ from: p.from, to: p.to, severity: p.severity, message: p.message }] : []),
+  ...locatedFailureLines.value.flatMap(f => f.from !== undefined && f.to !== undefined
+    ? [{ from: f.from, to: f.to, severity: 'error' as const, message: f.text }] : []),
+  ...failureDiagnostics(form.value.source, locatedFailureLines.value.filter(f => f.from === undefined)),
+])
+const syntaxErrors = computed(() => sourceProblems.value.filter(p => p.severity === 'error').length)
+const hintCount = computed(() => problems.value.filter(p => p.severity === 'warning').length)
+const validationState = computed<'checking' | 'idle' | 'error' | 'warn' | 'ok'>(() => {
+  if (failureSummary.value.lines) return 'error'
   if (validating.value) return 'checking'
-  if (form.value.source.trim() === '') return 'idle'
-  if (validation.value?.ok === false) return 'error'
-  if (validation.value?.ok) return 'ok'
-  return 'idle'
+  if (!form.value.source.trim()) return 'idle'
+  if (syntaxErrors.value || lastPreview.value?.ok === false) return 'error'
+  if (!validation.value?.ok && !lastPreview.value?.ok) return 'idle'
+  return hintCount.value ? 'warn' : 'ok'
 })
 const validationSummary = computed(() => {
-  if (isBuiltin.value && validationState.value === 'idle') return '内置示例 · 只读'
   if (validationState.value === 'checking') return '正在检查语法…'
-  if (validationState.value === 'idle') return form.value.source.trim() === '' ? '等待输入' : '尚未校验'
-  if (validationState.value === 'error') return validation.value?.ok === false ? '语法未通过' : '语法未通过'
-  const future = validation.value?.ok ? validation.value.futureFunctions : []
-  return future.length ? `语法通过 · 未来函数 ${future.length}` : '语法通过'
+  if (validationState.value === 'idle') return form.value.source.trim() ? '尚未校验' : '等待输入'
+  if (syntaxErrors.value) return `语法未通过（${syntaxErrors.value} 处错误）`
+  const { lines, unknown } = failureSummary.value
+  if (lines) return `语法可解析 · ${lines} 行无法渲染` + (unknown ? `（${unknown} 行位置未知）` : '')
+  if (lastPreview.value?.ok === false) return '预览失败 · 请查看问题列表'
+  return hintCount.value ? `语法通过 · ${hintCount.value} 处提示` : '语法通过'
 })
 const libraryCounts = computed(() => ({
   main: items.value.filter(item => item.placement === 'main').length,
@@ -174,37 +263,21 @@ const dirty = computed(() => {
 const exportDraft = computed(() => ({
   name: form.value.name,
   source: form.value.source,
-  dialect: form.value.dialect,
   parameters: parameterRows.value.map(({ name, min, max, defaultValue, trial }) => ({ name, min, max, defaultValue, trial })),
 }))
-const dependencyState = {
-  available: '本步可用', unavailable: '本步缺少', unsupported: '尚未实现', unverified: '历史未证实', undetermined: '待运行确认',
-} as const
-
 function safeFutureFunctions(source: string): string[] {
   try { return scanFutureFunctions(source) } catch { return [] }
 }
 function messageOf(failure: unknown): string {
-  if (failure instanceof ApiError) return failure.message
-  return failure instanceof Error ? failure.message : '请求失败'
+  return displayError(failure, '请求失败')
 }
-function mergedWarnings(left: string[], right: string[]): string[] {
-  const merged = [...left]
-  for (const warning of right) if (!merged.includes(warning)) merged.push(warning)
-  return merged
-}
-function invalidatePreview(): void {
-  previewVersion.value++
-  preview.value = null
-  previewError.value = ''
-  trialWarnings.value = []
-  dependencies.value = undefined
-  previewParameterNote.value = ''
-}
+
 function resetTransientState(): void {
+  guideChecked.value = false
+  validationVersion++
+  validating.value = false
   validation.value = null
   sourceWarnings.value = []
-  invalidatePreview()
   error.value = ''
   saveMessage.value = ''
   confirmDelete.value = false
@@ -248,6 +321,7 @@ async function load(): Promise<void> {
 }
 function select(item: FormulaView): void {
   if (hasPendingFormulaWrite(item.id)) return
+  guideNew.value = false
   selectedId.value = item.id
   form.value = {
     name: item.name, description: item.description, placement: item.placement,
@@ -255,15 +329,16 @@ function select(item: FormulaView): void {
   }
   parameterRows.value = (item.parameters ?? []).map(parameter => ({ ...parameter, id: ++nextParameterId, trial: '' }))
   resetTransientState()
-  nextTick(() => editor.value?.focus())
+  nextTick(() => { if (formulaStudioOpen.value) editor.value?.focus() })
 }
 function startNew(placement: Placement): void {
+  guideNew.value = true
   selectedId.value = null
   form.value = { name: '', description: '', placement, dialect: 'trainer-legacy', source: '', enabled: true }
   parameterRows.value = []
   resetTransientState()
   consoleTab.value = 'details'
-  nextTick(() => editor.value?.focus())
+  nextTick(() => { if (formulaStudioOpen.value) editor.value?.focus() })
 }
 function scheduleAutoValidate(): void {
   if (autoValidateTimer) clearTimeout(autoValidateTimer)
@@ -276,20 +351,23 @@ async function runValidate(silent = false): Promise<void> {
     if (!silent) validation.value = { ok: false, error: { kind: 'parser', message: '公式源码不能为空' }, warnings: [] }
     return
   }
+  const version = ++validationVersion
   validating.value = true
   if (!silent) error.value = ''
   try {
     const result = await validateFormula(form.value.source, parameterDefinitions(), form.value.dialect)
+    if (version !== validationVersion) return
     validation.value = result
+    if (!silent) guideChecked.value = result.ok
     sourceWarnings.value = result.warnings
     if (!result.ok) consoleTab.value = 'problems'
-    if (silent) saveMessage.value = ''
   } catch (failure) {
+    if (version !== validationVersion) return
     const message = messageOf(failure)
     validation.value = { ok: false, error: { kind: 'runtime', message }, warnings: [] }
     if (!silent) error.value = message
   } finally {
-    validating.value = false
+    if (version === validationVersion) validating.value = false
   }
 }
 async function save(): Promise<void> {
@@ -341,98 +419,118 @@ async function remove(): Promise<void> {
     busy.value = false
   }
 }
-async function runPreview(): Promise<void> {
-  if (autoValidateTimer) { clearTimeout(autoValidateTimer); autoValidateTimer = null }
-  if (form.value.source.trim() === '') {
-    previewError.value = '公式源码不能为空'
-    return
-  }
-  busy.value = true
-  invalidatePreview()
-  const version = previewVersion.value
-  error.value = ''
-  try {
-    const parameters = parameterDefinitions()
-    if (!validation.value?.ok) {
-      const check = await validateFormula(form.value.source, parameters, form.value.dialect)
-      if (version !== previewVersion.value) return
-      validation.value = check
-      sourceWarnings.value = check.warnings
-      if (!check.ok) { consoleTab.value = 'problems'; return }
-    }
-    const ctx = props.chartContext
-    if (ctx === null) throw new Error('训练图表尚未就绪，请刷新后再预览')
-    if (ctx) {
-      const block = studioInputBlock(ctx, form.value.source)
-      if (block) throw new Error(block)
-    }
-    const active = ctx === undefined ? (await fetchActiveTraining()).training : null
-    if (version !== previewVersion.value) return
-    const trial = parameterRows.value.flatMap(row => row.trial === '' ? [] : [[row.name.trim(), row.trial] as const])
-    const parameterOverrides = trial.length ? Object.fromEntries(trial) : undefined
-    const input = {
-      draftId: selectedId.value ?? undefined,
-      draftName: form.value.name.trim() || undefined,
-      source: form.value.source,
-      dialect: form.value.dialect,
-      parameters,
-      parameterOverrides,
-      limit: STUDIO_LIMIT,
-    }
-    const trainingId = ctx?.trainingId ?? active?.id
-    const result = trainingId === undefined
-      ? await evaluateFormula({ ...input, code: previewCode.value.trim() || '600519' })
-      : await evaluateFormula({
-          ...input, trainingId, timeframe: ctx?.timeframe ?? '1D',
-          observation: ctx?.observation ?? (active ? formulaDisclosureOf(active) : undefined),
-        })
-    if (version !== previewVersion.value) return
-    if (result.ok && ctx && studioTail.value && !matchesStudioAxis(result, studioTail.value, ctx.timeframe, ctx.bars.length)) {
-      throw new Error('试算结果与本步行情不同轴，已清除草稿。请刷新图表后再预览。')
-    }
-    dependencies.value = result.dependencies
-    previewHideDates.value = ctx?.hideDates ?? (active?.random?.hideTime === true || (active?.blind === true && active.currentDate === null))
-    if (result.ok) {
-      previewParameterNote.value = trial.length
-        ? '试算值 ' + trial.map(([name, value]) => `${name}=${value}`).join('、') + ' · 未保存，不影响挂图'
-        : parameters.length ? '按缺省值试算' : ''
-      preview.value = result
-      trialWarnings.value = result.warnings
-      consoleTab.value = 'problems'
-    } else {
-      preview.value = null
-      previewError.value = result.error.message
-      trialWarnings.value = result.warnings
-      consoleTab.value = 'problems'
-    }
-  } catch (failure) {
-    if (version === previewVersion.value) { previewError.value = messageOf(failure); consoleTab.value = 'problems' }
-  } finally {
-    busy.value = false
-  }
-}
-function locateProblem(problem: { line?: number; column?: number }): void {
-  if (!problem.line || !problem.column) return
-  editor.value?.locate(problem.line, problem.column)
+function locateProblem(problem: Pick<StudioProblem, 'from' | 'line' | 'column'>): void {
+  if (problem.from !== undefined) editor.value?.locateOffset(problem.from)
+  else if (problem.line != null) editor.value?.locate(problem.line, problem.column ?? 1)
 }
 function onCursor(line: number, column: number): void {
   cursor.value = { line, column }
 }
+watch([() => form.value.source, () => form.value.dialect, selectedId], () => { lastPreview.value = null }, { flush: 'sync' })
+watch(() => form.value.dialect, () => { resetTransientState(); scheduleAutoValidate() })
 watch(items, () => {
-  invalidatePreview()
   if (selectedId.value !== null && !items.value.some(item => item.id === selectedId.value)) startNew(form.value.placement)
 }, { flush: 'sync' })
-watch([() => form.value.name, () => form.value.placement, () => form.value.dialect], invalidatePreview, { flush: 'sync' })
-watch(() => form.value.source, invalidatePreview, { flush: 'sync' })
 watch(() => parameterRows.value.map(row => [row.name, row.min, row.max, row.defaultValue, row.trial]), () => {
-  invalidatePreview()
+  lastPreview.value = null
   scheduleAutoValidate()
 }, { deep: true })
-watch(() => props.chartContext, invalidatePreview, { flush: 'sync' })
 onUnmounted(() => {
   listVersion++
-  previewVersion.value++
+  validationVersion++
   if (autoValidateTimer) clearTimeout(autoValidateTimer)
+})
+// ===== V14-PREVIEW-03 独立预览悬浮窗：证券检索输入与启动 =====
+// 预览与训练完全解耦：输入框按代码/中文名/拼音首字母检索（searchStocks），
+// 启动后在公式 IDE 内打开悬浮窗；不读训练状态、不用训练快照。
+const previewQuery = ref('')
+const previewCandidates = ref<Stock[]>([])
+const previewHighlightIndex = ref(-1)
+const previewSecurity = ref<{ code: string; name: string } | null>(null)
+const previewOpen = ref(false)
+const securityError = ref('')
+const previewTrigger = ref<HTMLButtonElement | null>(null)
+const guideStage = computed(() => {
+  if (previewOpen.value) return 'previewing'
+  // 重看时直接使用已修改的公式。引导到「+ 主图」会重置尚未保存的编辑。
+  if (!guideNew.value && (isBuiltin.value || !dirty.value)) return 'new'
+  if (!form.value.source.trim()) return 'edit'
+  if (!guideChecked.value && !form.value.source.trimEnd().endsWith(';')) return 'writing'
+  if (!guideChecked.value || !validation.value?.ok) return 'validate'
+  if (lastPreview.value?.ok) return 'finish'
+  return previewSecurity.value?.code === previewQuery.value.trim() ? 'preview' : 'security'
+})
+defineExpose({ dirty, guideStage, guideInvalid: computed(() => validation.value?.ok === false),
+  guideFailed: computed(() => lastPreview.value?.ok === false) })
+let securitySearchTimer: ReturnType<typeof setTimeout> | null = null
+
+async function searchSecurities(query: string): Promise<void> {
+  try {
+    const result = await searchStocks(query)
+    previewCandidates.value = result.items.slice(0, 20)
+    previewHighlightIndex.value = -1
+    securityError.value = ''
+  } catch (failure) {
+    previewCandidates.value = []
+    securityError.value = messageOf(failure)
+  }
+}
+function onSecurityInput(): void {
+  if (securitySearchTimer) clearTimeout(securitySearchTimer)
+  const query = previewQuery.value.trim()
+  if (!query) { previewCandidates.value = []; previewHighlightIndex.value = -1; return }
+  securitySearchTimer = setTimeout(() => { void searchSecurities(query) }, 200)
+}
+function pickSecurity(index: number): void {
+  previewHighlightIndex.value = index
+  const item = previewCandidates.value[index]
+  if (!item) return
+  previewSecurity.value = { code: item.code, name: item.name }
+  previewQuery.value = item.code
+  securityError.value = ''
+}
+function onSecurityKeydown(event: KeyboardEvent): void {
+  const count = previewCandidates.value.length
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    previewHighlightIndex.value = count ? (previewHighlightIndex.value + 1) % count : -1
+    return
+  }
+  if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    previewHighlightIndex.value = count ? (previewHighlightIndex.value <= 0 ? count - 1 : previewHighlightIndex.value - 1) : -1
+    return
+  }
+  if (event.key === 'Enter') { event.preventDefault(); confirmSecurity(); return }
+  if (event.key === 'Escape') { previewCandidates.value = []; previewHighlightIndex.value = -1 }
+}
+function confirmSecurity(): void {
+  const resolved = resolvePreviewSecurity({
+    query: previewQuery.value,
+    candidates: previewCandidates.value.map(item => ({ code: item.code, name: item.name })),
+    highlighted: previewHighlightIndex.value,
+  })
+  if (!resolved) { securityError.value = '请从候选中选择，或直接输入 6 位证券代码'; return }
+  previewSecurity.value = resolved
+  previewQuery.value = resolved.code
+  securityError.value = ''
+}
+function openPreviewWindow(): void {
+  confirmSecurity()
+  if (!previewSecurity.value) return
+  previewOpen.value = true
+}
+function closePreviewWindow(): void {
+  previewOpen.value = false
+  nextTick(() => { previewTrigger.value?.focus() })
+}
+// 悬浮窗用的参数定义：定义不完整时不传（求值失败原因由窗内如实显示）
+const previewParametersForWindow = computed<FormulaParameterDefinition[]>(() => {
+  try { return parameterDefinitions() } catch { return [] }
+})
+const previewTrialOverrides = computed<Record<string, number> | undefined>(() => {
+  const trial = parameterRows.value.flatMap(row => row.trial === '' ? [] : [[row.name.trim(), row.trial] as const])
+  return trial.length ? Object.fromEntries(trial) : undefined
 })
 onMounted(load)
 </script>
@@ -440,9 +538,6 @@ onMounted(load)
 <template>
   <section class="formula-studio" aria-label="公式工作台">
     <header class="studio-head">
-      <button type="button" class="studio-back" :title="props.chartContext !== undefined ? '返回训练' : '返回'" @click="emit('close')">
-        <span aria-hidden="true">←</span> 返回
-      </button>
       <div class="studio-brand">
         <span class="studio-glyph" aria-hidden="true">Σ</span>
         <div>
@@ -452,8 +547,8 @@ onMounted(load)
       </div>
       <div class="studio-context" :class="{ live: contextual }"><span class="context-dot" />{{ contextLabel }}</div>
       <div class="studio-head-actions">
-        <button type="button" class="studio-btn" :disabled="busy || isBuiltin" @click="runValidate(false)">校验</button>
-        <button type="button" class="studio-btn" :disabled="busy" @click="runPreview">运行预览</button>
+        <FormulaMigrationPrompt />
+        <button type="button" class="studio-btn" :disabled="busy || isBuiltin" data-guide="validate" @click="runValidate(false)">校验</button>
         <button type="button" class="studio-btn primary" :disabled="busy || form.source.trim() === ''" @click="save">保存</button>
       </div>
     </header>
@@ -465,7 +560,7 @@ onMounted(load)
         <div class="library-tools">
           <input v-model="query" type="search" aria-label="搜索公式" placeholder="搜索公式名或说明" />
           <div class="library-new">
-            <button type="button" title="新建主图公式" @click="startNew('main')">+ 主图</button>
+            <button type="button" data-guide="new" :disabled="loading" title="新建主图公式" @click="startNew('main')">+ 主图</button>
             <button type="button" title="新建副图公式" @click="startNew('sub')">+ 副图</button>
           </div>
         </div>
@@ -502,7 +597,7 @@ onMounted(load)
       <section class="studio-editor" aria-label="公式代码">
         <div class="editor-head">
           <input
-            v-model="form.name" class="formula-name" aria-label="公式名称" maxlength="64"
+            v-model="form.name" class="formula-name" data-guide="finish" aria-label="公式名称" maxlength="64"
             :disabled="busy || isBuiltin" placeholder="公式名称（跨公式引用需纯英文）"
           />
           <span class="placement-badge" :class="form.placement">{{ form.placement === 'main' ? '主图叠加' : '副图窗格' }}</span>
@@ -515,26 +610,20 @@ onMounted(load)
               <option value="sub">副图指标</option>
             </select>
           </label>
-          <label class="head-field">口径
-            <select v-model="form.dialect" :disabled="!canEditSource">
-              <option value="trainer-legacy">训练器原口径</option>
-              <option value="tdx-a-share-v1">通达信 A 股 v1</option>
-            </select>
-          </label>
         </div>
-        <div class="editor-code">
+        <div class="editor-code" data-guide="edit">
           <FormulaCodeEditor
             ref="editor" :model-value="form.source" :disabled="!canEditSource" :diagnostics="diagnostics"
             :parameters="parameterNames" :formula-names="formulaNames" :builtin-indicators="['MACD', 'KDJ', 'VOL']"
-            @update:model-value="updateSource" @cursor="onCursor" @save="save" @run="runPreview"
+            :failure-lines="locatedFailureLines" :highlight="editorHighlight" :proprietary-ranges="proprietaryRanges"
+            @update:model-value="updateSource" @cursor="onCursor" @save="save"
           />
         </div>
         <div class="editor-status">
           <span class="status-position">行 {{ cursor.line }}，列 {{ cursor.column }}</span>
-          <span class="status-dialect">{{ form.dialect === 'tdx-a-share-v1' ? '通达信 A 股 v1 · 量按手' : '训练器原口径 · 量按股' }}</span>
           <span class="status-validation" :class="validationState"><i />{{ validationSummary }}</span>
           <span class="status-spacer" />
-          <span class="status-hint">Ctrl+Space 补全 · Ctrl+S 保存 · Ctrl+Enter 预览</span>
+          <span class="status-hint">Ctrl+Space 补全 · Ctrl+S 保存 · 预览在右侧「独立预览」</span>
           <span v-if="busy" class="status-busy">处理中…</span>
         </div>
         <div class="studio-console">
@@ -546,17 +635,17 @@ onMounted(load)
           </nav>
           <div class="console-body">
             <section v-show="consoleTab === 'problems'" class="problems" aria-label="问题列表">
-              <button v-for="problem in problems" :key="problem.key" type="button" class="problem-row" :class="problem.severity" @click="locateProblem(problem)">
-                <span class="problem-kind">{{ problem.severity === 'error' ? '错误' : '提示' }}</span>
+              <button v-for="problem in problems" :key="problem.key" type="button" class="problem-row" :class="problem.severity" :disabled="problem.from === undefined && problem.line == null" @click="locateProblem(problem)">
+                <span class="problem-kind">{{ severityLabels[problem.severity] }}</span>
                 <span class="problem-text">{{ problem.message }}</span>
                 <span v-if="problem.line" class="problem-at">第 {{ problem.line }} 行{{ problem.column ? ` 第 ${problem.column} 列` : '' }}</span>
               </button>
               <p v-if="problems.length === 0" class="console-empty">没有待处理的问题。编辑后会停顿 0.65 秒自动检查语法。</p>
               <div v-if="quickFixes.length" class="quick-fixes">
                 <p class="quick-fix-head">可一键修复 {{ quickFixes.length }} 处（只改编辑器内容，可 Ctrl+Z 撤销，不会自动保存）</p>
-                <div v-for="fix in quickFixes" :key="fix.id + ':' + fix.from" class="quick-fix-row">
-                  <span class="quick-fix-text">{{ fix.title }}</span>
-                  <button type="button" class="studio-btn small" @click="applyQuickFix(fix)">一键修复</button>
+                <div v-for="fix in quickFixes" :key="fix.id + ':' + fix.from" class="quick-fix-item">
+                  <button type="button" class="quick-fix-row" @click="editor?.locateOffset(fix.from)"><span class="quick-fix-text">{{ fix.title }}</span><span class="problem-at">第 {{ fix.line }} 行第 {{ fix.column }} 列</span></button>
+                  <button type="button" class="studio-btn small" @click.stop="applyQuickFix(fix)">一键修复</button>
                 </div>
               </div>
             </section>
@@ -567,14 +656,13 @@ onMounted(load)
               <div class="ma-columns"><span>均线</span><span>周期（0＝关闭）</span><span>颜色</span></div>
               <div v-for="(line, index) in maDraft.lines" :key="index" class="ma-row">
                 <span>第 {{ index + 1 }} 条</span>
-                <input v-model.number="line.period" type="number" min="0" :max="MA_MAX_PERIOD" step="1" aria-label="第 1 条均线周期" />
+                <input v-model.number="line.period" type="number" min="0" :max="MA_MAX_PERIOD" step="1" :aria-label="'第 ' + (index + 1) + ' 条均线周期'" />
                 <input v-model="line.color" type="color" :aria-label="'第 ' + (index + 1) + ' 条均线颜色'" />
               </div>
               <p v-if="maError" class="ma-error" role="alert">{{ maError }}</p>
               <div class="ma-actions">
                 <button type="button" class="studio-btn primary" @click="saveMa">保存均线设置</button>
                 <button type="button" class="studio-btn" @click="applyMaPreset(MA_PRESETS[0].periods)">恢复默认</button>
-                <span v-if="maSaved" class="ma-saved" role="status">已保存，图表已更新</span>
               </div>
             </section>
             <section v-show="consoleTab === 'details'" class="details">
@@ -588,6 +676,7 @@ onMounted(load)
               </label>
               <fieldset class="parameter-box" :disabled="busy || isBuiltin">
                 <legend>数值参数 <span>最多 32 项；名称不区分大小写</span></legend>
+                <p class="parameter-hint">参数名可用字母、数字和汉字，不能以数字开头，也不得与系统函数或指标同名。</p>
                 <div v-for="row in parameterRows" :key="row.id" class="parameter-row">
                   <label>名称<input v-model="row.name" placeholder="N" autocomplete="off" /></label>
                   <label>最小<input v-model="row.min" type="number" step="any" placeholder="2" /></label>
@@ -613,50 +702,95 @@ onMounted(load)
       </section>
 
       <aside class="studio-inspector" aria-label="预览与校验">
-        <section class="inspector-block preview-block">
+        <section class="inspector-block preview-security-block">
           <header class="inspector-head">
-            <div><h2>预览</h2><p>{{ preview ? '末尾 ' + STUDIO_LIMIT + ' 根 · 与训练同步' : '只读试算，不挂图' }}</p></div>
-            <button type="button" class="studio-btn small" :disabled="busy" @click="runPreview">{{ preview ? '重新预览' : '运行预览' }}</button>
+            <div><h2>独立预览</h2><p>与训练解耦 · 完整日线 · 前复权</p></div>
           </header>
-          <p v-if="!contextual" class="inspector-note">独立预览：使用指定证券的本地日线，不读取训练快照。</p>
-          <label v-if="!contextual" class="inspector-code">证券代码
-            <input v-model="previewCode" inputmode="numeric" maxlength="6" placeholder="600519" />
-          </label>
-          <p v-if="previewParameterNote" class="inspector-note accent">{{ previewParameterNote }}</p>
-          <p v-if="previewError" class="inspector-error" role="alert">{{ previewError }}</p>
-          <div class="preview-canvas">
-            <FormulaPlotPreview
-              :result="preview" :tail="studioTail" :placement="form.placement"
-              :hide-dates="previewHideDates" :market-label="contextual ? '当前训练' : '本地日线'"
+          <label class="inspector-code" data-guide="security">证券代码或名称
+            <input
+              v-model="previewQuery"
+              type="search"
+              placeholder="代码 / 名称 / 拼音首字母"
+              aria-label="预览证券代码或名称"
+              autocomplete="off"
+              @input="onSecurityInput"
+              @keydown="onSecurityKeydown"
             />
-          </div>
-          <p v-if="!preview && !previewError" class="inspector-note">点「运行预览」在本步行情上试算草稿。保存前不会改变图表。</p>
+          </label>
+          <ul v-if="previewCandidates.length" class="security-candidates" aria-label="证券候选">
+            <li v-for="(item, index) in previewCandidates" :key="item.code">
+              <button type="button" :class="{ highlighted: index === previewHighlightIndex }" @mousedown.prevent="pickSecurity(index)">
+                <span class="security-code">{{ item.code }}</span>{{ item.name }}
+              </button>
+            </li>
+          </ul>
+          <p class="inspector-note">↑↓ 选择候选，回车确认；也可直接输入 6 位证券代码。</p>
+          <p v-if="securityError" class="inspector-error" role="alert">{{ securityError }}</p>
+          <button ref="previewTrigger" data-guide="preview" type="button" class="studio-btn primary" :disabled="!previewQuery.trim()" @click="openPreviewWindow">打开预览</button>
         </section>
-
+        <section v-if="previewParameterList.length" class="inspector-block">
+          <header class="inspector-head"><div><h2>参数图例</h2><p>按源码声明 · 与预览窗同色</p></div></header>
+          <div class="preview-parameters">
+            <ul aria-label="预览参数图例">
+              <li v-for="parameter in previewParameterList" :key="parameter.name + ':' + parameter.from">
+                <button
+                  type="button" class="preview-parameter" :class="{ active: hoveredParameter === parameter.name }"
+                  @mouseenter="hoveredParameter = parameter.name" @mouseleave="hoveredParameter = null"
+                  @focus="hoveredParameter = parameter.name" @blur="hoveredParameter = null"
+                ><i v-if="parameter.color || parameter.directionColors" :style="parameterSwatch(parameter)" aria-hidden="true" />{{ parameter.name }}<small v-if="parameter.hidden">仅图例</small><small v-if="parameter.badge">{{ badgeText(parameter) }}</small></button>
+              </li>
+            </ul>
+          </div>
+        </section>
         <section class="inspector-block">
-          <header class="inspector-head"><div><h2>校验</h2><p>语法与未来函数</p></div></header>
+          <header class="inspector-head"><div><h2>校验</h2><p>点击问题定位到源码，修改建议见下方问题列表。</p></div></header>
           <dl class="validation-grid">
             <div><dt>状态</dt><dd :class="validationState">{{ validationSummary }}</dd></div>
             <div><dt>源码</dt><dd>{{ form.source.split('\n').length }} 行 · {{ form.source.length }} 字符</dd></div>
             <div><dt>公式库</dt><dd>{{ currentNode?.builtin ? '内置示例' : selectedId === null ? '未保存草稿' : '用户公式 #' + selectedId }}</dd></div>
           </dl>
-          <ul v-if="validation?.ok && validation.warnings.length" class="inspector-list">
-            <li v-for="warning in validation.warnings" :key="warning">{{ warning }}</li>
+          <ul v-if="validation?.ok && otherWarnings.length" class="inspector-list">
+            <li v-for="warning in otherWarnings" :key="warning">{{ warning }}</li>
           </ul>
         </section>
 
-        <section v-if="dependencies" class="inspector-block">
-          <header class="inspector-head"><div><h2>数据依赖</h2><p>本步现场</p></div></header>
+        <section v-if="problemGroups.length" class="inspector-block check-groups" aria-label="按级别检查">
+          <div v-for="group in problemGroups" :key="group.level" :class="group.level">
+            <h3>{{ group.label }} <span>{{ group.rows.length }}</span></h3>
+            <button v-for="row in group.rows" :key="row.key" type="button" :title="row.message"
+              :disabled="row.from === undefined && row.line == null" @click="locateProblem(row)">
+              <span v-if="row.line">第 {{ row.line }} 行</span><span>{{ row.summary ?? row.message }}</span>
+            </button>
+          </div>
+        </section>
+
+        <section v-if="proprietaryHints.length" class="inspector-block">
+          <header class="inspector-head"><div><h2>专有数据调用</h2><p>静态检查 · 调用缺少数据不一定导致整行无值</p></div></header>
           <ul class="dependency-list">
-            <li v-for="item in dependencies.items" :key="[item.field, item.axis, item.origin, item.state].join('/')">
-              <div><code>{{ item.field }}</code><span>{{ item.origin === 'helper' ? '辅助' : '本式' }} · {{ item.axis }} · {{ dependencyState[item.state] }}</span></div>
-              <small>{{ item.purpose }}｜{{ item.source }}</small>
+            <li v-for="hint in proprietaryHints" :key="hint.key">
+              <div>
+                <button type="button" class="studio-btn small" @click="locateProprietary(hint)"><code>{{ hint.name }}</code> · 第 {{ hint.line }} 行</button>
+              </div>
+              <small>{{ hint.text }}</small>
             </li>
           </ul>
-          <p v-if="dependencies.firstMissing" class="inspector-error">首个缺项：{{ dependencies.firstMissing }}</p>
         </section>
       </aside>
     </div>
+    <FormulaPreviewWindow
+      v-if="previewOpen && previewSecurity"
+      :code="previewSecurity.code"
+      :security-name="previewSecurity.name"
+      :source="form.source"
+      :dialect="form.dialect"
+      :parameters="previewParametersForWindow"
+      :parameter-overrides="previewTrialOverrides"
+      :draft-id="selectedId ?? undefined"
+      :draft-name="form.name"
+      :placement="form.placement"
+      @evaluated="onEvaluated"
+      @close="closePreviewWindow"
+    />
   </section>
 </template>
 
@@ -681,17 +815,6 @@ onMounted(load)
   background: var(--material-bar-bg);
   border-bottom: 1px solid var(--hairline);
 }
-.studio-back {
-  flex: 0 0 auto;
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--surface-border);
-  border-radius: 6px;
-  background: var(--surface-card);
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-}
-.studio-back:hover { color: var(--color-accent-text); border-color: var(--color-accent); }
 .studio-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .studio-glyph {
   width: 32px; height: 32px; display: grid; place-items: center;
@@ -776,7 +899,7 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
   border-top: 1px solid var(--surface-border); color: var(--text-muted); font-size: var(--font-size-xs);
 }
 .library-foot .ok { color: #2f9e69; }
-.studio-editor { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(180px, 1fr) 24px minmax(110px, 30%); background: var(--surface-canvas); overflow: hidden; }
+.studio-editor { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(180px, 1fr) 24px minmax(110px, 30%); background: var(--surface-canvas); overflow: hidden; }
 .editor-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--surface-border); background: var(--surface-background); min-width: 0; }
 .formula-name {
   flex: 1; min-width: 120px; height: 28px; padding: 0 9px; border: 1px solid transparent; border-radius: 6px;
@@ -792,7 +915,7 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .editor-head-spacer { flex: 1; }
 .head-field { display: flex; align-items: center; gap: 5px; color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 .head-field select { height: 24px; padding: 0 5px; font-size: var(--font-size-xs); }
-.editor-code { min-height: 0; padding: 8px 10px; }
+.editor-code { min-width: 0; min-height: 0; padding: 8px 10px; }
 .editor-status {
   display: flex; align-items: center; gap: 12px; padding: 0 12px; border-top: 1px solid var(--surface-border);
   background: var(--surface-background); color: var(--text-muted); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums;
@@ -804,6 +927,9 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .status-validation.ok { color: #2f9e69; } .status-validation.ok i { background: #2f9e69; }
 .status-validation.error { color: var(--color-danger-text); } .status-validation.error i { background: var(--color-danger); }
 .status-validation.checking { color: #b07a1f; } .status-validation.checking i { background: #b07a1f; animation: pulse 1s ease-in-out infinite; }
+.status-validation.warn, .validation-grid dd.warn { color: var(--color-warning, #a15c00); }
+:global(body.dark .formula-studio) .status-validation.warn, :global(body.dark .formula-studio) .validation-grid dd.warn { color: #edbd72; }
+.status-validation.warn i { background: currentColor; }
 .status-busy { color: var(--color-accent-text); }
 .studio-console { min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--surface-border); background: var(--surface-background); }
 .console-tabs { flex: 0 0 32px; display: flex; align-items: center; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--surface-border); }
@@ -817,7 +943,9 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .problems { display: flex; flex-direction: column; }
 .quick-fixes { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--surface-border); display: flex; flex-direction: column; gap: 4px; }
 .quick-fix-head { margin: 0; color: var(--text-secondary); font-size: var(--font-size-xs); }
-.quick-fix-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px; }
+.quick-fix-row { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; text-align: left; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.quick-fix-row:hover { background: var(--surface-selected); }
+.quick-fix-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px; }
 .quick-fix-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-sm); }
 .ma-panel { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; }
 .ma-presets { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -836,7 +964,18 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .problem-row:hover { background: var(--surface-hover); }
 .problem-kind { font-weight: 600; }
 .problem-row.error .problem-kind { color: var(--color-danger-text); }
-.problem-row.warning .problem-kind { color: #b07a1f; }
+.problem-row.warning .problem-kind, .check-groups .warning h3 { color: #915500; }
+:global(body.dark .formula-studio .problem-row.warning .problem-kind), :global(body.dark .formula-studio .check-groups .warning h3) { color: #edbc67; }
+.problem-row.info .problem-kind, .check-groups .info h3 { color: var(--color-accent-text); }
+.check-groups .error h3 { color: var(--color-danger-text); }
+.check-groups h3 { margin: 0 0 3px; font-size: var(--font-size-xs); font-weight: 600; }
+.check-groups > div + div { margin-top: 9px; }
+.check-groups h3 span, .check-groups button span:first-child:not(:last-child) { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.check-groups button { display: flex; gap: 8px; width: 100%; background: transparent; border: none; border-radius: 4px; padding: 5px 2px; color: var(--text-primary); font-size: var(--font-size-xs); line-height: 1.5; text-align: left; }
+.check-groups button span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.check-groups button span:first-child:not(:last-child) { flex: none; }
+.check-groups button:not(:disabled):hover { background: var(--surface-hover); }
+.check-groups button:focus-visible { outline: 2px solid var(--color-accent-text); }
 .problem-text { min-width: 0; overflow-wrap: anywhere; }
 .problem-at { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .console-empty { margin: 0; padding: 12px 14px; color: var(--text-muted); font-size: var(--font-size-xs); line-height: 1.6; }
@@ -849,6 +988,7 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .parameter-box { margin: 0; padding: 6px 8px 8px; border: 1px solid var(--surface-border); border-radius: 6px; min-inline-size: 0; }
 .parameter-box legend { padding: 0 4px; color: var(--text-secondary); font-size: var(--font-size-xs); }
 .parameter-box legend span { margin-left: 6px; color: var(--text-muted); font-size: var(--font-size-xs); }
+.parameter-hint { margin: 2px 0 0; color: var(--text-muted); font-size: var(--font-size-xs); line-height: 1.5; }
 .parameter-row { display: grid; grid-template-columns: 1.2fr repeat(4, 1fr) 22px; gap: 5px; align-items: end; margin-top: 5px; }
 .parameter-row label { display: grid; gap: 2px; color: var(--text-muted); font-size: var(--font-size-xs); }
 .parameter-row input { width: 100%; height: 24px; padding: 0 5px; font-size: var(--font-size-xs); min-width: 0; }
@@ -868,6 +1008,39 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .inspector-code { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: var(--text-muted); font-size: var(--font-size-xs); }
 .inspector-code input { width: 100px; height: 25px; padding: 0 7px; font-family: 'Cascadia Mono', Consolas, monospace; }
 .preview-canvas { min-height: 156px; }
+.preview-security-block .security-candidates {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  max-height: 148px;
+  overflow-y: auto;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-sm);
+}
+.preview-security-block .security-candidates button {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  font-size: var(--font-size-xs);
+}
+.preview-security-block .security-candidates button:hover { background: var(--surface-hover); }
+.preview-security-block .security-candidates button.highlighted { background: var(--color-accent-tint); color: var(--color-accent-text); }
+.preview-security-block .security-code { font-family: 'Cascadia Mono', Consolas, monospace; color: var(--text-primary); }
+.preview-parameters { margin: 0 0 8px; }
+.preview-parameters-head { margin: 0 0 4px; color: var(--text-muted); font-size: var(--font-size-xs); }
+.preview-parameters ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.preview-parameter {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px;
+  border: 1px solid var(--surface-border); border-radius: 6px; background: var(--surface-card);
+  color: var(--text-secondary); font: inherit; font-size: var(--font-size-sm); cursor: pointer;
+}
+.preview-parameter:hover, .preview-parameter.active { border-color: var(--color-accent); color: var(--color-accent-text); background: var(--color-accent-tint); }
+.preview-parameter i { width: 10px; height: 3px; border-radius: 2px; }
 .validation-grid { display: grid; gap: 6px; margin: 0; }
 .validation-grid > div { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; align-items: baseline; }
 .validation-grid dt { color: var(--text-muted); font-size: var(--font-size-xs); }
@@ -880,11 +1053,12 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
 .dependency-list div { display: flex; gap: 7px; align-items: baseline; flex-wrap: wrap; }
 .dependency-list code { color: var(--color-accent-text); font-size: 11px; }
 .dependency-list span, .dependency-list small { color: var(--text-muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
-.studio-btn:focus-visible, .studio-back:focus-visible, .library-new button:focus-visible, .library-row:focus-visible, .console-tabs button:focus-visible, .library-filter button:focus-visible, .parameter-add:focus-visible, .parameter-remove:focus-visible {
+.studio-btn:focus-visible, .quick-fix-row:focus-visible, .problem-row:focus-visible, .library-new button:focus-visible, .library-row:focus-visible, .console-tabs button:focus-visible, .library-filter button:focus-visible, .parameter-add:focus-visible, .parameter-remove:focus-visible, .preview-parameter:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: 1px;
 }
-.studio-btn:active:not(:disabled), .studio-back:active, .library-new button:active, .library-row:active { transform: translateY(.5px); }
+.studio-btn:active:not(:disabled), .library-new button:active, .library-row:active { transform: translateY(.5px); }
 .formula-studio small { font-size: inherit; }
+.formula-studio .preview-parameter small { margin-left: 3px; color: var(--text-muted); font-size: var(--font-size-sm); }
 @keyframes pulse { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .status-validation.checking i { animation: none; } }
 @media (max-width: 1280px) {
@@ -907,6 +1081,6 @@ body.dark .studio-alert { background: #35231d; border-color: #6b3d2b; color: #f0
   .studio-inspector { grid-template-columns: minmax(0, 1fr); max-height: 200px; }
   .preview-block { grid-row: auto; }
   .editor-status { gap: 8px; }
-  .status-hint, .status-dialect { display: none; }
+  .status-hint { display: none; }
 }
 </style>

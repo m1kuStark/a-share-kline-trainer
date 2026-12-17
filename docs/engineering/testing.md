@@ -57,6 +57,17 @@ The docs-tooling test file uses a20second per-test integration budget: it starts
 
 Owned runtime readiness retries transient loopback connection errors only within the original deadline, after child identity checks. Persistent errors report the last cause; wrong PID/runId/health and malformed responses remain failures.
 
+## M1 周/月对拍口径（2026-12-09）
+
+周/月导出件是通达信「当前屏幕数据导出」的冻结件：它只含导出那一刻屏幕上可见的周期，既可能停在某个未收盘周期中途，也可能整体早于本机日线。按位置对齐（各取末两根）会把「导出件过期」误报成「数值不符」。因此周/月对拍改为：
+
+- **按周期日期对齐**（周键为周一、月键为月份），不再按位置对齐；日线全量对拍口径不变。
+- **参与数值比较的周期必须同时满足三条可判定条件**：① 该周期已收盘（本机数据截止日不在周期内）；② 导出件完整覆盖该周期（导出件覆盖终点不早于该周期本机最后交易日）；③ 屏幕导出件与「通达信日线原生导出派生的同周期」自洽（OHLC 偏差 ≤ 0.0051 元、成交量偏差 ≤ 99 股）。
+- **不满足的一律不参与数值比较，并在报告中逐条给出原因**：`forming-period`（未收盘）、`export-truncated`（导出件截断）、`baseline-inconsistent`（基准自相矛盾）。
+- 第③条排除的是**基准自身矛盾**的周期（通达信自己的屏幕导出与其自己的日线导出对不上），以可逐值核验的日线导出为准；这些周期改由「派生全序列对拍」判定——该对拍覆盖全部周期、成交量容差为 0 且必须通过，因此不会掩盖聚合错误，也不放宽任何容差。
+- **覆盖缺口单独判定，不静默跳过**：`complete` 与 `gap-covered-by-derived-baseline`（缺口周期全部有已逐值核验的派生基准覆盖）不阻断；`gap-uncovered`、`export-only-periods`（本机缺期）、`no-comparable-periods`（无可比周期）一律阻断门禁。
+- 对应回归：`server/test/verification.test.ts` 的「周/月对拍：按日期对齐与覆盖缺口判定」用例，含「聚合值与导出件不符时不得被排除」的反向保护。
+
 ## 不可复现类需求的确定性台架（硬规则）
 
 历史行情、外部时点数据、第三方状态这类无法在现势来源重放的事实，不能靠“现在跑一遍看起来对”验收。交付必须同时满足：
@@ -66,6 +77,14 @@ Owned runtime readiness retries transient loopback connection errors only within
 - **证据包**：验证记录给出命令、退出码、夹具哈希、失败样本（实际读到的值/错误码）与复跑结论。上游事实缺失时写“未记录”，不得以现势数据或目测一致替代。
 - **矩阵行**：任务在 `.zcode/skills/ai-harness/matrix/` 预登记的测试行，实现后把真实测试 ID 写进收尾报告，由集成人升 `covered`；worker 不改矩阵文件。
 
+## 变异验证：证明校验路径「有牙」
+
+要证明某条校验路径确实拦得住问题，用变异验证而不是自报通过：把被测实现改坏 → 看对拍或门禁转红 → `git checkout --` 还原 → 复跑转绿 → 用 `git status --short`、`git diff HEAD --stat`、`git log --oneline -1` 三重确认回到提交态。
+
+- 报告里要写清该方法**证明不了什么**：变异验证只能证明「两条实现的差异会被检出」；两条聚合路径同时犯同一个分组键错误这类同源缺陷不会被它捕获，需要另找独立口径（例如按周期日期对齐）兜底。
+- 还原必须用 `git checkout -- <file>`，不要手工编辑回滚；复跑前确认工作树干净，避免把残留改动当成 GREEN。
+- 不可复现类需求仍按「不可复现类需求的确定性台架」先写 RED 再写 GREEN；变异验证是台架建成后的第二道证据，不替代台架。
+
 ## 分层门禁与耗时（TEST-SPEED-01，2026-11-09 用户要求）
 
 - **迭代循环**：`npm run verify:fast -- --unit <受影响单测文件> --journey <受影响 e2e spec>`（无参数时仅 docs:check＋build），分钟级；用于 RED/GREEN 与功能自验。
@@ -73,3 +92,9 @@ Owned runtime readiness retries transient loopback connection errors only within
 - **失败处理**：全量中若只有既有环境 flaky 失败，只复跑失败 spec（`npm run journey -- <failed specs> --retries=0`）并保存隔离收据，不重复整轮全量；新失败仍按 RED→GREEN 修复。
 - **trace**：默认关闭逐动作 trace（失败仍有截图），定向排查设 `TRAINER_TRACE=on`。
 - 正式候选证明仍以 `verify:baseline` 为准；并行全量用于整批验收提速，必须保留每个 shard 的 journey.log/退出码。
+
+## 端口：测试自配端口与真实占用探测
+
+- 测试与启动/端口探测**不得依赖产品默认端口 8787**：它可能正被用户已安装的桌面版占用。测试通过启动器的库层注入点自配端口（`resolveConfig` 的 `defaultPort` 选项只替换「未写 port 时用哪个默认端口」，产品默认与 CLI 行为不变），不得要求用户关闭正在使用的桌面版，也不得结束任何进程。
+- 端口探测要做**真实 listen 占用测试**，不能只看有没有 HTTP 应答：Windows 保留端口在 bind 时报 `listen EACCES` 并挂起，只看应答会把「被占用」误判成「空闲」。
+- 需要「端口被占用」这一确定性条件又不碰用户真实进程时，起一个自带 `/api/health` 身份、跑完自退的临时占用者复现故障条件；跑完用端口快照确认已释放。

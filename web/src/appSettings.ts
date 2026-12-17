@@ -1,4 +1,5 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { loadPet, storePet, type PetChoice } from './companion/pets'
 import type { KeyboardShortcutPreferences } from './keyboardShortcuts'
 
 // M5-01：应用偏好（/api/settings/app）与 TDX 数据目录（/api/settings/tdx-path）的客户端。
@@ -228,13 +229,59 @@ export function setOdoMotion(enabled: boolean): void {
   } catch { /* 持久化失败不阻断会话内切换 */ }
 }
 
-// ===== TDX 数据目录：查看 / 校验 / 保存并受控重启生效 =====
-// TDX-RECONNECT-01（2026-10-13 用户验收驱动）：设置分栏保存语义升级——与首配向导
-// （App.vue saveAndApplyWizard，v1.2.7 起的体验基准）同一条受控重启链：
-// save-choice 保存→apply 受理→restart-status 轮询到 ready→自动刷新。
-// 旧的「PUT tdx-path 仅保存＋提示手动重启」客户端调用退役（服务端端点保留兼容）；
-// 编排收口为 runTdxApplyFlow 单一实现，供设置分栏调用（向导后续任务再收敛到同一函数）。
+// 陪伴问候与训练语录共用一个本机开关，不随训练或录像保存。
+const COMPANION_ENABLED_KEY = 'trainer_companion_enabled'
+export function readCompanionEnabledPref(storage: Pick<Storage, 'getItem'>): boolean {
+  return storage.getItem(COMPANION_ENABLED_KEY) !== '0'
+}
+export function writeCompanionEnabledPref(storage: Pick<Storage, 'setItem'>, enabled: boolean): void {
+  storage.setItem(COMPANION_ENABLED_KEY, enabled ? '1' : '0')
+}
+export const appCompanionEnabled = ref(readCompanionEnabledPref(safeStorage() ?? { getItem: () => null }))
+export function setCompanionEnabled(enabled: boolean): void {
+  appCompanionEnabled.value = enabled
+  try {
+    const storage = safeStorage()
+    if (storage) writeCompanionEnabledPref(storage, enabled)
+  } catch { /* 存储不可写时仍在本页面生效。 */ }
+}
 
+// 新 K 线动效与账户数字动效互不影响；不随训练或录像保存。
+const KLINE_POP_MOTION_STORAGE_KEY = 'trainer_kline_pop_motion'
+export function readKlinePopMotionPref(storage: Pick<Storage, 'getItem'>): boolean {
+  return storage.getItem(KLINE_POP_MOTION_STORAGE_KEY) !== '0'
+}
+export function writeKlinePopMotionPref(storage: Pick<Storage, 'setItem'>, enabled: boolean): void {
+  storage.setItem(KLINE_POP_MOTION_STORAGE_KEY, enabled ? '1' : '0')
+}
+export const appKlinePopMotion = ref(readKlinePopMotionPref(safeStorage() ?? { getItem: () => null }))
+export function setKlinePopMotion(enabled: boolean): void {
+  appKlinePopMotion.value = enabled
+  try {
+    const storage = safeStorage()
+    if (storage) writeKlinePopMotionPref(storage, enabled)
+  } catch { /* 存储不可用时仍保留本次会话选择 */ }
+}
+
+// 小花猫动作与训练陪伴语录互不影响；关闭时由角色宿主立即撤销当前轨道。
+const KITTEN_MOTION_STORAGE_KEY = 'trainer_kitten_motion'
+export function readKittenMotionPref(storage: Pick<Storage, 'getItem'>): boolean {
+  return storage.getItem(KITTEN_MOTION_STORAGE_KEY) !== '0'
+}
+export function writeKittenMotionPref(storage: Pick<Storage, 'setItem'>, enabled: boolean): void {
+  storage.setItem(KITTEN_MOTION_STORAGE_KEY, enabled ? '1' : '0')
+}
+export const appKittenMotion = ref(readKittenMotionPref(safeStorage() ?? { getItem: () => null }))
+export function setKittenMotion(enabled: boolean): void {
+  appKittenMotion.value = enabled
+  try {
+    const storage = safeStorage()
+    if (storage) writeKittenMotionPref(storage, enabled)
+  } catch { /* 存储不可用时仍保留本次会话选择 */ }
+}
+// ===== TDX 数据目录：查看 / 校验 / 保存并连接 =====
+// 顶栏与设置共用 runTdxApplyFlow。桌面版返回 applied；老启动器可能仍需重启服务。
+// PUT tdx-path 只保存，保留给旧客户端。
 export function fetchTdxPathSettings(): Promise<TdxPathSettingsView> {
   return request('/api/settings/tdx-path')
 }
@@ -251,7 +298,7 @@ export function validateTdxPath(root: string): Promise<{ check: TdxCandidateChec
 export const TDX_APPLY_POLL_ATTEMPTS = 120
 export const TDX_APPLY_POLL_INTERVAL_MS = 700
 
-/** 受控重启编排的 IO 注入点（调用方传 api.ts 的 saveSetupChoice/applySetupChoice/fetchRestartStatus） */
+/** 即时连接及旧启动器重启编排的 IO 注入点（调用方传 api.ts 的 saveSetupChoice/applySetupChoice/fetchRestartStatus） */
 export interface TdxApplyFlowHooks {
   saveChoice(root: string): Promise<{ applied?: boolean; apply: { available: boolean; reason?: string } }>
   applyChoice(root: string, attemptId: string): Promise<unknown>
@@ -268,8 +315,8 @@ export type TdxApplyFlowOutcome =
   | { kind: 'error'; message: string }
 
 /**
- * 设置分栏保存→受控重启→轮询生效的编排（与向导 saveAndApplyWizard 同语义）：
- * 保存不可受理（手动/开发运行、显式来源、活动训练）→ saved-only 带原因；
+ * 桌面与隔离预览即时生效 → ready；桌面在训时拒绝保存 → error；
+ * 仅保存未生效（普通开发运行、显式来源等）→ saved-only 带原因；
  * 受理后轮询 restart-status：done+ready → ready；done 非 ready → restart-failed
  * （监管进程已回滚保存的选择，原因透传供 UI 呈现）；120 轮无终态 → timeout；
  * 任一请求异常 → error（保存失败时服务端保留旧选择）。status 拉取瞬时失败
@@ -278,7 +325,7 @@ export type TdxApplyFlowOutcome =
 export async function runTdxApplyFlow(root: string, hooks: TdxApplyFlowHooks): Promise<TdxApplyFlowOutcome> {
   try {
     const saved = await hooks.saveChoice(root)
-    // Hot-switch previews apply the directory in the running server; no restart to poll.
+    // Electron 和隔离预览可直接生效；旧启动器才需要等待重启。
     if (saved.applied) return { kind: 'ready' }
     if (!saved.apply.available) return { kind: 'saved-only', reason: saved.apply.reason }
     await hooks.applyChoice(root, hooks.newAttemptId())
@@ -328,4 +375,21 @@ export function putDataDir(dataDir: string): Promise<DataDirSaveResult> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ dataDir }),
   })
+}
+
+// 不合并旧语录/动画偏好；不领养也必须能使用独立反馈入口。
+export const petChoice = ref<PetChoice>(loadPet(safeStorage()))
+export const currentPet = computed(() => petChoice.value === 'off' ? null : petChoice.value)
+export function setPet(choice: NonNullable<PetChoice>): void {
+  petChoice.value = choice
+  storePet(safeStorage(), choice)
+}
+const GAZE_KEY = 'trainer_kitten_gaze'
+function readGaze(): boolean {
+  try { return safeStorage()?.getItem(GAZE_KEY) !== '0' } catch { return true }
+}
+export const appKittenGaze = ref(readGaze())
+export function setKittenGaze(enabled: boolean): void {
+  appKittenGaze.value = enabled
+  try { safeStorage()?.setItem(GAZE_KEY, enabled ? '1' : '0') } catch { /* 会话内生效 */ }
 }

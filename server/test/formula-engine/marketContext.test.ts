@@ -14,12 +14,13 @@ import { loadPrivateCorpus, privateCorpusConfigPath } from '../support/privateCo
 //   · FINANCE(3)＝品种类型，按代码前缀派生常数序列（60/00→1 沪深主板——工作区
 //     既有口径冻结；688/689→科创板、300/301→创业板、8/4/92 前缀→北交所——具体
 //     返回值速查表无记载，按任务卡授权以 proposed_default 实现：创业板=2、科创板=3、
-//     北交所=4，均可经 <>1 剔除）；其他 FINANCE 编号＝显式未实现人话错误。
+//     北交所=4，均可经 <>1 剔除）；本机财务快照已核对的编号按注入的数据源取值，
+//     其余 FINANCE 编号＝显式未实现人话错误。
 //   · NAMELIKE(s)/CODELIKE(s)＝名称/代码前缀匹配，布尔常数序列。
-//   · HYBLOCK＝所属行业名（字符串常数）；无行业数据＝人话错误。
+//   · HYBLOCK＝所属行业名（字符串常数）；无行业数据＝该行留空并按行说明原因。
 //   · HY_INDEXC/V/A（含 O/H/L）＝行业指数序列，按股票日线日期对齐：指数缺该日
 //     →NaN（比较为假不崩溃，与跨周期 warmup NaN 同语义）。
-//   · 未注入 StockContext 而调用上下文函数＝人话运行时错误。
+//   · 未注入 StockContext 而调用上下文函数＝该行留空并按行说明原因（V14-FORMULA-CTX-01 起不再整条报错）。
 
 // 私有语料的目录与文件名来自本机配置（不入库）；缺失时相关用例醒目跳过。
 const privateCorpus = loadPrivateCorpus()
@@ -96,19 +97,38 @@ describe('M9-03 market context functions', () => {
     }
   })
 
-  it('raises human readable error for unsupported FINANCE argument numbers', () => {
-    for (const source of ['T1:FINANCE(1);', 'T1:FINANCE(33);', 'T1:FINANCE(0);']) {
-      expect(() =>
-        engine.evaluate(source, bars, { stockContext: contextOf({}) }),
-        `${source} 应报未实现人话错误`).toThrow(/FINANCE.*仅.*3|仅实现.*3|未实现/)
+  it('leaves unsupported FINANCE argument numbers empty with a per-line note', () => {
+    // V14-FORMULA-10：本机取不到的编号不再让整条公式失败——整行留空（NaN）并按行提示。
+    for (const source of ['T1:FINANCE(0);', 'T1:FINANCE(4);', 'T1:FINANCE(14);', 'T1:FINANCE(16);', 'T1:FINANCE(99);', 'T1:FINANCE(102);']) {
+      const id = /FINANCE\((\d+)\)/.exec(source)?.[1]
+      const result = engine.evaluate(source, bars, { stockContext: contextOf({}) })
+      expect(result.outputs[0].data.every(value => Number.isNaN(value)), `${source} 应整行留空`).toBe(true)
+      expect(result.unsupported?.map(item => item.name), source).toEqual([`FINANCE(${id})`])
+      expect(result.unsupported?.[0].reason, source).toMatch(/未实现/)
     }
   })
 
-  it('raises human readable error for unrecognized code prefix', () => {
-    // 200011＝深市 B 股，不属四类前缀家族——不得返回假值
-    expect(() =>
-      engine.evaluate('T1:FINANCE(3);', bars, { stockContext: contextOf({ code: '200011' }) }),
-    ).toThrow(/前缀|品种类型/)
+  it('reports implemented FINANCE numbers as needing the local finance source instead of unimplemented', () => {
+    // 本机财务快照已核对的编号：没有注入数据源时必须按行提示「需要注入」，
+    // 不得当成未实现，也不得返回假值（V14-FORMULA-10 起按行提示并整行留空，不再整式报错）。
+    for (const source of ['T1:FINANCE(1);', 'T1:FINANCE(33);']) {
+      const id = /FINANCE\((\d+)\)/.exec(source)?.[1]
+      const result = engine.evaluate(source, bars, { stockContext: contextOf({}) })
+      expect(result.outputs[0].data.every(value => Number.isNaN(value)), `${source} 应整行留空`).toBe(true)
+      expect(result.unsupported?.map(item => item.name), source).toEqual([`FINANCE(${id})`])
+      expect(result.unsupported?.[0].reason, source).toContain('需要注入本机财务数据源')
+      expect(result.unsupported?.[0].reason, source).not.toMatch(/未实现/)
+    }
+  })
+
+  it('leaves FINANCE(3) empty with a per-line note for an unrecognized code prefix', () => {
+    // 200011＝深市 B 股，不属四类前缀家族——不得返回假值；
+    // V14-FORMULA-CTX-01 起按行留空（整段 NaN）并按行说明原因，其余语句照常求值。
+    const result = engine.evaluate('T1:FINANCE(3);', bars, { stockContext: contextOf({ code: '200011' }) })
+    expect(result.outputs[0].data.every(value => Number.isNaN(value)), '不属四类前缀家族应整行留空').toBe(true)
+    expect(result.unsupported?.map(item => item.name)).toEqual(['T1'])
+    expect(result.unsupported?.[0].kind).toBe('runtime')
+    expect(result.unsupported?.[0].reason).toMatch(/前缀|品种类型/)
   })
 
   // ---------- MC-NAME-CODE-LIKE：名称/代码前缀匹配真值表 ----------
@@ -202,10 +222,12 @@ describe('M9-03 market context functions', () => {
     ).not.toThrow()
   })
 
-  it('raises human readable error when HYBLOCK has no industry data', () => {
-    expect(() => engine.evaluate('X:=HYBLOCK;', bars, { stockContext: contextOf({ industry: null }) })).toThrow(
-      /HYBLOCK|行业/,
-    )
+  it('leaves HYBLOCK empty with a per-line note when there is no industry data', () => {
+    const result = engine.evaluate('X:=HYBLOCK;', bars, { stockContext: contextOf({ industry: null }) })
+    expect((result.variables.X as number[] | undefined)?.every(value => Number.isNaN(value)), '无行业数据不得返回假值').toBe(true)
+    expect(result.unsupported?.map(item => item.name)).toEqual(['X'])
+    expect(result.unsupported?.[0].kind).toBe('runtime')
+    expect(result.unsupported?.[0].reason).toMatch(/HYBLOCK|行业/)
   })
 
   it('supports region concept style block name functions for corpus block replay', () => {
@@ -215,10 +237,14 @@ describe('M9-03 market context functions', () => {
       { stockContext: contextOf({}) },
     )
     expect(result.drawings[0].text).toBe('酿酒浙江白酒百元股')
-    // 上下文未提供地域名 → 人话错误（不得静默返回假值）
+    // 上下文未提供地域名 → 该行留空并按行说明原因（不得静默返回假值）
     const partial = { ...contextOf({}) } as StockContext
     delete (partial as { regionName?: string }).regionName
-    expect(() => engine.evaluate('X:=DYBLOCK;', bars, { stockContext: partial })).toThrow(/DYBLOCK/)
+    const missing = engine.evaluate('X:=DYBLOCK;', bars, { stockContext: partial })
+    expect((missing.variables.X as number[] | undefined)?.every(value => Number.isNaN(value)), '缺地域名不得返回假值').toBe(true)
+    expect(missing.unsupported?.map(item => item.name)).toEqual(['X'])
+    expect(missing.unsupported?.[0].kind).toBe('runtime')
+    expect(missing.unsupported?.[0].reason).toMatch(/DYBLOCK/)
   })
 
   // ---------- MC-HY-INDEX-SERIES：日期对齐手算样例（含缺失日 NaN） ----------
@@ -255,15 +281,17 @@ describe('M9-03 market context functions', () => {
     expect(result.outputs[0].data).toEqual(Array(bars.length).fill(NaN))
   })
 
-  it('raises human readable error when industry index bars are missing', () => {
-    expect(() => engine.evaluate('IC:HY_INDEXC;', bars, { stockContext: contextOf({ industryIndexBars: undefined }) })).toThrow(
-      /HY_INDEXC|行业指数/,
-    )
+  it('leaves the industry index line empty with a per-line note when index bars are missing', () => {
+    const result = engine.evaluate('IC:HY_INDEXC;', bars, { stockContext: contextOf({ industryIndexBars: undefined }) })
+    expect(result.outputs[0].data.every(value => Number.isNaN(value)), '缺行业指数日线应整行留空').toBe(true)
+    expect(result.unsupported?.map(item => item.name)).toEqual(['IC'])
+    expect(result.unsupported?.[0].kind).toBe('runtime')
+    expect(result.unsupported?.[0].reason).toMatch(/HY_INDEXC|行业指数/)
   })
 
-  // ---------- MC-PROVIDER-INJECT：未注入上下文＝人话错误 ----------
+  // ---------- MC-PROVIDER-INJECT：未注入上下文＝该行留空并按行说明原因 ----------
 
-  it('raises human readable errors when context functions lack injected StockContext', () => {
+  it('leaves context function lines empty with a per-line note when no StockContext is injected', () => {
     for (const source of [
       'X:=FINANCE(3);',
       "X:=NAMELIKE('ST');",
@@ -273,7 +301,11 @@ describe('M9-03 market context functions', () => {
       'X:=HY_INDEXV;',
       'X:=HY_INDEXA;',
     ]) {
-      expect(() => engine.evaluate(source, bars), `${source} 未注入上下文应报人话错误`).toThrow(/StockContext|上下文/)
+      const result = engine.evaluate(source, bars)
+      expect((result.variables.X as number[] | undefined)?.every(value => Number.isNaN(value)), `${source} 未注入上下文不得返回假值`).toBe(true)
+      expect(result.unsupported?.map(item => item.name), source).toEqual(['X'])
+      expect(result.unsupported?.[0].kind, source).toBe('runtime')
+      expect(result.unsupported?.[0].reason, source).toMatch(/StockContext|上下文/)
     }
   })
 })

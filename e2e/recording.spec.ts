@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { CompactReader } from '../web/src/recording/compactCodec'
 import { readRecordingArtifact } from './recording-file'
-import { startTrainingFromForm, settleThroughConfirmation } from './training-flow'
+import { startTrainingFromForm, settleThroughConfirmation, commonDrawingToolbar } from './training-flow'
 import { evidencePath } from './runtime'
 
 test('录制上下文准备期间不会漏掉第一笔交易', async ({ page }) => {
@@ -81,7 +81,7 @@ await page.locator(".suggestions button").first().click()
   await page.getByRole('tab', { name: '日K', exact: true }).click()
   await expect(page.locator('.timeframe-tabs [aria-selected="true"]')).toHaveText('日K')
   await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()
-  await page.locator('.draw-toolbar').getByRole('button', { name: '线段', exact: true }).click()
+  await commonDrawingToolbar(page).getByRole('button', { name: '线段', exact: true }).click()
   const host = await page.locator('.chart-host').boundingBox()
   await page.mouse.click(host!.x + host!.width * .35, host!.y + 140)
   await page.waitForTimeout(550)

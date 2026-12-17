@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, ChevronDown, Download, EllipsisVertical, FolderPlus, Plus, Star, Trash2, Upload } from 'lucide-vue-next'
+import { ArrowLeft, ChevronDown, Download, EllipsisVertical, FolderPlus, Plus, Star, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import { fetchTrainingSnapshot } from '../api'
+import { displayError } from '../errorText'
+import { showToast } from '../toast'
 import { bulkImportRecordingFiles, exportRecordingBundleFile, isRecordingBundleFile } from '../recording/bundle'
 import {
   assignToCollection,
@@ -13,6 +15,7 @@ import {
   listCollections,
   listRecordingLibrary,
   loadLibraryRecording,
+  loadRawLibraryRecording,
   removeCollection,
   renameCollection,
   toggleCollectionStar,
@@ -22,6 +25,8 @@ import { FAVORITES_COLLECTION_ID } from '../recording/collectionTypes'
 import type { CollectionsManifest, RecordingCollection } from '../recording/collectionTypes'
 import type { CompactRecordingFile } from '../recording/compactTypes'
 import type { RecordingLibraryItem, RecordingSource } from '../recording/recordingRepository'
+import { repairRecording } from '../recording/repair'
+import { writeRecordingFile } from '../recording/recordingFile'
 import ArchivePopover from './collections/ArchivePopover.vue'
 import ChipMenu from './collections/ChipMenu.vue'
 
@@ -31,7 +36,13 @@ const props = withDefaults(defineProps<{
   initializing?: boolean
   error?: string
   activeSessionIds?: string[]
-}>(), { busy: false, initializing: false, error: '', activeSessionIds: () => [] })
+  /**
+   * 打不开的那份录像（V14-ABANDON-FIX-01 P1-2）：由 App 在打开失败时指名，本页据此提供
+   * 「修复后导出」——只丢弃坐标系冲突的末尾检查点，其余内容保留；修好的文件另存为新下载，
+   * 不改写库内原件。
+   */
+  repairItem?: RecordingLibraryItem | null
+}>(), { busy: false, initializing: false, error: '', activeSessionIds: () => [], repairItem: null })
 
 // RF-05：随机模式录像要在录像库可见「随机模式」tag 与真实标的。标注按 trainingKey 前缀
 // （＝训练 id）经 GET /api/trainings/:id 读取训练快照派生，best-effort——训练已删除或服务
@@ -57,6 +68,8 @@ const emit = defineEmits<{
   import: [file: File]
   remove: [sessionId: string]
   clear: [source: RecordingSource]
+  /** 修复后导出完成：父页面清掉打开失败的提示与修复目标 */
+  repaired: []
   close: []
 }>()
 
@@ -131,7 +144,7 @@ async function refreshCollections(): Promise<void> {
     membershipsBy.value = await withNamespaceRetry(() => collectionMembershipsFor(displayItems.value.map(rowKey)))
     collectionsError.value = ''
   } catch (error) {
-    collectionsError.value = error instanceof Error ? error.message : '收藏目录加载失败'
+    collectionsError.value = displayError(error, '收藏目录加载失败')
   } finally {
     collectionBusy.value = false
     if (collectionsRefreshQueued) { collectionsRefreshQueued = false; void refreshCollections() }
@@ -143,7 +156,7 @@ async function runCollectionAction(action: () => Promise<unknown>): Promise<bool
     await refreshCollections()
     return true
   } catch (error) {
-    collectionsError.value = error instanceof Error ? error.message : '收藏目录操作失败'
+    collectionsError.value = displayError(error, '收藏目录操作失败')
     await refreshCollections()
     return false
   }
@@ -204,7 +217,7 @@ async function applyArchiveToggle(collectionId: string, recordingKeys: string[],
     return { ok: true }
   } catch (error) {
     await refreshCollections() // 失败以存储真实态回正（弹层本地勾选态另做显式回退）
-    return { ok: false, message: error instanceof Error ? error.message : '收藏目录操作失败' }
+    return { ok: false, message: displayError(error, '收藏目录操作失败') }
   }
 }
 async function applyCreateAndAssign(name: string, recordingKeys: string[]): Promise<{ ok: boolean; message?: string; collectionId?: string }> {
@@ -215,7 +228,7 @@ async function applyCreateAndAssign(name: string, recordingKeys: string[]): Prom
     return { ok: true, collectionId: created.id }
   } catch (error) {
     await refreshCollections() // 新建成功但加入失败时目录条也要如实呈现已建目录
-    return { ok: false, message: error instanceof Error ? error.message : '新建目录失败' }
+    return { ok: false, message: displayError(error, '新建目录失败') }
   }
 }
 
@@ -261,7 +274,7 @@ async function submitCollectionForm(): Promise<void> {
     collectionForm.value = null
     await refreshCollections()
   } catch (error) {
-    collectionForm.value = { ...form, error: error instanceof Error ? error.message : String(error) }
+    collectionForm.value = { ...form, error: displayError(error, '目录操作失败') }
   }
 }
 const pendingCollectionRemoval = ref<RecordingCollection | null>(null)
@@ -276,7 +289,7 @@ async function doRemoveCollection(id: string): Promise<void> {
     if (selectedCollectionId.value === id) selectedCollectionId.value = null
     await refreshCollections()
   } catch (error) {
-    collectionsError.value = error instanceof Error ? error.message : '删除目录失败'
+    collectionsError.value = displayError(error, '删除目录失败')
   }
 }
 
@@ -304,7 +317,7 @@ async function exportAll(): Promise<void> {
     try {
       manifest = await withNamespaceRetry(exportCollectionsManifest)
     } catch (error) {
-      structureNote = `（未包含收藏结构：${error instanceof Error ? error.message : String(error)}）`
+      structureNote = `（未包含收藏结构：${displayError(error, '未知错误')}）`
     }
     const blob = await exportRecordingBundleFile(files, new Date(), manifest)
     const url = URL.createObjectURL(blob)
@@ -313,9 +326,47 @@ async function exportAll(): Promise<void> {
     anchor.download = `训练录像库-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 13).replace('T', '')}.trainer-recordings.json`
     anchor.click()
     URL.revokeObjectURL(url)
-    bulkNotice.value = `已导出 ${files.length} 份录像为合并包文件${structureNote}`
+    showToast(`已导出 ${files.length} 份录像`)
+    if (structureNote.startsWith('（未包含')) {
+      bulkNotice.value = `已导出 ${files.length} 份录像为合并包文件${structureNote}`
+      bulkNoticeIsError.value = true
+    } else {
+      bulkNotice.value = ''
+      bulkNoticeIsError.value = false
+    }
   } catch (error) {
-    bulkNotice.value = error instanceof Error ? error.message : '无法导出录像库'
+    bulkNotice.value = displayError(error, '无法导出录像库')
+    bulkNoticeIsError.value = true
+  } finally { bulkBusy.value = false }
+}
+/**
+ * 修复后导出（V14-ABANDON-FIX-01 P1-2）：读取库内原件 → 只丢末尾坐标冲突检查点 →
+ * 校验通过才下载。库内原件不动，避免把裁剪后的文件写回同一会话。
+ */
+async function repairExport(): Promise<void> {
+  const item = props.repairItem
+  if (!item || bulkBusy.value) return
+  bulkBusy.value = true
+  bulkNotice.value = ''
+  bulkNoticeIsError.value = false
+  try {
+    const raw = await withNamespaceRetry(() => loadRawLibraryRecording(item))
+    if (!raw) throw new Error('本机找不到这份录像的原始数据')
+    const report = repairRecording(raw)
+    if (!report.file) throw new Error(`无法自动修复：${report.remaining.join('；') || '没有可裁剪的坐标冲突'}`)
+    const blob = await writeRecordingFile(report.file, true)
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `训练录制-${report.file.sessionId}-修复.trainer-session.json.gz`
+    anchor.click()
+    URL.revokeObjectURL(url)
+    bulkNotice.value = report.repaired
+      ? `已修复并导出：丢弃 ${report.droppedIds.length} 个坐标冲突的末尾检查点，其余内容保留`
+      : '这份录像无需修复，已按原样导出'
+    emit('repaired')
+  } catch (error) {
+    bulkNotice.value = displayError(error, '无法修复这份录像')
     bulkNoticeIsError.value = true
   } finally { bulkBusy.value = false }
 }
@@ -377,14 +428,14 @@ const onImport = async (event: Event) => {
         notice += `；${summaries.join('；')}`
         await refreshCollections()
       } catch (error) {
-        notice += `；收藏目录合并失败：${error instanceof Error ? error.message : String(error)}`
+        notice += `；收藏目录合并失败：${displayError(error, '未知错误')}`
         mergeFailed = true
       }
     }
     bulkNotice.value = notice
     bulkNoticeIsError.value = outcome.failed.length > 0 || mergeFailed
   } catch (error) {
-    bulkNotice.value = error instanceof Error ? error.message : '无法批量导入录像'
+    bulkNotice.value = displayError(error, '无法批量导入录像')
     bulkNoticeIsError.value = true
   } finally { bulkBusy.value = false }
 }
@@ -406,10 +457,13 @@ const formatDate = (value: string) => new Date(value).toLocaleString()
         <input type="file" accept=".json,.gz,.trainer-session" aria-label="导入录制" multiple :disabled="busy || bulkBusy" @change="onImport" />
       </label>
       <button type="button" class="recording-import" :disabled="busy || bulkBusy || !displayItems.length" @click="exportAll"><Download :size="15" />全部导出</button>
+      <!-- V14-ABANDON-FIX-01（P1-2）：打不开的录像给一条修复后导出的出口 -->
+      <button v-if="repairItem" type="button" class="recording-import" :disabled="busy || bulkBusy" @click="repairExport"><Wrench :size="15" />修复后导出</button>
       <span v-if="initializing" role="status">正在准备录像库，就绪后可导入与管理录像…</span>
       <span v-else-if="busy || bulkBusy" role="status">正在处理录像…</span>
       <p v-if="bulkNotice" :class="bulkNoticeIsError ? 'error-text' : ''" :role="bulkNoticeIsError ? 'alert' : 'status'">{{ bulkNotice }}</p>
       <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+      <p v-if="repairItem && !bulkNotice" class="recording-repair-hint" role="status">这份录像的末尾检查点与训练截止日冲突，可直接打开不了；「修复后导出」只丢弃冲突的末尾检查点，其余内容保留。</p>
     </div>
 
     <nav class="recording-collections-bar" aria-label="收藏目录">
@@ -457,7 +511,7 @@ const formatDate = (value: string) => new Date(value).toLocaleString()
           <li v-for="item in localItems" :key="item.sessionId" class="recording-history-item">
             <input type="checkbox" class="recording-select-checkbox" :class="{ 'recording-select-on': batchColumns.local.on }" :aria-label="`选择录像 ${formatDate(item.createdAt)}`" :checked="batchColumns.local.keys.has(rowKey(item))" @change="toggleSelect('local', item, $event)" />
             <button type="button" class="recording-star icon-button" :disabled="busy" :aria-pressed="isStarred(item)" :aria-label="isStarred(item) ? '移出收藏' : '加入收藏'" :title="isStarred(item) ? '移出收藏' : '加入收藏'" @click="toggleStar(item)"><Star :size="15" aria-hidden="true" :fill="isStarred(item) ? 'currentColor' : 'none'" /></button>
-            <button type="button" class="recording-history-open" @click="emit('replay', item.sessionId)">
+            <button type="button" class="recording-history-open" data-tour="replay-play" @click="emit('replay', item.sessionId)">
               <strong>{{ formatDate(item.createdAt) }}</strong>
               <span>
                 <em v-if="briefs[item.trainingKey ?? '']?.stock" class="recording-item-brief">{{ briefs[item.trainingKey ?? '']?.stock }}</em>
@@ -551,6 +605,8 @@ const formatDate = (value: string) => new Date(value).toLocaleString()
 .recording-library-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 24px 0; }
 .recording-import, .icon-text-button { display: inline-flex; align-items: center; gap: 7px; }
 .recording-import { position: relative; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 5px; padding: 8px 12px; color: inherit; cursor: pointer; }
+/* V14-ABANDON-FIX-01（P1-2）：修复入口的说明；不抢错误行（.error-text）的位置 */
+.recording-repair-hint { flex-basis: 100%; margin: 0; font-size: var(--font-size-sm); line-height: 1.6; color: var(--text-secondary, #51637a); }
 .recording-import input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .recording-import:focus-within { outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: 3px; }
 .icon-button { display: inline-grid; place-items: center; min-width: 30px; min-height: 30px; border: 0; border-radius:  5px; background: transparent; color: inherit; cursor: pointer; }

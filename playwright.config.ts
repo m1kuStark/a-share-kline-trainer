@@ -12,6 +12,9 @@ export default defineConfig({
   globalSetup: 'e2e/global-setup.ts',
   use: {
     baseURL: run?.baseURL,
+    // 日常档已选伙伴、看过引导。onboarding-handoff 和 companion-pick 单独用空档走首开。
+    storageState: run?.baseURL ? { cookies: [], origins: [{ origin: new URL(run.baseURL).origin,
+      localStorage: [{ name: 'trainer_companion_pet', value: 'watch' }, { name: 'trainer.onboarding.seen', value: '1' }] }] } : undefined,
     channel: 'msedge',
     viewport: { width: 1440, height: 900 },
     // 全量 journey 在 Windows 上逐动作 DOM trace 会滚成数百 MB 并反过来拖慢/卡住长测；

@@ -1,32 +1,60 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { getActiveConfirm, subscribeConfirm, type ConfirmRequest } from './confirm'
 import {
   applySetupChoice, cancelLifecycleExit, confirmLifecycleExit, createLifecycleSession, fetchActiveTraining,
+  releaseLifecycleSession,
   fetchEnv, fetchLifecycleStatus, fetchRestartStatus, heartbeatLifecycle,
   inspectSetupRoot, requestLifecycleExit, saveSetupChoice, selectSetupDirectory,
 } from './api'
-import type { LifecyclePendingExit, LifecycleSessionView, TrainingSnapshot } from './api'
+import type { LifecyclePendingExit, LifecycleRegistrationIdentity, LifecycleSessionView, TrainingSnapshot } from './api'
 import { applyThemeClass, theme, toggleTheme } from './theme'
-import { cancelDataWatchers, checkDataStatus, dataRefreshError, dataStatus, dataUpdating, onDataActive, refreshDataNow, startStatusTicker, stopStatusTicker } from './dataStatus'
+import { detectUpdateChannel, versionLabel } from './updateFlow'
+import { entriesUpTo, readSeenVersion, shouldAutoShowWhatsNew, visiblePending, writeSeenVersion, type WhatsNewEntry } from './whatsNew'
+import { WHATS_NEW_ENTRIES } from './whats-new'
+import { resolveLifecycleWindowIdentity, writeStoredLifecycleWindowKey, type LifecycleWindowIdentity } from './lifecycleIdentity'
+import { cancelDataWatchers, checkDataStatus, dataSourceRevision, scanConnectedDirectory, dataRefreshError, dataStatus, dataUpdating, onDataActive, refreshDataNow, startStatusTicker, stopStatusTicker } from './dataStatus'
 import { attentionHint } from './dataSourcePresentation'
 import { closeTrainingSettings, openTrainingSettings, trainingSettingsOpen } from './settingsPanel'
-import { closeFormulaStudio, dismissFormulaStudio, formulaStudioInitialId, formulaStudioOpen, openFormulaStudio } from './formulaStudioPanel'
+import {
+  FORMULA_STUDIO_TRAINING_LOCK_NOTICE, closeFormulaStudio, dismissFormulaStudio, dismissFormulaStudioNotice, formulaStudioInitialId, formulaStudioLocked,
+  formulaStudioNotice, formulaStudioOpen, openFormulaStudio, setFormulaStudioLocked,
+} from './formulaStudioPanel'
 // MIG-INLINE-01 内置迁移向导开关（首启询问/设置页入口共用）
 const migrationWizardOpen = ref(false)
+function closeMigrationWizard(): void { migrationWizardOpen.value = false; tryStartOnboarding() }
 function onMigrationCompleted(): void {
   migrationWizardOpen.value = false
+  onboardingMigrationCompleted.value = true
+  onboardingSeen.value = true
+  writeOnboardingSeen(onboardingStorage())
+  onboardingDecisionReady.value = true
   void checkDataStatus({ force: true })
 }
 import type { DesktopUpdatesApi } from './updateFlow'
-import { ChartCandlestick, History as HistoryIcon, Moon, Power, Settings, Sigma, Sun, Trophy, Video } from 'lucide-vue-next'
+import { ArrowUpCircle, ChartCandlestick, History as HistoryIcon, Moon, Power, Settings, Sigma, Sun, Trophy, Video } from 'lucide-vue-next'
 import Launcher from './views/Launcher.vue'
 import Training from './views/Training.vue'
 import SessionReplay from './views/SessionReplay.vue'
 import History from './views/History.vue'
 import Rankings from './views/Rankings.vue'
 import TrainingSettings from './components/TrainingSettings.vue'
+import TipJar from './components/TipJar.vue'
+import UpdateProgressStrip from './components/UpdateProgressStrip.vue'
+import UpdateContentDialog from './components/UpdateContentDialog.vue'
+import { appCompanionEnabled, appKittenMotion, currentPet, petChoice, runTdxApplyFlow } from './appSettings'
+import CompanionPicker from './components/CompanionPicker.vue'
+import { canInvite, createPetVoice } from './companion/pets'
+import { GREETING_DELAY_MS, GREETING_SHOW_MS, QUOTE_SHOW_MS, startupGreeting, trainingLineDue, type CompanionBubble } from './companion'
+import { companionSampleSignature, nextTradeCursor } from './companion/sample'
+import { canPresentCompanion, COMPANION_SCENES, scoreCompanion, selectRecentTrade, type CompanionSceneId } from './companion/scoring'
 import FormulaStudio from './components/FormulaStudio.vue'
 import MigrationInlineWizard from './components/MigrationInlineWizard.vue'
+import WhatsNewDialog from './components/WhatsNewDialog.vue'
+import UsageHelpDialog from './components/UsageHelpDialog.vue'
+import OnboardingTour from './components/OnboardingTour.vue'
+import { defersWhatsNew, isOnboardingEligible, isVeteranUser, readOnboardingSeen, resolveFirstStepIndex, trainingKeyOf, writeOnboardingSeen, writeTourProgress, writeTrainingHints, type StorageLike } from './onboarding/onboardingState'
+import { tourMotion } from './onboarding/tourMotion'
 import RecordingLibrary from './components/RecordingLibrary.vue'
 import { configureRecordingNamespace, listRecordingLibrary, importRecording as saveImportedRecording, loadLibraryRecording, removeLibraryRecordings, clearRecordingSource } from './recording/recordingRepository'
 import type { RecordingLibraryItem, RecordingRemovalResult, RecordingSource } from './recording/recordingRepository'
@@ -35,9 +63,128 @@ import type { CompactRecordingFile } from './recording/compactTypes'
 
 type View = 'loading' | 'launcher' | 'training' | 'library' | 'replay' | 'history' | 'rankings'
 const view = ref<View>('loading')
+function onboardingStorage(): StorageLike | null { try { return window.localStorage } catch { return null } }
+const onboardingSeen = ref(readOnboardingSeen(onboardingStorage()))
+const onboardingStep = ref<1 | 2 | null>(null)
+// 引导页面不等于实操进度；只有真实开局才交接训练提示。
+const guideChapter = ref<'training' | 'formula'>('training')
+const guideStudio = ref<InstanceType<typeof FormulaStudio> | null>(null)
+const guideAdvance = ref(false)
+// Only a draft parked by chapter switching survives tour exit, never normal studio closes.
+const parkedGuideDraft = ref(false)
+// Release only after Vue reactivates the parked instance, not before KeepAlive looks it up.
+watch(formulaStudioOpen, visible => { if (visible) parkedGuideDraft.value = false }, { flush: 'post' })
+const introductionPage = ref<number | null>(null)
+const launcher = ref<InstanceType<typeof Launcher> | null>(null)
+const onboardingHistoryTotal = ref<number | null>(null)
+const onboardingHistoryChecked = ref(false)
+const onboardingRecordingsLoaded = ref(false)
+const onboardingRecordingCount = ref<number | null>(null)
+const onboardingMigrationCompleted = ref(false)
+const onboardingReplayIndex = ref<number | null>(null)
+const onboardingLauncherReady = ref(false)
+const onboardingDecisionReady = ref(false)
+const onboardingIdentityReady = ref(false)
+const onboardingConfirm = ref<ConfirmRequest | null>(getActiveConfirm())
+let onboardingFocusListener: (() => void) | null = null
+let onboardingConfirmUnsubscribe: (() => void) | null = null
 const trainingRef = ref<InstanceType<typeof Training> | null>(null)
 const libraryBusy = ref(false)
 const snapshot = ref<TrainingSnapshot | null>(null)
+
+const companion = ref<CompanionBubble | null>(null)
+const tipDialogOpen = ref(false), tipInteractionBusy = ref(false)
+const companionEnabled = computed(() => !!currentPet.value && appCompanionEnabled.value)
+const voice = computed(() => currentPet.value && createPetVoice(currentPet.value))
+const sample = computed(() => view.value === 'training' ? trainingRef.value?.companionSample : undefined)
+const sampleSignature = computed(() => companionSampleSignature(sample.value ?? null))
+let greetingTimer: number | undefined, bubbleTimer: number | undefined, bubbleId = 0
+let quoteSession: number | string | undefined, lastSampleSignature: string | null = null
+let lastTradeSeq: number | null = null, lastAccountShares: number | null = null
+let lastChatAt = -Infinity, quietAdvances = 0
+let lastAt = -Infinity, lastScene: CompanionSceneId | null = null, lastSceneAt = -Infinity, shown = 0
+function dismissCompanion(): void {
+  window.clearTimeout(greetingTimer); window.clearTimeout(bubbleTimer)
+  greetingTimer = bubbleTimer = undefined
+  companion.value = null
+}
+function showCompanion(kind: CompanionBubble['kind'], text: string, duration: number, expression: CompanionBubble['expression'] = 'neutral'): void {
+  dismissCompanion()
+  companion.value = { kind, text, id: ++bubbleId, expression }
+  bubbleTimer = window.setTimeout(dismissCompanion, duration)
+}
+function onCompanionAdvance(): void {
+  if (!voice.value || !companionEnabled.value || companionDialogOpen.value || tipInteractionBusy.value || document.hidden) return
+  if (companion.value && companion.value.kind !== 'greeting' && companion.value.kind !== 'training') return
+  const now = performance.now()
+  if (!trainingLineDue(now, Math.max(lastChatAt, lastAt), ++quietAdvances)) return
+  lastChatAt = now; quietAdvances = 0
+  showCompanion('training', voice.value('training'), 4800, 'calm')
+}
+function strokeCompanion(active: boolean): void {
+  if (!active) {
+    if (companion.value?.kind === 'stroke') dismissCompanion()
+  } else if (!companionDialogOpen.value && companionEnabled.value && voice.value) {
+    showCompanion('stroke', voice.value('stroke'), 2450, 'happy')
+  }
+}
+function patCompanion() {
+  if (!companionDialogOpen.value && companionEnabled.value && voice.value) {
+    showCompanion('pat', voice.value('pat'), 3950, 'happy')
+  }
+}
+onMounted(() => {
+  if (companionEnabled.value) greetingTimer = window.setTimeout(() => {
+    if (companionEnabled.value && voice.value && !companionDialogOpen.value && !tipInteractionBusy.value) {
+      showCompanion('greeting', startupGreeting(new Date().getHours(), [voice.value('greeting')], () => 0), GREETING_SHOW_MS,
+        Math.random() < .5 ? 'neutral' : 'happy')
+    }
+  }, GREETING_DELAY_MS)
+})
+onUnmounted(dismissCompanion)
+watch([currentPet, appCompanionEnabled], dismissCompanion, { flush: 'sync' })
+watch(view, (current, previous) => {
+  // Keep the startup greeting through the initial loading-to-launcher transition.
+  if (previous === 'loading') return
+  if (current !== 'training') dismissCompanion()
+})
+watch([sampleSignature, companionEnabled], ([signature, enabled]) => {
+  if (!signature) return
+  const value = sample.value
+  if (!value) return
+  const changed = signature !== lastSampleSignature
+  const newSession = value.id !== quoteSession
+  if (newSession) {
+    lastChatAt = -Infinity; quietAdvances = 0
+    quoteSession = value.id; lastAt = -Infinity; lastScene = null; lastSceneAt = -Infinity; shown = 0
+    lastTradeSeq = nextTradeCursor(value.trades)
+    lastAccountShares = value.account?.shares ?? null
+    lastSampleSignature = signature
+    // 首次挂载在训局时也保留启动问候；换局只撤掉上一局的互动和训练语录。
+    if (companion.value && companion.value.kind !== 'greeting') dismissCompanion()
+    return
+  }
+  if (!changed) { if (!enabled) dismissCompanion(); return }
+  const now = performance.now()
+  const recentTrade = selectRecentTrade(value.trades, lastTradeSeq, lastAccountShares, now)
+  lastSampleSignature = signature
+  lastTradeSeq = nextTradeCursor(value.trades)
+  lastAccountShares = value.account?.shares ?? null
+  if (!enabled) { dismissCompanion(); return }
+  if (!value.running) {
+    dismissCompanion()
+    return
+  }
+  const result = scoreCompanion({ ...value, recentTrade, now })
+  if (!canPresentCompanion(result, { enabled, trainingRunning: value.running, dialogOpen: companionDialogOpen.value,
+    hovering: tipInteractionBusy.value || companion.value?.kind === 'pat', now, lastAt, lastScene, lastSceneAt, shown })) return
+  const scene = COMPANION_SCENES.find(item => item.id === result.hitScene)!
+  const text = voice.value?.(scene.id)
+  if (!text) return
+  lastAt = now; quietAdvances = 0; lastScene = scene.id; lastSceneAt = now; shown++
+  // 保留默认不限次数；测试/未来产品配置可传显式 maxPerSession。
+  showCompanion('companion', text, QUOTE_SHOW_MS, scene.expression)
+}, { flush: 'post' })
 const env = ref<Awaited<ReturnType<typeof fetchEnv>> | null>(null)
 const envError = ref('')
 const recordingOptions = ref<{ enabled: boolean; params?: Record<string, unknown> }>({ enabled: true })
@@ -48,6 +195,10 @@ const replayReturnView = ref<'library' | 'history'>('library')
 const historyReplayError = ref('')
 const recentRecordings = ref<RecordingLibraryItem[]>([])
 const recordingError = ref('')
+/** 结束训练时的非阻断保存提示（P0-2）：页面已回到首页，仍要如实交代一次 */
+const trainingEndNotice = ref('')
+/** 打不开的那份录像（P1-2）：录像库据此提供「修复后导出」 */
+const recordingRepairItem = shallowRef<RecordingLibraryItem | null>(null)
 const recordingBusy = ref(false)
 const recordingNamespaceReady = ref(false)
 let recordingLoadVersion = 0
@@ -64,15 +215,24 @@ async function loadRecordings(): Promise<void> {
   try {
     if (!recordingNamespaceReady.value) {
       await reloadEnv()
-      if (!recordingNamespaceReady.value) return
+      if (!recordingNamespaceReady.value) {
+        if (!onboardingRecordingsLoaded.value) { onboardingRecordingCount.value = 0; onboardingRecordingsLoaded.value = true }
+        return
+      }
     }
     const items = await listRecordingLibrary()
     if (version === recordingLoadVersion) {
       recentRecordings.value = items
       recordingError.value = ''
+      if (!onboardingRecordingsLoaded.value) { onboardingRecordingCount.value = items.length; onboardingRecordingsLoaded.value = true }
     }
   }
-  catch (error) { if (version === recordingLoadVersion) recordingError.value = error instanceof Error ? error.message : '无法读取录像库' }
+  catch (error) {
+    if (version === recordingLoadVersion) {
+      recordingError.value = error instanceof Error ? error.message : '无法读取录像库'
+      if (!onboardingRecordingsLoaded.value) { onboardingRecordingCount.value = 0; onboardingRecordingsLoaded.value = true }
+    }
+  }
 }
 watch(view, value => {
   if (recordingNamespaceReady.value && (value === 'launcher' || value === 'library')) void loadRecordings()
@@ -91,7 +251,10 @@ async function showLibrary(): Promise<void> {
   try {
     if (!recordingNamespaceReady.value) {
       await reloadEnv()
-      if (!recordingNamespaceReady.value) return
+      if (!recordingNamespaceReady.value) {
+        if (!onboardingRecordingsLoaded.value) { onboardingRecordingCount.value = 0; onboardingRecordingsLoaded.value = true }
+        return
+      }
     }
     // The view watcher may have attempted the list before reloadEnv finished;
     // retry after namespace installation so the first library view is useful.
@@ -131,8 +294,26 @@ async function returnToTraining(): Promise<void> {
   await refresh()
 }
 async function onCreated(options: { enabled: boolean; params: Record<string, unknown> }): Promise<void> {
+  const onboardingHandoff = onboardingStep.value === 2
+  guideAdvance.value = onboardingHandoff && introductionPage.value === 2
+  onboardingReplayIndex.value = null
+  trainingEndNotice.value = ''
   recordingOptions.value = options
+  if (onboardingHandoff) {
+    writeOnboardingSeen(onboardingStorage())
+    onboardingSeen.value = true
+    writeTrainingHints(onboardingStorage(), 'pending')
+    introductionPage.value = null
+    onboardingStep.value = null
+    onboardingDecisionReady.value = true
+    autoWhatsNewConsidered.value = true
+  }
   await refresh()
+  if (onboardingHandoff && snapshot.value?.training.status === 'running') {
+    const trainingKey = trainingKeyOf(snapshot.value.training)
+    writeTourProgress(onboardingStorage(), { trainingKey, done: ['tdx-connect', 'launcher-form'], skipped: false })
+  }
+  if (recordingNamespaceReady.value) await loadRecordings()
 }
 async function importRecording(file: File): Promise<void> {
   if (recordingBusy.value) return
@@ -153,6 +334,7 @@ async function importRecording(file: File): Promise<void> {
 }
 async function openRecording(id: string, knownItem?: RecordingLibraryItem): Promise<void> {
   recordingError.value = ''
+  recordingRepairItem.value = null
   try {
     const item = knownItem ?? recentRecordings.value.find(row => row.sessionId === id)
     if (!item) throw new Error('找不到这份录像')
@@ -160,7 +342,17 @@ async function openRecording(id: string, knownItem?: RecordingLibraryItem): Prom
     if (!replay.value) throw new Error('找不到这份录像')
     navigationVersion++
     view.value = 'replay'
-  } catch (error) { recordingError.value = error instanceof Error ? error.message : '无法打开录制' }
+  } catch (error) {
+    recordingError.value = error instanceof Error ? error.message : '无法打开录制'
+    // V14-ABANDON-FIX-01（P1-2）：校验拒绝的录像不再只能干瞪眼——记下目标供录像库修复后导出。
+    recordingRepairItem.value = knownItem ?? recentRecordings.value.find(row => row.sessionId === id) ?? null
+  }
+}
+/** 修复后导出完成：清掉打开失败的提示，重新读一遍列表（库内原件未被改写） */
+function onRecordingRepaired(): void {
+  recordingError.value = ''
+  recordingRepairItem.value = null
+  void loadRecordings()
 }
 // REC-HIST-LINK：历史行的「播放录像」入口——复用 openRecording（直传已知条目不重查），
 // 关闭回放时返回历史页；打开失败经 historyReplayError 在历史页内呈现。
@@ -218,6 +410,7 @@ async function refresh(options: { preserveNavigation?: boolean } = {}): Promise<
       snapshot.value = result as TrainingSnapshot
       view.value = 'training'
     }
+    whatsNewTrainingReady.value = true
   } catch (error) {
     // A failed late refresh must obey the same navigation guard as a
     // successful response; otherwise a transient startup/network error can
@@ -247,8 +440,8 @@ const dataWidgetState = computed<'legacy' | 'ok' | 'running' | 'failed' | 'atten
   const status = dataStatus.value
   if (!status) return 'legacy'
   if (dataUpdating.value) return 'running'
-  if (status.state === 'failed' || status.lastResult?.outcome === 'failed') return 'failed'
   if (!status.tdx.available && !status.online.configured) return 'unavailable'
+  if (status.state === 'failed' || status.lastResult?.outcome === 'failed') return 'failed'
   const freshness = status.freshness
   if (!freshness) return 'legacy'
   if (freshness.state === 'current') return 'ok'
@@ -275,7 +468,7 @@ watch(dataWidgetState, state => {
 }, { immediate: true })
 
 // ===== 通达信连接：用户点击顶栏后直接选择目录并连接 =====
-// 不自动发现安装目录、不查询进程线索；选择器结果只做单目录校验，成功后保存并受控重启。
+// 不自动发现安装目录、不查询进程线索；只校验所选目录，桌面版保存后即时连接。
 const wizardBusy = ref(false)
 const wizardError = ref('')
 const wizardNote = ref('')
@@ -294,13 +487,17 @@ const portFallbackNote = computed(() => {
     + `如需固定端口，请在 trainer.config.json 设置 port。`
 })
 async function reloadEnv(): Promise<void> {
+  const revision = dataSourceRevision.value
   try {
     const next = await fetchEnv()
+    if (revision !== dataSourceRevision.value) return
     configureRecordingNamespace(next.recordingNamespace)
     recordingNamespaceReady.value = true
     env.value = next
     envError.value = ''
-  } catch (error) { envError.value = error instanceof Error ? error.message : '无法连接本地服务' }
+  } catch (error) {
+    if (revision === dataSourceRevision.value) envError.value = error instanceof Error ? error.message : '无法连接本地服务'
+  }
 }
 // SETUP-PASTE-01（Issue #8-B，用户 2026-11-07 拍板）：连接通达信弹层同时提供「手动输入/粘贴路径」
 // 与原生浏览两条入口；仍遵守 SETUP-01 边界（只校验用户确认的单个目录、不自动发现、保存前必须通过检查）。
@@ -309,7 +506,9 @@ const connectPathInput = ref('')
 const connectPathChecking = ref(false)
 const connectPathError = ref('')
 const connectPathNote = ref('')
+watch(connectPathInput, () => { wizardChosenRoot.value = '' }, { flush: 'sync' })
 function openWizard(): void {
+  wizardChosenRoot.value = ''
   wizardError.value = ''
   wizardNote.value = ''
   connectPathError.value = ''
@@ -327,6 +526,7 @@ async function checkConnectPath(): Promise<void> {
   const root = connectPathInput.value.trim()
   if (!root) { connectPathError.value = '请输入通达信安装根目录（包含 vipdoc 与 T0002）'; return }
   if (connectPathChecking.value || wizardBusy.value) return
+  wizardChosenRoot.value = ''
   connectPathChecking.value = true
   connectPathError.value = ''
   connectPathNote.value = ''
@@ -379,36 +579,30 @@ async function saveAndApplyWizard(): Promise<void> {
   const root = wizardChosenRoot.value
   if (!root || wizardBusy.value) return
   wizardBusy.value = true
+  wizardApplying.value = true
   wizardError.value = ''
   wizardNote.value = ''
   try {
-    const saved = await saveSetupChoice(root)
-    if (!saved.apply.available) {
-      wizardNote.value = `已保存选择。${saved.apply.reason ?? ''}`
+    const result = await runTdxApplyFlow(root, {
+      saveChoice: saveSetupChoice, applyChoice: applySetupChoice, fetchStatus: fetchRestartStatus,
+      wait: ms => new Promise(resolve => setTimeout(resolve, ms)), newAttemptId: () => crypto.randomUUID(),
+    })
+    if (result.kind === 'ready') {
+      await scanConnectedDirectory()
       await reloadEnv()
-      return
+      await checkDataStatus({ force: true, manual: true })
+      wizardNote.value = '已切换到新的通达信目录。'
+    } else if (result.kind === 'saved-only') {
+      wizardNote.value = `已保存选择。${result.reason ?? '尚未切换。'}`
+    } else if (result.kind === 'restart-failed') {
+      wizardError.value = result.reason ?? `重启未完成（${result.phase}），保存的选择已回滚`
+      await reloadEnv()
+    } else if (result.kind === 'timeout') {
+      wizardError.value = '重启确认超时：服务可能仍在切换，请稍后刷新页面查看连接状态'
+      await reloadEnv()
+    } else {
+      wizardError.value = result.message
     }
-    wizardApplying.value = true
-    await applySetupChoice(root, crypto.randomUUID())
-    // 受控重启轮询：端口与数据库不变；期间页面请求可能短暂失败，持续重试到终态
-    for (let attempt = 0; attempt < 120; attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 700))
-      let status: Awaited<ReturnType<typeof fetchRestartStatus>> | null = null
-      try { status = await fetchRestartStatus() } catch { status = null }
-      if (status?.done) {
-        if (status.phase === 'ready') {
-          wizardNote.value = '已切换到新的通达信目录。'
-          await reloadEnv()
-          await checkDataStatus({ force: true })
-        } else {
-          wizardError.value = status.reason ?? `重启未完成（${status.phase}），保存的选择已回滚`
-          await reloadEnv()
-        }
-        return
-      }
-    }
-    wizardError.value = '重启确认超时：服务可能仍在切换，请稍后刷新页面查看连接状态'
-    await reloadEnv()
   } catch (error) {
     wizardError.value = error instanceof Error ? error.message : '保存或生效失败'
     await reloadEnv()
@@ -421,9 +615,10 @@ async function saveAndApplyWizard(): Promise<void> {
 // 退出不结算、不放弃训练：先冲刷本页画线/录像保存，再经同源受保护协议协调其他
 // 页面确认，最后服务端排空、关闭 Fastify 与 SQLite 后进程自然退出；页面轮询到
 // 端口不可达才显示"已退出"。任何拒绝、超时或失败都如实呈现，绝不静默强制结束。
-// TDX-RECONNECT-01：设置分栏保存通达信目录并受控重启生效后，由 TrainingSettings
+// TDX-RECONNECT-01：设置分栏切换通达信目录生效后，由 TrainingSettings
 // emit('tdx-connected') 通知此处刷新连接状态（数据状态由分栏经共享 store 直接刷新）。
 async function onTdxConnected(): Promise<void> {
+  wizardError.value = wizardNote.value = ''
   await reloadEnv()
 }
 type ExitFlowStep = 'closed' | 'confirm' | 'saving' | 'coordinating' | 'exiting' | 'exited' | 'failed'
@@ -434,6 +629,8 @@ const exitRequestId = ref<string | null>(null)
 const pendingExitRequest = ref<LifecyclePendingExit | null>(null)
 const lifecycle = ref<LifecycleSessionView | null>(null)
 const LIFECYCLE_STORAGE_KEY = 'trainer.lifecycle.session'
+// EXIT-SESSION-RACE-01：本窗口的登记身份（幂等键 + 文档实例标识）。
+let lifecycleIdentity: LifecycleWindowIdentity | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | undefined
 let exitPollTimer: ReturnType<typeof setTimeout> | undefined
 const exitModalOpen = computed(() => exitFlow.value !== 'closed')
@@ -455,10 +652,15 @@ async function beatOnce(): Promise<void> {
       pendingExitRequest.value = result.pendingExit
     }
   } catch {
-    // 会话可能因服务重启失效：重建一次；网络抖动则下次心跳自然重试
+    // 会话可能因服务重启失效：重建一次；网络抖动则下次心跳自然重试。
+    // 重建同样带窗口身份：服务重启后原会话已失效，但窗口身份不变，
+    // 服务端按身份重建/接管，不会在活跃集合里堆出多余会话。
     try {
-      const fresh = await createLifecycleSession()
+      const identity = lifecycleIdentity ?? await resolveLifecycleWindowIdentity()
+      lifecycleIdentity = identity
+      const fresh = await createLifecycleSession(registrationPayload(identity))
       lifecycle.value = fresh
+      applyEffectiveWindowKey(identity, fresh)
       sessionStorage.setItem(LIFECYCLE_STORAGE_KEY, JSON.stringify({ sessionId: fresh.sessionId, exitToken: fresh.exitToken }))
     } catch { /* 服务暂不可达（可能正在退出），停心跳避免无意义重试 */
       if (exitFlow.value === 'exiting') return
@@ -468,28 +670,53 @@ async function beatOnce(): Promise<void> {
 }
 async function ensureLifecycleSession(): Promise<LifecycleSessionView | null> {
   if (lifecycle.value) return lifecycle.value
+  // EXIT-SESSION-RACE-01：登记一律带窗口身份（幂等键 + 文档实例标识）。
+  // 同一窗口刷新后再次登记命中服务端幂等 → 复用同一会话：服务端不会因为
+  // "旧文档没收到回包"而多出一个幽灵会话，退出协调不必等一个永远不会来的页面。
+  // 不再沿用 sessionStorage 里的旧会话：那份会话可能已被别的窗口接管
+  // （复制标签页继承了 sessionStorage），沿用它会让两个窗口共用一个会话。
+  lifecycleIdentity ??= await resolveLifecycleWindowIdentity()
   try {
-    const stored = sessionStorage.getItem(LIFECYCLE_STORAGE_KEY)
-    if (stored) {
-      const parsed = JSON.parse(stored) as { sessionId?: string; exitToken?: string }
-      if (parsed.sessionId && parsed.exitToken) {
-        lifecycle.value = { sessionId: parsed.sessionId, exitToken: parsed.exitToken, heartbeatIntervalMs: 15_000, freshWindowMs: 90_000 }
-        startHeartbeat()
-        // 恢复会话后立即跳一次心跳：新打开/刷新的页面必须在秒级发现其他页面
-        // 发起的退出请求，而不是等满第一个 15s 周期
-        void beatOnce()
-        return lifecycle.value
-      }
-    }
-  } catch { /* 损坏的本地记录按无会话处理 */ }
-  try {
-    const fresh = await createLifecycleSession()
+    const fresh = await createLifecycleSession(registrationPayload(lifecycleIdentity))
     lifecycle.value = fresh
+    applyEffectiveWindowKey(lifecycleIdentity, fresh)
     sessionStorage.setItem(LIFECYCLE_STORAGE_KEY, JSON.stringify({ sessionId: fresh.sessionId, exitToken: fresh.exitToken }))
     startHeartbeat()
+    // 登记后立即跳一次心跳：新打开/刷新的页面必须在秒级发现其他页面
+    // 发起的退出请求，而不是等满第一个 15s 周期
     void beatOnce()
     return fresh
   } catch { /* 生命周期未启用/服务不可达：退出入口降级为提示 */ return null }
+}
+
+/** 登记载荷：持租约说明本窗口是这把键的唯一持有者；没持租约则把原键交给服务端仲裁回收。 */
+function registrationPayload(identity: LifecycleWindowIdentity): LifecycleRegistrationIdentity {
+  return {
+    windowKey: identity.windowKey,
+    instanceId: identity.instanceId,
+    leaseHeld: identity.ownsWindow,
+    ...(identity.reclaimWindowKey ? { reclaimWindowKey: identity.reclaimWindowKey } : {}),
+  }
+}
+
+/**
+ * 落盘服务端实际登记用的窗口键：抢不到租约时服务端可能另发一把键，
+ * 客户端必须沿用它，否则下次刷新会拿旧键登记，又留下一个幽灵会话。
+ */
+function applyEffectiveWindowKey(identity: LifecycleWindowIdentity, session: LifecycleSessionView): void {
+  if (!session.windowKey || session.windowKey === identity.windowKey) return
+  lifecycleIdentity = { ...identity, windowKey: session.windowKey, ownsWindow: true }
+  writeStoredLifecycleWindowKey(session.windowKey)
+}
+
+/** 页面卸载时尽力注销本窗口会话（辅助手段；服务端仍以活跃窗 GC 兜底）。 */
+function releaseLifecycleSessionOnUnload(): void {
+  const session = lifecycle.value
+  const identity = lifecycleIdentity
+  if (!session || !identity) return
+  void releaseLifecycleSession(session.sessionId, session.exitToken, identity).catch(() => {
+    /* 尽力而为：注销失败不影响退出协调，服务端按活跃窗回收 */
+  })
 }
 function openExitFlow(): void {
   exitReason.value = ''
@@ -510,14 +737,21 @@ async function cancelExitCoordination(): Promise<void> {
   exitRemaining.value = 0
   exitFlow.value = 'closed'
 }
-/** 冲刷本页待保存内容：训练页复用 prepareForLibrary（画线冲刷＋录像冲刷）。 */
-async function flushLocalSaves(): Promise<void> {
-  if (view.value === 'training' && trainingRef.value) {
-    const ok = await trainingRef.value.prepareForLibrary()
-    if (!ok) throw new Error('画线或录像尚未保存成功（训练页加载中、画线取点中或保存失败）')
-  }
+/**
+ * 冲刷本页待保存内容：训练页复用 prepareForLibrary（画线冲刷＋录像冲刷）。
+ * 返回降级出来的保存提示（P0-2）：保存失败不再等于「不许退出」，调用方必须给出不保存的出口。
+ */
+async function flushLocalSaves(): Promise<string> {
+  if (view.value !== 'training' || !trainingRef.value) return ''
+  const ok = await trainingRef.value.prepareForLibrary()
+  if (!ok) throw new Error('训练页正在写入（加载中、录像准备中或画线取点中），请稍候再退出')
+  return trainingRef.value.saveWarning?.() ?? ''
 }
-async function beginExit(): Promise<void> {
+/**
+ * 保存并退出（REL-LAUNCH-UX-01）；skipSaves=true ＝「放弃未保存内容并退出」（P0-3）。
+ * 保存失败只呈现一次并给出口，绝不成为唯一死路。
+ */
+async function beginExit(skipSaves = false): Promise<void> {
   const session = await ensureLifecycleSession()
   if (!session) {
     exitReason.value = '当前运行方式未启用退出协调（服务端生命周期不可用）'
@@ -526,12 +760,19 @@ async function beginExit(): Promise<void> {
   }
   exitFlow.value = 'saving'
   exitReason.value = ''
-  try {
-    await flushLocalSaves()
-  } catch (error) {
-    exitReason.value = error instanceof Error ? error.message : '保存失败'
-    exitFlow.value = 'failed'
-    return
+  if (!skipSaves) {
+    try {
+      const warning = await flushLocalSaves()
+      if (warning) {
+        exitReason.value = `${warning}（可选择「放弃未保存内容并退出」）`
+        exitFlow.value = 'failed'
+        return
+      }
+    } catch (error) {
+      exitReason.value = error instanceof Error ? error.message : '保存失败'
+      exitFlow.value = 'failed'
+      return
+    }
   }
   try {
     const result = await requestLifecycleExit(session.sessionId, session.exitToken)
@@ -614,22 +855,29 @@ async function refusePendingExit(): Promise<void> {
 onMounted(async () => {
   const startupNavigationVersion = navigationVersion
   window.addEventListener('focus', onDataFocus)
+  onboardingConfirmUnsubscribe = subscribeConfirm(request => { onboardingConfirm.value = request })
   document.addEventListener('visibilitychange', onDataVisibilityChange)
   void checkDataStatus({ force: true })
+  void loadCurrentVersion().finally(() => { versionSettled.value = true })
+  // EXIT-SESSION-RACE-01：页面离开时尽力注销本窗口会话（辅助手段，服务端另有活跃窗 GC 兜底）
+  window.addEventListener('pagehide', releaseLifecycleSessionOnUnload)
   startStatusTicker()
   // MIG-INLINE-01 首启迁移询问（用户拍板：弹一次可跳过；不扫描磁盘）：桌面形态＋本机库无训练
   // ＋未选过「不再提示」→ 打开内置迁移向导。检测失败静默不打扰（设置页有常驻入口）。
   // 真机实测教训（2026-10-25）：必须打真实存在的 /api/trainings/history（HistoryListPayload.total）；
   // 早前写成不存在的 /api/trainings 被 e2e mock 掩盖（404 静默吞→弹窗永不出现）。
-  if ((window as unknown as { desktopMigration?: unknown }).desktopMigration && !localStorage.getItem('mig-inline-dismissed')) {
-    try {
-      const response = await fetch('/api/trainings/history?limit=1')
-      if (response.ok) {
-        const view = await response.json() as { total?: number }
-        if ((view.total ?? 0) === 0) migrationWizardOpen.value = true
-      }
-    } catch { /* 检测失败＝不弹，设置页入口仍可用 */ }
-  }
+  const desktopMigration = !!(window as unknown as { desktopMigration?: unknown }).desktopMigration
+  let migrationNotDismissed = false
+  try { migrationNotDismissed = desktopMigration && !localStorage.getItem('mig-inline-dismissed') } catch { /* 存储不可用时跳过自动迁移询问 */ }
+  try {
+    const response = await fetch('/api/trainings/history?limit=1')
+    if (response.ok) {
+      const history = await response.json() as { total?: number }
+      onboardingHistoryTotal.value = typeof history.total === 'number' ? history.total : null
+      if (migrationNotDismissed && history.total === 0) migrationWizardOpen.value = true
+    }
+  } catch { /* 未确认历史不启动自动引导 */ }
+  finally { onboardingHistoryChecked.value = true; tryStartOnboarding() }
   // UPD-NOTIFY-01：App 级订阅 boot 更新通知（同步建立即可——仍远早于主进程 did-finish-load
   // 补投；放在数据状态检查之后，不挤占 R1「启动即 force 检查」的既有契约位）
   desktopNoticeUnsubscribe = desktopUpdatesHolder.desktopUpdates?.onUpdateEvent(event => {
@@ -639,17 +887,21 @@ onMounted(async () => {
   await reloadEnv()
   if (navigationVersion !== startupNavigationVersion) return
   // 退出协调会话：env 可达后注册并开始心跳（不可达时在退出流程内降级提示）
-  void ensureLifecycleSession()
+  void ensureLifecycleSession().finally(() => { onboardingIdentityReady.value = true; tryStartOnboarding() })
   await refresh({ preserveNavigation: true })
 })
 onUnmounted(() => {
   window.removeEventListener('focus', onDataFocus)
   document.removeEventListener('visibilitychange', onDataVisibilityChange)
+  window.removeEventListener('pagehide', releaseLifecycleSessionOnUnload)
   desktopNoticeUnsubscribe?.()
+  onboardingConfirmUnsubscribe?.()
+  if (onboardingFocusListener) window.removeEventListener('focus', onboardingFocusListener)
   cancelDataWatchers()
   if (shakeTimer !== undefined) { clearInterval(shakeTimer); shakeTimer = undefined }
   stopHeartbeat()
   if (exitPollTimer !== undefined) clearTimeout(exitPollTimer)
+  dismissFormulaStudioNotice()
 })
 
 // ===== 设置模态壳；背景 inert，关闭后还焦点，Training/录像保持挂载。 =====
@@ -657,7 +909,7 @@ const settingsButton = ref<HTMLElement | null>(null)
 const requestedSettingsSection = ref<'defaults' | 'about'>('defaults')
 async function returnFocusToSettingsTrigger(): Promise<void> {
   await nextTick() // 等 inert 解除后再还焦点，否则 inert 容器内的元素不可聚焦
-  if (trainingSettingsOpen.value) return
+  if (trainingSettingsOpen.value || onboardingTourVisible.value) return
   settingsButton.value?.focus()
 }
 function onSettingsToggle(): void {
@@ -678,13 +930,200 @@ function onSettingsClose(): void {
 // 工作台不改 view，训练页因此保持挂载；切到其它侧边栏页面前先收起工作台。
 const formulaRailButton = ref<HTMLElement | null>(null)
 const formulaChartContext = computed(() => view.value === 'training' && snapshot.value ? (trainingRef.value?.formulaPreviewContext ?? null) : undefined)
+// V14-FORMULA-LOCK-01：训练进行中禁用公式 IDE；只看训练状态，与当前视图无关。
+const trainingInProgress = computed(() => snapshot.value?.training.status === 'running')
+const currentVersion = ref<string | null>(null)
+const versionSettled = ref(false)
+const whatsNewTrainingReady = ref(false)
+const whatsNewMode = ref<'auto' | 'history' | null>(null)
+const whatsNewLastSeen = ref<string | null>(null)
+const whatsNewEntries = ref<WhatsNewEntry[]>([])
+const usageHelpOpen = ref(false)
+const updateContentOpen = ref(false)
+const autoWhatsNewConsidered = ref(false)
+const desktopUpdatesHolder = window as unknown as { desktopUpdates?: DesktopUpdatesApi }
+const guideObscured = computed(() => connectDialogOpen.value || trainingSettingsOpen.value || migrationWizardOpen.value || !!whatsNewMode.value || usageHelpOpen.value || updateContentOpen.value || exitModalOpen.value || !!pendingExitRequest.value || wizardBusy.value || wizardApplying.value || !!onboardingConfirm.value || tipDialogOpen.value)
+const onboardingModalOpen = computed(() => guideObscured.value || formulaStudioOpen.value)
+// 等待首屏判定与正在引导是两件事。新版本先决定是否弹窗；已主动打开的引导不被打断。
+const onboardingAWaiting = computed(() => onboardingStep.value !== null || onboardingReplayIndex.value !== null)
+const firstScreenReady = computed(() => versionSettled.value && whatsNewTrainingReady.value &&
+  (!currentVersion.value || autoWhatsNewConsidered.value) && !whatsNewMode.value)
+const onboardingTourMode = computed(() => onboardingReplayIndex.value === null ? 'first-run' : 'replay')
+const onboardingTourIndex = computed(() => onboardingReplayIndex.value ?? introductionPage.value)
+// 已连接数据的新用户在点击「开始训练」之前选猫；未连接的先完成目录设置。
+// 老用户等本次更新提示判定完毕，不在训练、其他弹层或副窗口里打断。
+const petPrompt = computed(() => canInvite({
+  choice: petChoice.value, version: currentVersion.value,
+  ready: env.value?.tdx?.connected === true && onboardingDecisionReady.value && versionSettled.value &&
+    firstScreenReady.value && onboardingLauncherReady.value && (onboardingStep.value === 2 || !onboardingAWaiting.value),
+  launcher: view.value === 'launcher' && lifecycleIdentity?.ownsWindow !== false,
+  busy: trainingInProgress.value || onboardingModalOpen.value || onboardingReplayIndex.value !== null,
+}))
+const onboardingTourVisible = computed(() => !petPrompt.value && onboardingTourIndex.value !== null &&
+  !guideObscured.value && !launcher.value?.guideDialog && !trainingInProgress.value && view.value === 'launcher' &&
+  (!formulaStudioOpen.value || (guideChapter.value === 'formula' && guideStudio.value?.guideStage !== 'previewing')))
+const companionDialogOpen = computed(() => onboardingModalOpen.value || petPrompt.value || onboardingTourVisible.value)
+watch(companionDialogOpen, open => { if (open) dismissCompanion() }, { flush: 'sync' })
+function retryOnboardingAfterFocus(): void {
+  if (onboardingFocusListener) window.removeEventListener('focus', onboardingFocusListener)
+  onboardingFocusListener = null
+  tryStartOnboarding()
+}
+function tryStartOnboarding(): void {
+  if (onboardingDecisionReady.value || !onboardingHistoryChecked.value || !onboardingRecordingsLoaded.value || !onboardingIdentityReady.value) return
+  if (onboardingSeen.value || readOnboardingSeen(onboardingStorage())) { onboardingSeen.value = true; onboardingDecisionReady.value = true; return }
+  if (onboardingHistoryTotal.value === null || onboardingRecordingCount.value === null) { onboardingDecisionReady.value = true; return }
+  if (isVeteranUser({ historyTotal: onboardingHistoryTotal.value, recordingCount: onboardingRecordingCount.value, migrationCompleted: onboardingMigrationCompleted.value })) {
+    writeOnboardingSeen(onboardingStorage()); onboardingSeen.value = true; onboardingDecisionReady.value = true; return
+  }
+  if (lifecycleIdentity?.ownsWindow === false) { onboardingDecisionReady.value = true; return }
+  if (!firstScreenReady.value || !env.value || migrationWizardOpen.value || trainingInProgress.value || view.value !== 'launcher' || !onboardingLauncherReady.value || onboardingModalOpen.value) return
+  const focused = document.hasFocus?.() ?? true
+  if (!focused) {
+    if (!onboardingFocusListener) { onboardingFocusListener = retryOnboardingAfterFocus; window.addEventListener('focus', onboardingFocusListener, { once: true }) }
+    return
+  }
+  const eligible = isOnboardingEligible({ seen: false, historyTotal: onboardingHistoryTotal.value, recordingCount: onboardingRecordingCount.value, migrationOpen: migrationWizardOpen.value, migrationCompleted: onboardingMigrationCompleted.value, trainingRunning: trainingInProgress.value, inLauncher: view.value === 'launcher', modalOpen: onboardingModalOpen.value, envReady: !!env.value, windowFocused: focused })
+  if (eligible) {
+    onboardingStep.value = resolveFirstStepIndex(env.value.tdx.connected === true)
+    introductionPage.value = 1
+  }
+  onboardingDecisionReady.value = true
+}
+watch([firstScreenReady, onboardingHistoryChecked, onboardingRecordingsLoaded, onboardingIdentityReady, env, view, trainingInProgress, onboardingLauncherReady, onboardingModalOpen, onboardingSeen], tryStartOnboarding)
+watch(() => env.value?.tdx.connected, connected => {
+  if (connected === true && onboardingStep.value === 1) {
+    onboardingStep.value = 2
+    introductionPage.value = 2
+  }
+})
+function onOnboardingLauncherReady(): void { onboardingLauncherReady.value = true; tryStartOnboarding() }
+
+async function loadCurrentVersion(): Promise<void> {
+  try {
+    const response = await fetch('/api/health')
+    if (!response.ok) return
+    const health = await response.json() as { currentVersion?: string | null }
+    currentVersion.value = typeof health.currentVersion === 'string' && health.currentVersion.trim() ? health.currentVersion : null
+  } catch {
+    currentVersion.value = null
+  }
+}
+
+function browserSeenVersion(): string | null {
+  try { return readSeenVersion(window.localStorage) } catch { return null }
+}
+
+function openWhatsNewHistory(): void {
+  if (trainingInProgress.value || !currentVersion.value) return
+  autoWhatsNewConsidered.value = true
+  whatsNewLastSeen.value = browserSeenVersion()
+  whatsNewEntries.value = entriesUpTo(WHATS_NEW_ENTRIES, currentVersion.value)
+  whatsNewMode.value = 'history'
+}
+
+function openUsageHelp(): void {
+  if (!trainingInProgress.value) usageHelpOpen.value = true
+}
+
+function closeWhatsNew(): void {
+  if (currentVersion.value) {
+    try { writeSeenVersion(window.localStorage, currentVersion.value) } catch { /* unavailable browser storage */ }
+  }
+  whatsNewMode.value = null
+}
+
+function closeUsageHelp(): void { usageHelpOpen.value = false }
+function skipOnboarding(): void {
+  writeOnboardingSeen(onboardingStorage())
+  writeTrainingHints(onboardingStorage(), 'done')
+  onboardingSeen.value = true
+  introductionPage.value = null
+  onboardingStep.value = null
+  onboardingDecisionReady.value = true
+}
+function focusLauncherForm(): void {
+  introductionPage.value = onboardingReplayIndex.value = null
+  void nextTick(() => launcher.value?.focusSetup())
+}
+function onOnboardingPrimary(): void {
+  if (!env.value?.tdx.connected) return openWizard()
+  if (onboardingReplayIndex.value !== null) onboardingReplayIndex.value = 2
+  else introductionPage.value = 2
+}
+function closeOnboardingTour(): void {
+  if (onboardingReplayIndex.value !== null) onboardingReplayIndex.value = null
+  else skipOnboarding()
+}
+function switchGuideChapter(chapter: 'training' | 'formula'): void {
+  if (trainingInProgress.value || guideChapter.value === chapter) return
+  if (chapter === 'training' && formulaStudioOpen.value) {
+    parkedGuideDraft.value = guideStudio.value?.dirty === true
+    closeFormulaStudio()
+  }
+  guideChapter.value = chapter
+}
+async function openOnboardingReplay(): Promise<void> {
+  if (trainingInProgress.value) return
+  onSettingsClose()
+  if (view.value === 'training') {
+    // 结算留页仍在图表，普通「返回训练」是空操作。先交接画线与录像，再回到启动页。
+    const version = ++navigationVersion
+    try {
+      const warning = await flushLocalSaves()
+      if (version !== navigationVersion || trainingInProgress.value) return
+      if (warning) { trainingEndNotice.value = warning; return }
+    } catch (error) {
+      trainingEndNotice.value = error instanceof Error ? error.message : '请先完成当前操作，再重看引导'
+      return
+    }
+    history.replaceState(null, '', location.pathname)
+    recordingOptions.value = { enabled: true }
+    view.value = 'loading'
+  }
+  if (view.value !== 'launcher') await returnToTraining()
+  if (view.value !== 'launcher' || trainingInProgress.value) return
+  guideChapter.value = formulaStudioOpen.value ? 'formula' : 'training'
+  onboardingReplayIndex.value = 1
+}
+
+watch([currentVersion, whatsNewTrainingReady, trainingInProgress, onboardingAWaiting, onboardingModalOpen, view], ([version]) => {
+  if (!whatsNewTrainingReady.value) return
+  if (onboardingModalOpen.value || view.value !== 'launcher') return
+  if (!version || trainingInProgress.value || autoWhatsNewConsidered.value || defersWhatsNew({ onboardingPending: onboardingAWaiting.value })) return
+  autoWhatsNewConsidered.value = true
+  const lastSeen = browserSeenVersion()
+  if (!shouldAutoShowWhatsNew({
+    entries: WHATS_NEW_ENTRIES,
+    lastSeen,
+    current: version,
+    trainingInProgress: trainingInProgress.value,
+    desktopChannel: detectUpdateChannel(desktopUpdatesHolder.desktopUpdates) === 'desktop',
+  })) return
+  whatsNewLastSeen.value = lastSeen
+  whatsNewEntries.value = visiblePending(WHATS_NEW_ENTRIES, lastSeen, version)
+  whatsNewMode.value = 'auto'
+}, { immediate: true })
+
+watchEffect(() => { setFormulaStudioLocked(trainingInProgress.value) })
 function onFormulaRailClick(): void {
   if (formulaStudioOpen.value) onFormulaStudioClose()
   else openFormulaStudio()
 }
 function onFormulaStudioClose(): void {
   closeFormulaStudio()
-  void nextTick(() => formulaRailButton.value?.focus())
+  void nextTick(() => {
+    const button = formulaRailButton.value
+    if (!button) return
+    button.focus({ preventScroll: true })
+    // 关闭时焦点仍可能在被卸载的工作台内，浏览器随后的焦点修复会把焦点移回 body；
+    // 下一帧再确认一次，保证焦点回到侧栏入口。
+    requestAnimationFrame(() => {
+      if (formulaRailButton.value === button && document.activeElement !== button) {
+        button.focus({ preventScroll: true })
+      }
+    })
+  })
 }
 function railNavigate(action: () => unknown): void {
   dismissFormulaStudio()
@@ -697,9 +1136,13 @@ function railNavigate(action: () => unknown): void {
 // 简单内存态（不持久化）：点击处理后本次会话视为已处理，不再打扰；无通知/检查失败
 // 则状态恒为 null——首页零打扰。
 interface UpdateNoticeInfo { latestVersion: string, releaseNotes: string | null }
-const desktopUpdatesHolder = window as unknown as { desktopUpdates?: DesktopUpdatesApi }
 const updateNotice = ref<UpdateNoticeInfo | null>(null)
 const updateNoticeHandled = ref(false)
+
+const updateEntryAvailable = computed(() => updateNotice.value !== null && !updateNoticeHandled.value)
+const updateEntryTitle = computed(() => updateEntryAvailable.value
+  ? '新版本 v' + updateNotice.value!.latestVersion + ' 可更新，点击查看更新内容'
+  : '关于与更新：检查并安装新版本')
 let desktopNoticeUnsubscribe: (() => void) | null = null
 
 /** boot 检查通知事件 → 首页提示载荷；其余更新事件（下载进度等）由设置面板自管，这里忽略 */
@@ -716,10 +1159,42 @@ function onLauncherUpdateNotice(): void {
   requestedSettingsSection.value = 'about'
   openTrainingSettings()
 }
-function onTrainingEnded(): void {
+function onUpdateEntryClick(): void {
+  if (updateEntryAvailable.value) {
+    updateContentOpen.value = true
+    return
+  }
+  requestedSettingsSection.value = 'about'
+  openTrainingSettings()
+}
+function onUpdateContentUpdate(): void {
+  updateContentOpen.value = false
+  onLauncherUpdateNotice()
+}
+function onUpdateContentLater(): void {
+  updateContentOpen.value = false
+  updateNoticeHandled.value = true
+}
+function onUpdateContentWhatsNew(): void {
+  updateContentOpen.value = false
+  openWhatsNewHistory()
+}
+function onProgressOpenSettings(): void {
+  updateContentOpen.value = false
+  requestedSettingsSection.value = 'about'
+  openTrainingSettings()
+}
+function onTrainingEnded(notice?: string): void {
+  writeTrainingHints(onboardingStorage(), 'done')
+  // 结束流程不再因保存失败拦人（P0-2），降级提示改在这里如实交代一次。
+  trainingEndNotice.value = typeof notice === 'string' ? notice : ''
   recordingOptions.value = { enabled: true }
   history.replaceState(null, '', location.pathname)
   void refresh()
+}
+// 留在结算图表时不会重新加载页面。侧栏公式入口也要看到同一局已结束，不能沿用开局状态。
+function onStaySettled(next: TrainingSnapshot): void {
+  if (snapshot.value?.training.id === next.training.id && next.training.status === 'settled') snapshot.value = next
 }
 function onTrainingRetrained(next: TrainingSnapshot): void {
   snapshot.value = next
@@ -735,17 +1210,23 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
         <button class="rail-item" :class="{ active: !formulaStudioOpen && (view === 'training' || view === 'launcher') }" :aria-current="!formulaStudioOpen && (view === 'training' || view === 'launcher') ? 'page' : undefined" title="训练" @click="railNavigate(returnToTraining)"><ChartCandlestick aria-hidden="true" /><span>训练</span></button>
         <button class="rail-item" :class="{ active: !formulaStudioOpen && view === 'rankings' }" :aria-current="!formulaStudioOpen && view === 'rankings' ? 'page' : undefined" title="历史排行" aria-label="历史排行" @click="railNavigate(showRankings)"><Trophy aria-hidden="true" /><span>排行</span></button>
         <button class="rail-item" :class="{ active: !formulaStudioOpen && view === 'history' }" :aria-current="!formulaStudioOpen && view === 'history' ? 'page' : undefined" title="历史训练" aria-label="历史训练" @click="railNavigate(showHistory)"><HistoryIcon aria-hidden="true" /><span>历史</span></button>
-        <button class="rail-item" :class="{ active: !formulaStudioOpen && (view === 'library' || view === 'replay') }" :aria-current="!formulaStudioOpen && (view === 'library' || view === 'replay') ? 'page' : undefined" title="训练录像" aria-label="训练录像" :disabled="libraryBusy" @click="railNavigate(showLibrary)"><Video aria-hidden="true" /><span>录像</span></button>
-        <button ref="formulaRailButton" class="rail-item" :class="{ active: formulaStudioOpen }" :aria-current="formulaStudioOpen ? 'page' : undefined" :aria-pressed="formulaStudioOpen ? 'true' : 'false'" title="公式工作台（写法与指标切换）" aria-label="公式工作台" @click="onFormulaRailClick"><Sigma aria-hidden="true" /><span>公式</span></button>
+        <button class="rail-item" data-tour="replay-entry" :class="{ active: !formulaStudioOpen && (view === 'library' || view === 'replay') }" :aria-current="!formulaStudioOpen && (view === 'library' || view === 'replay') ? 'page' : undefined" title="训练录像" aria-label="训练录像" :disabled="libraryBusy" @click="railNavigate(showLibrary)"><Video aria-hidden="true" /><span>录像</span></button>
+        <button ref="formulaRailButton" data-guide="entry" class="rail-item" :class="{ active: formulaStudioOpen, locked: formulaStudioLocked }" :aria-current="formulaStudioOpen ? 'page' : undefined" :aria-pressed="formulaStudioOpen ? 'true' : 'false'" :aria-disabled="formulaStudioLocked ? 'true' : 'false'" :title="formulaStudioLocked ? FORMULA_STUDIO_TRAINING_LOCK_NOTICE : '公式工作台（写法与指标切换）'" aria-label="公式工作台" @click="onFormulaRailClick"><Sigma aria-hidden="true" /><span>公式</span></button>
       </nav>
       <button class="rail-item" title="保存并退出训练器" aria-label="保存并退出训练器" :disabled="wizardBusy || wizardApplying || exitFlow !== 'closed'" @click="openExitFlow"><Power aria-hidden="true" /><span>退出</span></button>
-      <button ref="settingsButton" class="rail-item rail-bottom" :class="{ active: trainingSettingsOpen }" title="训练默认设置" aria-label="训练默认设置" @click="onSettingsToggle"><Settings aria-hidden="true" /><span>设置</span></button>
+      <div class="rail-footer">
+        <button class="rail-item update-entry" :class="{ 'has-update': updateEntryAvailable }" :title="updateEntryTitle" :aria-label="updateEntryTitle" @click="onUpdateEntryClick"><ArrowUpCircle aria-hidden="true" /><span>更新</span><span v-if="updateEntryAvailable" class="update-entry-dot" aria-hidden="true"></span></button>
+        <TipJar :companion="companion" :kitten-motion-enabled="appKittenMotion" :kitten-panel-open="companionDialogOpen" @pat="patCompanion" @stroke="strokeCompanion" :session-key="view + ':' + (snapshot?.training.id ?? 'none')" @dismiss-companion="dismissCompanion"
+          @dialog-change="tipDialogOpen = $event" @interaction-change="tipInteractionBusy = $event" />
+        <button ref="settingsButton" class="rail-item" :class="{ active: trainingSettingsOpen }" title="训练默认设置" aria-label="训练默认设置" @click="onSettingsToggle"><Settings aria-hidden="true" /><span>设置</span></button>
+      </div>
     </aside>
 
     <main class="workspace" :inert="trainingSettingsOpen || formulaStudioOpen">
       <header class="topbar" @keydown.space.stop>
         <div class="product-heading">
           <div class="product-name">A股 K线训练器</div>
+          <span v-if="currentVersion" class="product-version">{{ versionLabel(currentVersion) }}</span>
           <div v-if="view === 'launcher'" class="workspace-title">创建训练</div>
         </div>
         <div class="top-actions">
@@ -761,14 +1242,14 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
             <button v-else-if="dataWidgetState === 'running'" class="data-update-btn running" disabled>更新中<span class="data-ellipsis" aria-hidden="true"><i></i><i></i><i></i></span></button>
             <button v-else-if="dataWidgetState === 'failed'" class="data-update-btn failed" :title="dataStatus?.reason || '更新失败，点击重试'" @click="updateData">更新失败 · 点击重试</button>
             <button v-else-if="dataWidgetState === 'attention'" :key="shakeTick" class="data-update-btn attention shake" :title="attentionTitle" @click="updateData">更新日线</button>
-            <button v-else-if="dataWidgetState === 'unavailable'" class="data-update-btn unavailable" title="未检测到通达信数据目录，点击选择通达信文件夹" @click="openWizard">连接通达信</button>
+            <button v-else-if="dataWidgetState === 'unavailable'" class="data-update-btn unavailable" data-tour="tdx-connect" title="未检测到通达信数据目录，点击选择通达信文件夹" @click="openWizard">连接通达信</button>
             <span v-else-if="dataWidgetState === 'unknown'" class="data-status-unknown" role="status" :title="dataStatus?.freshness?.reason || ''">
               数据截至 {{ dataCutoffText }}，最新交易日待确认
             </span>
             <template v-else>
               <span class="connection-dot" :class="{ offline: !env?.tdx?.connected }"></span>
               <span class="connection-text">{{ env?.tdx?.connected ? `TDX · 截止 ${env.dataCutoff ?? 'N/A'}` : 'TDX 未连接' }}</span>
-              <button v-if="disconnected" class="data-reread-btn" title="重新连接数据：选择通达信目录" @click="openWizard">连接通达信</button>
+              <button v-if="disconnected" class="data-reread-btn" data-tour="tdx-connect" title="重新连接数据：选择通达信目录" @click="openWizard">连接通达信</button>
             </template>
             <!-- 常驻手动入口：重新读取本地日线（仅扫描本地通达信日线文件，不联网下载） -->
             <button v-if="showManualReread" class="data-reread-btn" title="重新扫描本地通达信日线文件（不联网）" @click="updateData">重新读取</button>
@@ -817,38 +1298,62 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
           </div>
           <div class="connect-dialog-divider"><span>或</span></div>
           <button type="button" class="ghost-button connect-dialog-browse" :disabled="wizardBusy || connectPathChecking" @click="browseWizardFolder">浏览文件夹…（Windows 目录选择器）</button>
-          <p class="connect-dialog-hint">取消不会改动当前连接；保存后训练器会受控重启以应用新目录。</p>
+          <p class="connect-dialog-hint">保存并连接后会自动读取本地日线。取消不会更改当前连接。</p>
         </div>
       </div>
 
       <template v-if="view === 'launcher'">
         <p v-if="wizardError" class="setup-connection-error" role="alert">{{ wizardError }} <button class="data-reread-btn" @click="openWizard">重新选择目录</button></p>
         <p v-if="wizardNote" class="setup-connection-note" role="status">{{ wizardNote }}</p>
-        <Launcher :update-notice="updateNotice && !updateNoticeHandled ? updateNotice : null" @created="onCreated" @open-update-settings="onLauncherUpdateNotice" />
+        <Launcher ref="launcher" :guide-dates="onboardingTourIndex === 2 && guideChapter === 'training'" :update-notice="updateNotice && !updateNoticeHandled ? updateNotice : null" @created="onCreated" @ready="onOnboardingLauncherReady" @open-update-settings="onLauncherUpdateNotice" />
       </template>
-      <RecordingLibrary v-else-if="view === 'library'" :items="recentRecordings" :busy="recordingBusy || libraryBusy || !recordingNamespaceReady" :initializing="!recordingNamespaceReady" :error="recordingError" :active-session-ids="activeRecordingIds" @replay="openRecording" @import="importRecording" @remove="removeRecording" @clear="clearRecordings" @close="returnToTraining" />
+      <RecordingLibrary v-else-if="view === 'library'" :items="recentRecordings" :busy="recordingBusy || libraryBusy || !recordingNamespaceReady" :initializing="!recordingNamespaceReady" :error="recordingError" :active-session-ids="activeRecordingIds" :repair-item="recordingRepairItem" @replay="openRecording" @import="importRecording" @remove="removeRecording" @clear="clearRecordings" @repaired="onRecordingRepaired" @close="returnToTraining" />
       <SessionReplay v-else-if="view === 'replay' && replay" :recording="replay" @close="closeReplay" />
       <History v-else-if="view === 'history'" :replay-error="historyReplayError" @create="returnToTraining" @replay-recording="replayRecordingFromHistory" />
       <Rankings v-else-if="view === 'rankings'" @create="returnToTraining" />
-      <Training v-else-if="view === 'training' && snapshot" ref="trainingRef" :key="snapshot.training.id" :snapshot="snapshot" :recording-options="recordingOptions" @ended="onTrainingEnded" @open-history="showHistory" @retrained="onTrainingRetrained" />
+      <Training :guide-advance="guideAdvance" v-else-if="view === 'training' && snapshot" ref="trainingRef" :key="snapshot.training.id" :snapshot="snapshot" :recording-options="recordingOptions" @companion-advance="onCompanionAdvance" @ended="onTrainingEnded" @stay-settled="onStaySettled" @open-history="showHistory" @retrained="onTrainingRetrained" />
       <div v-else class="boot-loading">正在连接本地服务…</div>
     </main>
 
+    <UpdateProgressStrip :settings-open="trainingSettingsOpen" @open-settings="onProgressOpenSettings" />
+    <UpdateContentDialog v-if="updateContentOpen && updateNotice" :latest-version="updateNotice.latestVersion" :release-notes="updateNotice.releaseNotes" :whats-new-enabled="!trainingInProgress" @update="onUpdateContentUpdate" @later="onUpdateContentLater" @open-whats-new="onUpdateContentWhatsNew" />
+    <!-- V14-FORMULA-LOCK-01：训练进行中点公式入口时的提示；训练结束或退出模拟训练模式后自动消失。 -->
+    <div v-if="formulaStudioNotice" class="formula-studio-lock-notice" role="alert">
+      <span>{{ formulaStudioNotice }}</span>
+      <button type="button" aria-label="关闭提示" title="关闭提示" @click="dismissFormulaStudioNotice">×</button>
+    </div>
+
+    <!-- V14-ABANDON-FIX-01（P0-2）：结束训练已不再被保存失败卡住，降级提示只在这里如实交代一次。 -->
+    <p v-if="trainingEndNotice" class="training-end-notice" role="status">
+      <span>{{ trainingEndNotice }}</span>
+      <button type="button" @click="trainingEndNotice = ''">知道了</button>
+    </p>
+
     <!-- M9-IDE-02 公式工作台：整页覆盖而非悬浮小窗；不改 view，训练页保持挂载，侧边栏仍可用。 -->
-    <FormulaStudio v-if="formulaStudioOpen" :chart-context="formulaChartContext" :initial-formula-id="formulaStudioInitialId" :export-allowed="view === 'launcher' && snapshot === null" @close="onFormulaStudioClose" />
+    <!-- 仅引导切章暂存本次编辑器，不写用户公式库；正常关闭/进入训练仍卸载。 -->
+    <KeepAlive :include="parkedGuideDraft || (onboardingTourIndex !== null && !trainingInProgress) ? 'FormulaStudio' : []">
+    <FormulaStudio v-if="formulaStudioOpen" ref="guideStudio" :chart-context="formulaChartContext" :initial-formula-id="formulaStudioInitialId" :export-allowed="view === 'launcher' && snapshot === null" @close="onFormulaStudioClose" />
+    </KeepAlive>
 
     <!-- 共用设置模态壳挂在 main 之外，避免卸载训练；背景 inert，关闭后还焦点到设置按钮。 -->
-    <TrainingSettings v-if="trainingSettingsOpen" :initial-section="requestedSettingsSection" :seeded-update-notice="requestedSettingsSection === 'about' ? updateNotice : null" @tdx-connected="onTdxConnected" @open-migration="migrationWizardOpen = true" @close="onSettingsClose" />
-    <MigrationInlineWizard :open="migrationWizardOpen" @close="migrationWizardOpen = false" @completed="onMigrationCompleted" />
+    <CompanionPicker v-if="petPrompt" initial />
+    <TrainingSettings v-if="trainingSettingsOpen" :initial-section="requestedSettingsSection" :seeded-update-notice="requestedSettingsSection === 'about' ? updateNotice : null" :training-in-progress="trainingInProgress" @tdx-connected="onTdxConnected" @open-migration="migrationWizardOpen = true" @open-whats-new="openWhatsNewHistory" @open-usage-help="openUsageHelp" @open-onboarding-tour="openOnboardingReplay" @close="onSettingsClose" />
+    <WhatsNewDialog v-if="whatsNewMode" :entries="whatsNewEntries" :mode="whatsNewMode" :current-version="currentVersion" :last-seen="whatsNewLastSeen" @close="closeWhatsNew" />
+    <UsageHelpDialog v-if="usageHelpOpen" @close="closeUsageHelp" />
+    <OnboardingTour v-if="onboardingTourVisible" :step-index="onboardingTourIndex ?? 1" :mode="onboardingTourMode" :connected="env?.tdx.connected === true" :motion="tourMotion" @fill="focusLauncherForm" @primary="onOnboardingPrimary" @skip="skipOnboarding" @close="closeOnboardingTour" :chapter="guideChapter" :dimension="launcher?.guideDimension" :ready="launcher?.guideReady" :dates="launcher?.guideDateStep" @dates-confirmed="launcher?.confirmGuideDates()" :problem="launcher?.guideError"
+      :studio-step="formulaStudioOpen ? guideStudio?.guideStage : undefined" :invalid="guideStudio?.guideInvalid" :preview-failed="guideStudio?.guideFailed"
+      @chapter="switchGuideChapter" />
+    <MigrationInlineWizard :open="migrationWizardOpen" @close="closeMigrationWizard" @completed="onMigrationCompleted" />
 
     <!-- 保存并退出训练器（REL-LAUNCH-UX-01）：保存→协调→排空→端口不可达才算已退出 -->
     <div v-if="exitModalOpen" class="exit-overlay" role="dialog" aria-modal="true" aria-label="退出训练器">
       <div class="exit-panel">
         <template v-if="exitFlow === 'confirm'">
           <h2>保存并退出训练器？</h2>
-          <p>未结算的训练进度会保留，不会自动结算或放弃。退出前会等待画线、录像等保存完成。</p>
+          <p>未结算的训练进度会保留，不会自动结算或放弃。退出前会等待画线、录像等保存完成；保存失败时可选择不保存退出。</p>
           <div class="exit-actions">
-            <button class="exit-primary" @click="beginExit">保存并退出</button>
+            <button class="exit-primary" @click="beginExit()">保存并退出</button>
+            <button class="exit-secondary" @click="beginExit(true)">放弃未保存内容并退出</button>
             <button class="exit-secondary" @click="closeExitFlow">取消</button>
           </div>
         </template>
@@ -870,9 +1375,10 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
         <template v-else-if="exitFlow === 'failed'">
           <h2>退出未完成</h2>
           <p class="exit-error" role="alert">{{ exitReason }}</p>
-          <p>服务仍在运行，未保存的内容不会丢失。</p>
+          <p>服务仍在运行，已保存的内容不会丢失；未保存的部分可以选择放弃后直接退出。</p>
           <div class="exit-actions">
-            <button class="exit-primary" @click="openExitFlow">重试</button>
+            <button class="exit-primary" @click="beginExit()">重试</button>
+            <button class="exit-secondary" @click="beginExit(true)">放弃未保存内容并退出</button>
             <button class="exit-secondary" @click="closeExitFlow">取消</button>
           </div>
         </template>
@@ -905,6 +1411,7 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
 <style scoped>
 /* M6-04：KDJ 开关迁至训练页周期按钮行（Training.vue .indicator-toggles），顶栏按钮与样式移除 */
 /* REL-LAUNCH-UX-01 保存并退出：遮罩/面板/已退出页（双主题） */
+.product-version { color: var(--text-secondary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .exit-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; z-index: 90; }
 .exit-panel { background: var(--surface-background, #fff); color: var(--text-primary, #1e293b); border-radius: 10px; padding: 22px 24px; width: min(440px, calc(100vw - 40px)); box-shadow: 0 18px 48px rgba(15, 23, 42, 0.25); }
 .exit-panel h2 { margin: 0 0 10px; font-size: 17px; }
@@ -992,6 +1499,19 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
 :global(body.dark .data-reread-btn){ border-color: var(--surface-border); color: var(--text-secondary); }
 :global(body.dark .data-reread-btn:hover){ border-color: #969696; color: #ffffff; }
 
+/* V14-FORMULA-LOCK-01：训练进行中禁用公式 IDE 的入口态与提示条（双主题） */
+.rail-item.locked { opacity: .55; cursor: not-allowed; }
+.formula-studio-lock-notice { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 95; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 10px 8px 14px; max-width: min(600px, calc(100vw - 40px)); border: 1px solid var(--surface-border, #dfe5eb); border-radius: 6px; background: var(--surface-background, #fff); color: var(--text-primary, #1e293b); font-size: var(--font-size-sm); line-height: 1.5; box-shadow: 0 8px 24px rgba(15, 23, 42, .18); }
+.formula-studio-lock-notice button { flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font-size: 18px; line-height: 1; }
+.formula-studio-lock-notice button:hover { background: var(--surface-hover); }
+.formula-studio-lock-notice button:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
+:global(body.dark .formula-studio-lock-notice) { background: #1b1b1b; border-color: #383838; color: #e5e7eb; }
+
+/* V14-ABANDON-FIX-01（P0-2）：结束训练后的非阻断保存提示；不遮罩、不拦点击（双主题） */
+.training-end-notice { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 95; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 12px; max-width: min(680px, calc(100vw - 40px)); border: 1px solid var(--surface-border, #dfe5eb); border-radius: 6px; background: var(--surface-background, #fff); color: var(--text-primary, #1e293b); font-size: var(--font-size-sm); line-height: 1.5; box-shadow: 0 8px 24px rgba(15, 23, 42, .18); }
+.training-end-notice button { flex: none; border: 1px solid var(--surface-border, #dfe5eb); background: transparent; color: inherit; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: var(--font-size-sm); }
+:global(body.dark .training-end-notice) { background: #1b1b1b; border-color: #383838; color: #e5e7eb; }
+
 .recording-library { margin: 10px 28px 0; padding: 10px 14px; border: 1px solid var(--surface-border, #dfe5eb); border-radius: 8px; font-size: var(--font-size-sm); }
 .recording-import { display: inline-flex; position: relative; align-items: center; border: 1px solid #94bec5; padding: 8px 12px; border-radius: 4px; cursor: pointer; color: #2b8b99; }
 .recording-import input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
@@ -1003,4 +1523,11 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
 .recording-history-list { display: grid; gap: 8px; }
 .recording-store-note { margin: 6px 0 0; color: var(--text-secondary, #6b7c8d); font-size: var(--font-size-sm); line-height: 1.5; }
 .recording-history-item { display: flex; justify-content: space-between; gap: 12px; border: 1px solid var(--surface-border, #dfe5eb); padding: 14px; background: transparent; color: inherit; text-align: left; }
+
+/* V14-UPDATE-GLOBAL-01：侧栏常驻更新入口与新版提示红点。 */
+.update-entry { position: relative; }
+.update-entry.has-update { color: var(--color-accent); }
+.update-entry-dot { position: absolute; top: 7px; right: 9px; width: 6px; height: 6px; box-sizing: border-box; border: 1px solid var(--material-nav-bg); border-radius: 50%; background: #d24b4b; }
+:global(body.dark .update-entry.has-update) { color: var(--color-accent); }
+:global(body.dark .update-entry-dot) { border-color: var(--material-nav-bg); background: #e0a0a0; }
 </style>

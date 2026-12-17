@@ -368,17 +368,57 @@ export interface LifecycleSessionView {
   exitToken: string
   heartbeatIntervalMs: number
   freshWindowMs: number
+  /** 服务端实际登记用的窗口键：抢不到租约时服务端会另发一把，客户端须沿用这一把 */
+  windowKey?: string
 }
 
 /** PORT-GHOST-SESSION-QUIT：当前代际注册标记。服务端拒绝缺失该字段的旧代际客户端
- * （v1.2.7 遗留页），其重注册不再拖拽退出协调；协议不兼容变更时提升该值。 */
-const LIFECYCLE_CLIENT_PROTOCOL = 2
+ * （v1.2.7 遗留页），其重注册不再拖拽退出协调；协议不兼容变更时提升该值。
+ * EXIT-SESSION-RACE-01：升到 v3 —— 登记协议新增窗口幂等键与文档实例标识，
+ * 服务端据此做同窗口幂等登记（刷新竞态不再留下幽灵会话）。 */
+const LIFECYCLE_CLIENT_PROTOCOL = 3
 
-export function createLifecycleSession(): Promise<LifecycleSessionView> {
+export interface LifecycleRegistrationIdentity {
+  /** 顶层窗口幂等键：只标识窗口，不承载权限 */
+  windowKey: string
+  /** 文档实例标识：区分同窗口内的不同文档 */
+  instanceId: string
+  /** 是否持有该窗口键的独占租约：持有＝本窗口是这把键的唯一持有者（刷新场景） */
+  leaseHeld?: boolean
+  /** 抢不到租约时把原键报上来，服务端据此回收/复用原键残留的会话 */
+  reclaimWindowKey?: string
+}
+
+export function createLifecycleSession(identity: LifecycleRegistrationIdentity): Promise<LifecycleSessionView> {
   return request('/api/lifecycle/session', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ clientProtocol: LIFECYCLE_CLIENT_PROTOCOL }),
+    body: JSON.stringify({
+      clientProtocol: LIFECYCLE_CLIENT_PROTOCOL,
+      windowKey: identity.windowKey,
+      instanceId: identity.instanceId,
+      leaseHeld: identity.leaseHeld === true,
+      ...(identity.reclaimWindowKey ? { reclaimWindowKey: identity.reclaimWindowKey } : {}),
+    }),
+  })
+}
+
+/** 页面卸载时的尽力注销（辅助手段，服务端仍以活跃窗 GC 兜底）。 */
+export function releaseLifecycleSession(
+  sessionId: string,
+  exitToken: string,
+  identity: LifecycleRegistrationIdentity,
+): Promise<{ released: boolean }> {
+  return request('/api/lifecycle/unregister', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      clientProtocol: LIFECYCLE_CLIENT_PROTOCOL,
+      sessionId,
+      exitToken,
+      windowKey: identity.windowKey,
+      instanceId: identity.instanceId,
+    }),
   })
 }
 
@@ -536,7 +576,7 @@ export function fetchTrainingBars(id: number, tf: Timeframe, params?: { before?:
   return request(`/api/trainings/${id}/bars?${search}`)
 }
 
-export function advanceTraining(id: number): Promise<{ snapshot: TrainingSnapshot; settled: boolean; bar: Bar | null }> {
+export function advanceTraining(id: number): Promise<{ snapshot: TrainingSnapshot; settled: boolean; bar: Bar | Pick<Bar, 'date' | 'open'> | null }> {
   return request(`/api/trainings/${id}/next`, { method: 'POST' })
 }
 
@@ -552,7 +592,8 @@ export function settleTraining(id: number): Promise<TrainingSnapshot & { equityC
   return request(`/api/trainings/${id}/settle`, { method: 'POST' })
 }
 
-export function abandonTraining(id: number): Promise<{ training: TrainingMeta }> {
+/** 放弃与结算同形返回完整快照（P0：只回 training 会让前端拼出混合坐标系的检查点） */
+export function abandonTraining(id: number): Promise<TrainingSnapshot & { equityCurve: EquityPoint[] }> {
   return request(`/api/trainings/${id}/abandon`, { method: 'POST' })
 }
 
@@ -853,9 +894,11 @@ export interface FormulaValidationError {
   column?: number
 }
 
-export type FormulaValidationResult =
+export type FormulaDiagnostic = import('./formula-engine/native').Diagnostic
+export type FormulaValidationResult = { diagnostics?: FormulaDiagnostic[] } & (
   | { ok: true; futureFunctions: string[]; warnings: string[] }
   | { ok: false; error: FormulaValidationError; warnings: string[] }
+)
 
 export interface FormulaChartObservation {
   status:TrainingMeta['status']; blind:boolean; randomMode:RandomDimension|null; blindStep?: string
@@ -877,7 +920,25 @@ export interface FormulaOutputLine { name: string; style?: import('./formulaPlot
 
 export interface FormulaDataSource { kind: 'training' | 'tdx'; note: string; timeframe: Timeframe; calculationBars: number }
 
-export type FormulaEvaluationResult = {dependencies?:import('./formula-engine/capabilities').DependencyReport} & (
+/** V14-FORMULA-10：本机取不到的专有数据调用（按行提示；这些行整行留空，其余语句照常求值）。 */
+export interface FormulaUnsupportedCall {
+  name: string
+  line: number | null
+  column: number | null
+  reason: string
+  /**
+   * V14-FORMULA-CTX-01：这一行为什么留空。
+   * - unsupported：本机取不到的专有数据（既有口径）；
+   * - runtime：本行运行期出错（未定义变量、类型不符、上下文缺数据等）；
+   * - downstream：本行引用了上游出错行的结果，跟着留空。
+   * 缺省按 unsupported 解释（兼容既有响应）。
+   */
+  kind?: 'unsupported' | 'runtime' | 'downstream'
+  /** downstream 时：上游出错行号。 */
+  upstreamLine?: number | null
+}
+
+export type FormulaEvaluationResult = {diagnostics?: FormulaDiagnostic[]; dependencies?:import('./formula-engine/capabilities').DependencyReport; unsupported?:FormulaUnsupportedCall[]} & (
   | {
       ok: true
       outputs: FormulaOutputLine[]
@@ -1033,6 +1094,93 @@ export function evaluateFormula(input: {
   })
 }
 
+// ===== V14-PREVIEW-02 独立预览：与训练解耦的只读取数 =====
+
+export interface IndependentKlineBar {
+  date: string
+  open: number
+  high: number
+  low: number
+  close: number
+  amount: number
+  volume: number
+}
+
+export interface IndependentKlineResponse {
+  code: string
+  market: string
+  symbol: string
+  timeframe: Timeframe
+  adjustmentMode: 'forward' | 'raw'
+  independent: true
+  totalBars: number
+  returnedBars: number
+  /** 窗口是否裁掉了全量（改名后不再与预览端的 truncated 同名） */
+  windowTruncated: boolean
+  bars: IndependentKlineBar[]
+}
+
+/** 独立预览行情：与训练无关的 OHLCV（用户 2026-12-06 拍板，训练进行中同样可用）。from/to 只支持日线（tf=1D）；周/月带 from/to 会被服务端 400 拒绝。 */
+export function fetchIndependentKline(code: string, options: { timeframe?: Timeframe; from?: string; to?: string; adjust?: 'forward' | 'raw' } = {}): Promise<IndependentKlineResponse> {
+  const query = new URLSearchParams({ scope: 'independent' })
+  if (options.timeframe) query.set('tf', options.timeframe)
+  if (options.from) query.set('from', options.from)
+  if (options.to) query.set('to', options.to)
+  if (options.adjust) query.set('adjust', options.adjust)
+  return request<IndependentKlineResponse>('/api/kline/' + encodeURIComponent(code) + '?' + query.toString())
+}
+
+export interface FormulaPreviewAxis {
+  dates: string[]
+  count: number
+  totalBars: number
+  truncated: boolean
+  firstDate: string | null
+  lastDate: string | null
+}
+
+export interface FormulaPreviewDataSource {
+  kind: 'tdx-independent'
+  note: string
+  timeframe: Timeframe
+  totalBars: number
+  returnedBars: number
+  truncated: boolean
+  /** 本次结果是否来自显式 limit 的独立窗口重算（暖机起点改变，数值与全历史口径不可直接比较） */
+  windowed: boolean
+}
+
+export type FormulaPreviewResult = {
+  diagnostics?: FormulaDiagnostic[]
+  dependencies?: import('./formula-engine/capabilities').DependencyReport
+  unsupported?: FormulaUnsupportedCall[]
+  axis: FormulaPreviewAxis
+  dataSource: FormulaPreviewDataSource
+} & (
+  | { ok: true; outputs: FormulaOutputLine[]; drawings: import('./formulaPlot').PlotDrawing[]; futureFunctions: string[]; warnings: string[] }
+  | { ok: false; error: FormulaValidationError; warnings: string[] }
+)
+
+/** 独立预览求值：覆盖该证券全部历史（省略 limit 即全历史），只给日期轴与数值数组。 */
+export function evaluateFormulaPreview(input: {
+  draftId?: number
+  draftName?: string
+  dialect?: FormulaDialect
+  source?: string
+  formulaId?: number
+  parameters?: FormulaParameterDefinition[]
+  parameterOverrides?: Record<string, number>
+  code: string
+  timeframe?: Timeframe
+  limit?: number
+}): Promise<FormulaPreviewResult> {
+  return request<FormulaPreviewResult>('/api/formulas/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
 // ===== M9 公式证券上下文：只接受当前训练时点的响应 =====
 export interface FormulaIndexBar { timestamp: number; open: number; high: number; low: number; close: number; volume: number; amount: number }
 export interface FormulaObservation { trainingId: number; currentDate: string; currentPhase: 'open' | 'close' }
@@ -1041,10 +1189,59 @@ export interface FormulaContextPayload {
   market?: string
   name: string
   industry: { name: string; blockCode?: string | null; indexCode?: string | null } | null
+  /** 地域名（DYBLOCK）：本机板块成员表的现势归属。 */
+  regionName?: string
+  /** 概念名（GNBLOCK）：一只证券属多个概念板块时取定义顺序里的第一个。 */
+  conceptName?: string
+  /** 风格名（FGBLOCK）：口径同概念名。 */
+  styleName?: string
   industryIndexBars: FormulaIndexBar[] | null
   observation: FormulaObservation
   reason?: string
 }
 export function fetchFormulaContext(trainingId: number): Promise<FormulaContextPayload> {
   return request('/api/formulas/context?trainingId=' + encodeURIComponent(trainingId))
+}
+
+// ===== V14-FORMULA-12 训练图公式数据源：本机财务值、板块名称与跨品种日线（按推进日截断、按会话偏移平移标签） =====
+export interface FormulaChartSourceBar {
+  /** 标签空间日期（随机训练下已按会话偏移平移，与主图同轴）。 */
+  date: string
+  open: number; high: number; low: number; close: number; volume: number; amount: number | null
+}
+export interface FormulaChartSourceSeries {
+  symbol: string
+  market?: string
+  field: string
+  /** null＝本机没有该品种日线；error＝市场不唯一等如实报错（训练器不猜市场）。 */
+  bars: FormulaChartSourceBar[] | null
+  error?: string
+}
+export interface FormulaChartSourcesPayload {
+  contextMode: 'training' | 'masked'
+  identity: { market: string; code: string } | null
+  observation: { currentDate: string | null; currentPhase: string; blindStep?: string } | null
+  dateOffsetDays: number | null
+  finance: { id: number; value: number | null }[]
+  blockNames: string[] | null
+  crossSymbol: FormulaChartSourceSeries[]
+  warnings: string[]
+}
+
+export function fetchFormulaChartSources(input: {
+  trainingId: number
+  observation?: FormulaChartObservation
+  timeframe?: Timeframe
+  sources: string[]
+  financeIds?: number[]
+  /** 只用于日线的已披露首日标签。提供时，同市场同证券只传一组完整 OHLCVA。 */
+  chartFrom?: string
+  /** 市值口径的价格基准：图表当前已加载行情的末根收盘价。 */
+  price?: number
+}): Promise<FormulaChartSourcesPayload> {
+  return request<FormulaChartSourcesPayload>('/api/formulas/chart-sources', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
 }

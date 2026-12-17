@@ -62,6 +62,10 @@ node --import tsx scripts/release/build.mjs --node-archive PATH --node-checksums
 - 包内 `release-manifest.json`：`schemaVersion`、appId、version、gitCommit、nodeVersion、platform/arch、createdAt 与逐文件 `{path, sha256, bytes}`，可用于解包后完整性审计。
 - 每次构建在 `.runs/run-<uuid>` 留存运行证据（构建日志、staging、node-archive）；验证通过后可手工删除。`.runs/` 已被 gitignore，不污染工作树。
 
+## 产物归属判定
+
+判定已入库的构建产物是否过期：用同一参数从当前源码重新生成，规范化后逐字节比较；与仓库内既有产物不一致即说明入库产物已过期，需要按构建流程重新生成并提交。
+
 ## 单元测试
 
 `server/test/release-package.test.ts`（23 项）覆盖纯函数失败条件与副作用：包名/主版本白名单、参数校验、SHASUMS 精确文件名与篡改拒绝（校验先于解压）、脏树与非法 sha 拒绝、既有输出不破坏、压缩包条目两固定路径校验、staging 白名单/排除/私路径抛错、journey 标记检测；以及本轮回归——合成树上 required inputs 全量清单（含 Stop.cmd/third-party）、docs/user 层级保持与许可证面完整、包内相对链接解析/断链/逃出包根、独占锁预留与外部锁不抢占、并行发布单赢家且哨兵内容保留、结束前 HEAD+干净复验、PowerShell `-LiteralPath` 通配路径往返与失败即终止。完整打包（真实压缩包 + npm ci + Compress-Archive + 启动器联测）由集成人在合并后做 clean-room 验收，不属于本单测范围。

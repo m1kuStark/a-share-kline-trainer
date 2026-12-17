@@ -165,15 +165,21 @@ function isExplicitPortField(value) {
  * overrides. Relative tdxRoot/dataDir paths resolve against the package root;
  * databasePath must be absolute so a relative typo cannot silently point into
  * a read-only package.
+ *
+ * options.defaultPort 是库层注入点：只替换"未写 port 时用哪个默认端口"，不改变
+ * 显式端口语义，也不改变产品默认 DEFAULT_PORT（8787）。CLI 入口从不传它；自动化
+ * 测试用它把"未配置端口"这条路径放到本机自配的空闲端口上跑，使测试不再依赖
+ * 8787 空闲（用户可能正在用已安装桌面版训练，不能要求他关闭）。
  */
-function resolveConfig(root, raw, env = {}) {
+function resolveConfig(root, raw, env = {}, options = {}) {
   if (raw !== null && raw !== undefined && (typeof raw !== 'object' || Array.isArray(raw))) {
     throw new Error(`配置文件内容必须是 JSON 对象 / config file must contain a JSON object`)
   }
   const fields = raw ?? {}
   const text = key => (typeof fields[key] === 'string' ? fields[key].trim() : '')
   const portExplicit = isExplicitPortField(fields.port)
-  const config = { port: requireSanePort(portExplicit ? fields.port : DEFAULT_PORT), portExplicit }
+  const defaultPort = options.defaultPort ?? DEFAULT_PORT
+  const config = { port: requireSanePort(portExplicit ? fields.port : defaultPort), portExplicit }
   // V1.2.6：默认数据目录从用户主目录改为包根 data——便携包按版本解压在不同文件夹，
   // 各版本训练数据（SQLite 库：历史训练/排行/回放复盘）天然相互独立。旧版本数据仍留在
   // 主目录 DATA_DIR_NAME，可在应用内"训练数据目录"设置中指回该路径继续使用。
@@ -992,7 +998,7 @@ async function launch(options = {}) {
   const env = options.env ?? process.env
   const layout = await inspectPackage(root)
   const configPath = options.configPath ? resolve(options.configPath) : join(root, 'trainer.config.json')
-  const config = resolveConfig(root, await readConfigFile(configPath), env)
+  const config = resolveConfig(root, await readConfigFile(configPath), env, { defaultPort: options.defaultPort })
   const dataDir = config.dataDir
   try {
     try {
@@ -1268,7 +1274,7 @@ async function stop(options = {}) {
   const root = resolve(options.root ?? __dirname)
   const env = options.env ?? process.env
   const configPath = options.configPath ? resolve(options.configPath) : join(root, 'trainer.config.json')
-  const config = resolveConfig(root, await readConfigFile(configPath), env)
+  const config = resolveConfig(root, await readConfigFile(configPath), env, { defaultPort: options.defaultPort })
   const dataDir = config.dataDir
   const allTrainers = options.allTrainers === true
   try {

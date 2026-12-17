@@ -1,16 +1,34 @@
 // Actual unpacked Electron acceptance; all data and profiles belong to this run.
 import assert from 'node:assert/strict'
-import { _electron as electron, expect } from '@playwright/test'
 import { createServer } from 'node:net'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { stageHistoryImport } from '../../desktop/dist/mig-import.js'
 const root = resolve('.')
+const evidence = join(root, 'docs/verification/2026-10/BUILDER-ACCEPT-01')
+const sourceReceiptPath = join(evidence, 'history-migration-real.json')
+// 守卫先于任何副作用（不建 .runs/、不启动 Electron 或本地服务）：
+// docs/verification/ 是只留本机的过程文件（不入库、不推送），干净检出没有。
+// 本脚本的产出是验收结论，缺证据时必须显式失败，不得静默跳过或以 exit 0 结束。
+if (!existsSync(evidence)) {
+  console.error('缺少验收证据目录：' + evidence)
+  console.error('docs/verification/ 只留本机（过程文件不入库、不推送），干净检出没有该目录。')
+  console.error('缺证据不得当作通过：本次以非零退出码结束，未产生任何副作用。')
+  process.exit(1)
+}
+if (!existsSync(sourceReceiptPath)) {
+  console.error('缺少来源收据：' + sourceReceiptPath)
+  console.error('该收据由 scripts/acceptance/history-v127.mjs 生成，只留本机；没有它无法核对迁移来源。')
+  console.error('本次以非零退出码结束，未产生任何副作用。')
+  process.exit(1)
+}
+// 依赖构建产物与测试运行时的模块放在守卫之后加载，干净检出缺证据时才能给出上面这条原因。
+const { _electron: electron, expect } = await import('@playwright/test')
+const { stageHistoryImport } = await import('../../desktop/dist/mig-import.js')
 const packageRoot = resolve(process.argv[2])
 const exe = join(packageRoot, 'app/K线训练器.exe')
 const workspace = await mkdtemp(join(root, '.runs/packaged-accept-'))
-const evidence = join(root, 'docs/verification/2026-10/BUILDER-ACCEPT-01')
 const data = join(workspace, 'data')
 const profile = join(workspace, 'profile')
 const home = join(workspace, 'home')

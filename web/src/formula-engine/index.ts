@@ -89,3 +89,11 @@ export {
   requireIndexBars,
   evaluateBareMarketContext,
 } from './marketContext';
+
+// The execution contract is separate from the optional P1 shadow record.
+export { compile as compileNativeFormula } from './native/compile';
+export type { ExecutableIR } from './native/compile';
+export { NativeEvaluator } from './native/evaluator';
+export { diagnoseSource } from './native/diagnostics';
+export type { EngineRun } from './native/diagnostics';
+export type { Diagnostic, Span } from './native/model';

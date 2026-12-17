@@ -1,7 +1,7 @@
 # 桌面版发布手册（维护者向）
 
 > 适用：K线训练器 Windows 桌面版（NSIS 安装器；便携 exe 已退役）。本手册面向维护者（发布执行人）。
-> 用户侧的下载安装/升级指引见同目录 `desktop-upgrade-guide.md`。
+> 用户侧见[安装指引](../user/install.md)和[桌面升级](../user/desktop-upgrade.md)。
 > 版本基线：PACK-05（2026-10-06）起生效；INSTALL-01（2026-10-11 用户拍板）起发布形态仅 NSIS
 > 向导式安装包（one-click=false 可自选目录、zh-CN 安装语言），便携产物退役，数据目录唯一默认
 > `%USERPROFILE%\.a-share-kline-trainer`（v1.2.7 旧数据迁入唯一入口＝迁移工具 migrate-v127.zip）。
@@ -36,11 +36,11 @@
 - NSIS 工具链首次构建需联网下载（已固化 npmmirror 镜像，无需代理）。
 - 想在打包后本地演练安装/卸载，跑打包冒烟：`node desktop/scripts/smoke-desktop.mjs --target nsis --installer desktop/release/kline-trainer-desktop-setup-v<版本>-windows-x64.exe`（便携冒烟入口已随 INSTALL-01 退役）。
 
-## 三、GitHub Release 上传步骤（唯一人工环节）
+## 三、GitHub Release 上传步骤（需发布授权）
 
 仓库：`m1kuStark/a-share-kline-trainer`。对每个正式版本：
 
-1. **建 Release**：tag `v<版本>`（与 package.json version 一致），标题同 tag。
+1. **建 Release**：tag `v<版本>`（与 package.json version 一致），标题同 tag。摘要用 `node scripts/release/notes.mjs` 的输出，与国内镜像共用来源。
 2. **上传资产（缺一不可的顺序无关，名字必须原样）**：
    - `kline-trainer-desktop-setup-v<版本>-windows-x64.exe`（安装器——**桌面版用户的更新目标**）
    - `latest.yml`（**文件名不可改**；electron-updater 按 GitHub provider 约定到 Release 资产里精确找它）
@@ -137,13 +137,17 @@ setup exe＋migrate-v127.zip＋元数据资产）有单测锁定（`desktop/test
 
 > 依据：用户拍板「不能依赖 github 链接提供下载资源，应该提供纯国内网络也能正常更新的发布路径」（GPU3060-E2E-01 wave-e 实证 GitHub 直连间歇失败）。客户端（桌面 electron-updater 链＋zip HTTP 链）默认「自动」源＝镜像优先、失败回退 GitHub，**无需随镜像上线发版**——镜像 URL 常量填入并重建后，存量版本的自动源仍走 GitHub，首个含镜像常量的版本起镜像优先生效。
 
-1. **现有配置**：CloudBase 静态托管已接入，`server/src/update/manifest.ts` 的 `CN_MIRROR_BASE` 为 `https://k-line-trainer-d9gbbg6il6bf8c320-1505768275.tcloudbaseapp.com/feed`。desktop 链经服务端编译产物复用同一常量。修改镜像地址需重建并随版本发布；上传前先确认管理登录和目标环境。使用 CloudBase MCP 时，在同一连接先调用 `auth(action=status)` 加载已有授权与环境，再查询托管；单独调用托管工具可能返回 `AUTH_REQUIRED`，不能直接判定凭证过期。已有用户设备授权；仅在状态确认失效后重新认证，不在文档或仓库保存令牌。核对见Builder 验证记录。
-2. **每次正式发布后**：在 GitHub Release 完成第三节上传后，把双形态产物合并到一个目录（desktop/release 的 setup exe＋blockmap＋latest.yml＋migrate-v127.zip，加上 zip 发布物 `kline-trainer-v<版本>-windows-x64.zip`＋其 `SHA256SUMS`），执行：
+1. **现有配置**：CloudBase 静态托管已接入，`server/src/update/manifest.ts` 的 `CN_MIRROR_BASE` 为 `https://k-line-trainer-d9gbbg6il6bf8c320-1505768275.tcloudbaseapp.com/feed`。desktop 链经服务端编译产物复用同一常量。修改镜像地址需重建并随版本发布；上传前先确认管理登录和目标环境。使用 CloudBase MCP 时，在同一连接先调用 `auth(action=status)` 加载已有授权与环境，再查询托管；单独调用托管工具可能返回 `AUTH_REQUIRED`，不能直接判定凭证过期。不要假定旧设备授权仍可用，不在文档或仓库保存令牌。
+
+   **分发前复核**：当前源码使用 CloudBase 默认域名，平台[默认域名限制](https://docs.cloudbase.net/service/alias)要求生产分发改用合规的[自定义域名](https://docs.cloudbase.net/service/custom-domain)。发布前先确认域名、[流量计费](https://docs.cloudbase.net/changelog/announcement/http-gateway-traffic-billing)与下载容量。不要直接撤旧地址；先验证存量安装版和 ZIP 的过渡路径，另行批准迁移。
+2. **每次获准发布稳定版时**：在 GitHub Release 完成第三节上传后，用干净目录放本次 setup exe、`latest.yml`、差分表（如有）、`kline-trainer-v<版本>-windows-x64.zip` 和 ZIP 的 `SHA256SUMS`。`migrate-v127.zip` 只随 v1.3.0 分发，v1.4.0 不放入镜像输入目录（脚本会复制可选文件）。在仓库根执行：
    ```
-   node desktop/scripts/sync-feed.mjs --release <产物目录> --mirror <镜像baseURL> --notes "<发布说明，可省>"
+   $notes = node scripts/release/notes.mjs --mirror
+   if ($LASTEXITCODE -ne 0 -or !$notes) { throw '未生成更新摘要' }
+   node desktop/scripts/sync-feed.mjs --release <产物目录> --mirror <镜像baseURL> --notes "$notes"
    ```
-   产出 `<产物目录>/../dist-cn-feed/`：`latest.yml`（url/path 已改写为镜像绝对 URL）、`manifest.json`（zip HTTP 链清单，GitHub API 同形状）、setup exe/blockmap/zip/SHA256SUMS/migrate-v127.zip 原样复制。脚本自带 fail-closed 自校验（latest.yml/manifest 形状＋URL 前缀＋sha512/size 与实际字节一致＋复制文件与源逐字节一致），不触网、不需要任何凭证。
-3. **上传**：把 `dist-cn-feed/` 内全部文件**原样文件名**上传到镜像托管的该 base 路径下（托管控制台手动/CLI 均可；本脚本不管上传）。上传后自查：`<base>/latest.yml` 与 `<base>/manifest.json` 可直接 GET 到、版本号等于本次发布版本。
+   产出 `<产物目录>/../dist-cn-feed/`：`latest.yml`（url/path 已改写为镜像绝对 URL）、`manifest.json`（zip HTTP 链清单，GitHub API 同形状）、setup exe、ZIP、SHA256SUMS 和存在的差分表原样复制。脚本自带 fail-closed 自校验（latest.yml/manifest 形状＋URL 前缀＋sha512/size 与实际字节一致＋复制文件与源逐字节一致），不触网、不需要任何凭证。
+3. **上传**：把 `dist-cn-feed/` 内全部文件**原样文件名**上传到镜像托管的该 base 路径下（托管控制台手动/CLI 均可；本脚本不管上传）。上传前后都核对 `latest.yml` 的 `releaseNotes`、`manifest.json` 的 `body` 与本次 `$notes`，以及版本、下载地址与摘要校验和。部署后要在旧版上实测「更新内容」。GitHub 用多行摘要，镜像用单行，不要手写两份或复制上一版文字。见[发布规则](../engineering/release.md)。
 4. **校验和资产名约束不变**：镜像目录里 zip 链的校验和文件必须叫 `SHA256SUMS`（与 desktop 的 `SHA256SUMS-desktop.txt` 异名共存，sync 脚本按原名复制，勿改名上传）。
 
 

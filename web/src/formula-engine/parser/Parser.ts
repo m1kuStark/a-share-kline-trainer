@@ -14,6 +14,7 @@ import {
   NumberLiteral,
   StringLiteral,
   PeriodReference,
+  CrossSymbolReference,
   ExpressionStatement,
   NodeType,
   BinaryOperator,
@@ -25,6 +26,8 @@ import { PERIOD_SUFFIXES, PeriodSuffix } from '../crossPeriod';
 /** Match whole quoted calls only; an ordinary dotted label remains text. */
 const QUOTED_CALL = /^([A-Za-z_][A-Za-z0-9_]*)\.([\p{L}_][\p{L}0-9_]*)$/u;
 const QUOTED_REFERENCE_PATTERN = /^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)#([A-Za-z0-9_]+)$/;
+// V14-FORMULA-07：跨品种引用 "399005$CLOSE" / "SZ000001$CLOSE"（官方要求加双引号）。
+const CROSS_SYMBOL_PATTERN = /^(?:(SZ|SH|BJ))?(\d{6})\$(.+)$/i;
 const STYLE_TOKENS = new Set([TokenType.COLOR, TokenType.LINETHICK, TokenType.DOTLINE,
   TokenType.STICK, TokenType.COLORSTICK, TokenType.VOLSTICK, TokenType.NODRAW]);
 
@@ -81,6 +84,7 @@ export class Parser {
       return this.parseOutputDeclaration();
     }
 
+    const start = this.peek();
     const expression = this.parseExpression();
 
     const style = this.parseDrawingStyle();
@@ -90,6 +94,7 @@ export class Parser {
       type: NodeType.ExpressionStatement,
       expression,
       style,
+      location: { line: start.line, column: start.column },
     };
     return statement;
   }
@@ -114,6 +119,7 @@ export class Parser {
       name,
       value,
       style,
+      location: { line: nameToken.line, column: nameToken.column },
     };
   }
 
@@ -137,6 +143,7 @@ export class Parser {
       name,
       value,
       style,
+      location: { line: nameToken.line, column: nameToken.column },
     };
   }
 
@@ -363,6 +370,10 @@ export class Parser {
         const target = QUOTED_CALL.exec(token.value);
         if (target) return this.currentAxisCall(target[1], target[2], true, token);
       }
+      const crossSymbol = this.tryParseCrossSymbolReference(token.value, token);
+      if (crossSymbol) {
+        return crossSymbol;
+      }
       const quotedReference = this.tryParseQuotedPeriodReference(token.value, token);
       if (quotedReference) {
         return quotedReference;
@@ -381,7 +392,7 @@ export class Parser {
 
       // Check if this is a function call
       if (this.check(TokenType.LPAREN)) {
-        return this.parseFunctionCall(name);
+        return this.parseFunctionCall(name, nameToken);
       }
 
       // M9-02 patch: bare cross-period reference NAME.LINE#PERIOD (MACD.DIF#MONTH)
@@ -393,6 +404,7 @@ export class Parser {
       const identifier: Identifier = {
         type: NodeType.Identifier,
         name,
+        location: { line: nameToken.line, column: nameToken.column },
       };
       return identifier;
     }
@@ -406,6 +418,24 @@ export class Parser {
     }
 
     throw this.error('Expected expression');
+  }
+
+  /**
+   * V14-FORMULA-07: 识别跨品种引用形状（双引号内「六位代码 + $ + 字段」）。
+   * 不匹配时返回 null，字符串字面量语义保持不变。
+   */
+  private tryParseCrossSymbolReference(value: string, token: Token): CrossSymbolReference | null {
+    if (token.quote !== '"') return null;
+    const match = CROSS_SYMBOL_PATTERN.exec(value);
+    if (!match) return null;
+    return {
+      type: NodeType.CrossSymbolReference,
+      market: match[1] ? match[1].toLowerCase() : undefined,
+      symbol: match[2],
+      field: match[3],
+      quoted: true,
+      location: { line: token.line, column: token.column },
+    };
   }
 
   /**
@@ -474,8 +504,9 @@ export class Parser {
    * Parses a function call: NAME(arg1, arg2, ...)
    * Assumes the function name has already been consumed
    */
-  private parseFunctionCall(name: string): FunctionCall {
-    return {type: NodeType.FunctionCall, name, arguments: this.parseArguments()};
+  private parseFunctionCall(name: string, token: Token): FunctionCall {
+    return {type: NodeType.FunctionCall, name, arguments: this.parseArguments(),
+      location: {line: token.line, column: token.column}};
   }
 
   private currentAxisCall(indicator: string, line: string, quoted: boolean, token: Token): PeriodReference {

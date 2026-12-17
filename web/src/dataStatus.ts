@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { fetchDataStatus, postDataRefresh, type DataRefreshResult, type DataStatus } from './api'
 import { appAutoDataCheck, ensureAppSettingsLoaded } from './appSettings'
+import { displayError } from './errorText'
 
 // ===== 日线数据状态：响应式单例 store =====
 // 节流口径（用户拍板）：应用启动立即检查一次；窗口回到前台（focus/visibilitychange）
@@ -45,6 +46,21 @@ export const dataUpdating = computed(() => dataRefreshing.value || dataPolling.v
 
 let lastCheckStartedAt = 0
 let checkSeq = 0
+/** 从两处连接入口同步作废旧请求、候选股与训练范围预览。 */
+export const dataSourceRevision = ref(0)
+
+export async function scanConnectedDirectory(): Promise<void> {
+  dataSourceRevision.value++
+  checkSeq++
+  clearTimeout(pollTimer)
+  pollTimer = undefined
+  dataPolling.value = dataChecking.value = dataRefreshing.value = false
+  directFeedbackPending = false
+  dataStatus.value = null
+  dataRefreshOutcome.value = null
+  await refreshDataNow()
+}
+
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let pollDeadline = 0
 let statusTicker: ReturnType<typeof setInterval> | undefined
@@ -136,9 +152,9 @@ export async function checkDataStatus(options?: { force?: boolean; manual?: bool
     const result = await fetchDataStatus()
     if (seq === checkSeq) applyStatus(result)
   } catch (error) {
-    if (options?.manual && directFeedbackPending) {
+    if (seq === checkSeq && options?.manual && directFeedbackPending) {
       directFeedbackPending = false
-      dataRefreshError.value = `读取更新结果失败：${error instanceof Error ? error.message : '无法连接本地服务'}`
+      dataRefreshError.value = `读取更新结果失败：${displayError(error, '无法连接本地服务')}`
     }
     // 自动状态检查失败保持静默（不打扰训练），下次前台激活按节流重试
   } finally {
@@ -230,12 +246,14 @@ function onDataFinished(result: DataStatus): void {
 /** 手动更新：POST /api/data/refresh（绕过节流；服务端合并已有任务），成功后进入同样的轮询 */
 export async function refreshDataNow(): Promise<void> {
   if (dataRefreshing.value || dataPolling.value) return
+  const revision = dataSourceRevision.value
   dataRefreshing.value = true
   dataRefreshError.value = ''
   dataRefreshMessage.value = ''
   lastCheckStartedAt = Date.now()
   try {
     const started = await postDataRefresh()
+    if (revision !== dataSourceRevision.value) return
     if (started.state === 'running') {
       startPolling()
     } else {
@@ -244,10 +262,11 @@ export async function refreshDataNow(): Promise<void> {
       await checkDataStatus({ force: true, manual: true })
     }
   } catch (error) {
+    if (revision !== dataSourceRevision.value) return
     directFeedbackPending = false
     // 409 等：把服务端中文 message 行内展示（Launcher 小字区，不用 alert）
-    dataRefreshError.value = error instanceof Error ? error.message : '更新失败：无法连接本地服务'
+    dataRefreshError.value = displayError(error, '更新失败：无法连接本地服务')
   } finally {
-    dataRefreshing.value = false
+    if (revision === dataSourceRevision.value) dataRefreshing.value = false
   }
 }

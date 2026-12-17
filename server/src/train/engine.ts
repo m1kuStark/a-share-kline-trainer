@@ -1241,12 +1241,14 @@ export interface AdvanceOptions {
   afterObserve?: () => Promise<void>
 }
 
+type AdvanceBar = KlineBar | Pick<KlineBar, 'date' | 'open'> | null
+
 export async function advanceTraining(
   database: DatabaseSync,
   config: AppConfig,
   id: number,
   options: AdvanceOptions = {},
-): Promise<{ snapshot: TrainingSnapshot; settled: boolean; bar: KlineBar | null }> {
+): Promise<{ snapshot: TrainingSnapshot; settled: boolean; bar: AdvanceBar }> {
   const row = loadTrainingRow(database, id)
   if (row.status !== 'running') throw new HttpError(409, '训练已结束，无法推进')
   // DATA-HISTORY-BINDING：绑定快照的局只读创建时定格的历史行情——来源离线/换源/新数据都不影响；
@@ -1270,7 +1272,7 @@ export async function advanceTraining(
   // 期间已推进/结束则 409 零写回滚，不能重复对同一天入账。事务内重新重放最新账户，
   // 不使用 await 前的过时余额；权息流水、推进日/close、权益点一起提交或回滚。
   database.exec('BEGIN IMMEDIATE')
-  let outcome: { settled: boolean; bar: KlineBar | null }
+  let outcome: { settled: boolean; bar: AdvanceBar }
   try {
     const fresh = loadTrainingRow(database, id)
     if (fresh.status !== 'running' || (fresh.current_date ?? fresh.start_date) !== observation.currentDate || fresh.current_phase !== observation.currentPhase) {
@@ -1297,6 +1299,7 @@ export async function advanceTraining(
         const detail = tail !== null && tail > row.planned_end
           ? `个股日线在 ${current} 之后、计划结束 ${row.planned_end} 之前无记录，但 ${tail} 起又有数据，无法区分长期停牌与区间数据缺口`
           : `个股日线止于 ${tail ?? '未知'}，尚未确认覆盖至计划结束 ${row.planned_end}，其间可能为节假日、停牌或数据缺口`
+        if (historical) throw new HttpError(409, `等待日线数据：本局行情快照不覆盖到期日，可选择「提前结算」或另开训练。刷新不会改变本局快照。${detail}`)
         throw new HttpError(409, `等待日线数据：${detail}；更新数据后可继续推进，也可提前结算`)
       }
       // 到期结算：个股在到期日前没有更多可证明的交易日时，取最后推进日结算
@@ -1315,12 +1318,13 @@ export async function advanceTraining(
       }
       const nextPhase = fresh.clock_mode === 'open_close' ? 'open' : 'close'
       database.prepare('UPDATE trainings SET current_date = ?, current_phase = ?, current_open = ?, current_close = ? WHERE id = ?').run(next.date, nextPhase, fresh.clock_mode === 'open_close' ? next.open : null, fresh.clock_mode === 'open_close' ? null : next.close, id)
-      await processPendingOrders(database, id, next, nextPhase, config)
       database.prepare(`
         INSERT INTO equity_curve (training_id, date, equity) VALUES (?, ?, ?)
         ON CONFLICT(training_id, date) DO UPDATE SET equity = excluded.equity
-      `).run(id, next.date, equityOf(state, next.close))
-      outcome = { settled: false, bar: { ...next } }
+      `).run(id, next.date, equityOf(state, nextPhase === 'open' ? next.open : next.close))
+      // 成交会用成交后持仓重写当日权益，不能再用委托前的余额覆盖它。
+      await processPendingOrders(database, id, next, nextPhase, config)
+      outcome = { settled: false, bar: nextPhase === 'open' ? { date: next.date, open: next.open } : { ...next } }
     }
     database.exec('COMMIT')
   } catch (error) {
@@ -1385,7 +1389,7 @@ export async function tradeTraining(database: DatabaseSync, id: number, input: T
   database.prepare(`
     INSERT INTO equity_curve (training_id, date, equity) VALUES (?, ?, ?)
     ON CONFLICT(training_id, date) DO UPDATE SET equity = excluded.equity
-  `).run(id, row.current_date ?? row.start_date, equityOf(after, close))
+  `).run(id, row.current_date ?? row.start_date, equityOf(after, marketPrice))
   return { snapshot: trainingSnapshot(database, id, config), plan }
 }
 

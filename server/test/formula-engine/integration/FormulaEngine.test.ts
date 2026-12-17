@@ -231,12 +231,17 @@ describe('FormulaEngine - End-to-End Integration Tests', () => {
       }).toThrow(/Unknown function/);
     });
 
-    it('should throw error for unknown identifiers', () => {
+    it('should blank the line and name the undefined identifier', () => {
+      // V14-FORMULA-CTX-01：引用了未定义的名字不再让整条公式失败——该行整段留空并按行说明。
       const formula = 'TEST: UNDEFINED_VAR + 1;';
 
-      expect(() => {
-        engine.evaluate(formula, marketData);
-      }).toThrow(/Undefined identifier/);
+      const result = engine.evaluate(formula, marketData);
+      expect(result.outputs[0].name).toBe('TEST');
+      expect(result.outputs[0].data.every(value => Number.isNaN(value))).toBe(true);
+      expect(result.unsupported?.map(item => item.name)).toEqual(['TEST']);
+      expect(result.unsupported?.[0].kind).toBe('runtime');
+      expect(result.unsupported?.[0].reason).toMatch(/未定义/);
+      expect(result.unsupported?.[0].reason).toMatch(/\bUNDEFINED_VAR\b/);
     });
 
     it('should throw error for empty market data', () => {

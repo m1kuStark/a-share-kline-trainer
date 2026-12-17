@@ -34,12 +34,12 @@ async function snapshotJson(page: Page, id: number): Promise<{ training: { curre
   return response.json()
 }
 
-// 主题一致性探针：解析当前主题下 --surface-background 的实际色值。
+// 主题一致性探针：解析当前主题下 --material-float-bg 的实际色值。
 // 悬浮层必须跟随该令牌（1.2.3 反馈＝引用未定义令牌导致深色主题回落浅色），不与个别面板的覆盖色比对。
-async function surfaceTokenBackground(page: Page): Promise<string> {
+async function floatTokenBackground(page: Page): Promise<string> {
   return page.evaluate(() => {
     const probe = document.createElement('div')
-    probe.style.background = 'var(--surface-background)'
+    probe.style.background = 'var(--material-float-bg)'
     document.body.appendChild(probe)
     const color = getComputedStyle(probe).backgroundColor
     probe.remove()
@@ -114,7 +114,8 @@ test('统一下单面板＋多条件单＋悬停信息＋唯一活动价位线',
   await expect(tooltip).toContainText('触发价')
   await expect(tooltip).toContainText('理由：回踩支撑')
   const tooltipBackground = await tooltip.evaluate(element => getComputedStyle(element).backgroundColor)
-  expect(tooltipBackground).toBe(await surfaceTokenBackground(page))
+  expect(tooltipBackground).not.toBe('rgba(0, 0, 0, 0)')
+  expect(tooltipBackground).toBe(await floatTokenBackground(page))
   expect(await tooltip.evaluate(element => getComputedStyle(element).pointerEvents)).toBe('none')
   await shot(page, 'tooltip-hover-dark')
   await dismissHover(page, hostBox!)
@@ -148,7 +149,9 @@ test('统一下单面板＋多条件单＋悬停信息＋唯一活动价位线',
   await page.mouse.move(hostBox!.x + closeMarker[0].x - 7, hostBox!.y + (closeMarker[0].y ?? 0))
   await expect(tooltip).toBeVisible()
   const lightTooltipBackground = await tooltip.evaluate(element => getComputedStyle(element).backgroundColor)
-  expect(lightTooltipBackground).toBe(await surfaceTokenBackground(page))
+  expect(lightTooltipBackground).not.toBe('rgba(0, 0, 0, 0)')
+  expect(lightTooltipBackground).not.toBe(tooltipBackground)
+  expect(lightTooltipBackground).toBe(await floatTokenBackground(page))
   await shot(page, 'tooltip-hover-light')
   await dismissHover(page, hostBox!)
   await expect(tooltip).toHaveCount(0)

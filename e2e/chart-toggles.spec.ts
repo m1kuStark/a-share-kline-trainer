@@ -1,11 +1,10 @@
+import { addBuiltinSubPane, builtinPaneButton, removeBuiltinSubPane, commonDrawingToolbar } from './training-flow'
 import { evidencePath } from './runtime'
 import { expect, test, type Page } from '@playwright/test'
 
-// M6-04 指标开关迁移（chart-toggles 矩阵，用户 2026-10-05 验收拍板）真实浏览器回归：
-// ① 三个开关（VOL/MACD/KDJ）与周期按钮（日K/周K/月K）同行同区（股票信息条），
-//    aria-pressed 语义保留；顶栏不再出现 KDJ 按钮（TOG-PERIOD-ROW-PLACEMENT）；
-// ② 任一开关关闭＝对应副图立即移除＋独立 localStorage 键持久化，刷新后保持，
-//    重开＝副图回来；默认全开（TOG-EACH-INDICATOR）；
+// v1.4 窗格选择器取代 M6-04 的三个同期开关。第一个用例保留旧矩阵 ID，位置按新规格验收：
+// ① 周期行只留视图开关；副图左上按钮展开单选菜单，唯一选中项必须对应窗格。
+// ② 每次留空、重新添加后核对全部三个固定槽（含空位）和实际绘制窗格，刷新后再读。
 // ③ 部分副图关闭时其余窗格的框选/双击最大化/画线保存恢复语义不变（TOG-OFF-COMPAT，
 //    沿用 KDJ 关闭机制；回放 paneHeights 守卫的源码契约见 frontend-contract M6-01/M6-04 块）。
 // KDJ 数值口径由 server/test/kdj-indicator.test.ts 的独立 oracle 锁定，此处不重复数值断言。
@@ -35,8 +34,6 @@ async function openChart(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => (window as any).__trainerChart?.panes().length)).toBe(4)
 }
 
-function toggle(page: Page, name: string) { return page.locator('.indicator-toggles').getByRole('button', { name, exact: true }) }
-
 async function panes(page: Page): Promise<Pane[]> {
   return page.evaluate(() => (window as any).__trainerChart.panes())
 }
@@ -45,74 +42,82 @@ async function paneNames(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as any).__trainerChart.indicatorPanes())
 }
 
+const builtins = ['VOL', 'MACD', 'KDJ'] as const
+
 test('the three indicator toggles sit in the period row with aria-pressed and no topbar KDJ button', async ({ page }) => {
   await openChart(page)
-  // 三开关与周期按钮同区渲染（同一股票信息行 .training-context 内），默认全开（aria-pressed=true）
   const row = page.locator('.training-context')
-  for (const name of ['VOL', 'MACD', 'KDJ']) {
-    await expect(row.getByRole('button', { name, exact: true })).toBeVisible()
-    await expect(toggle(page, name)).toHaveAttribute('aria-pressed', 'true')
+  const tabs = row.getByRole('tablist', { name: 'K线周期' })
+  await expect(tabs.getByRole('tab')).toHaveText(['日K', '周K', '月K'])
+  const invert = row.getByRole('button', { name: '多空反转', exact: true })
+  await expect(invert).toHaveAttribute('aria-pressed', 'false')
+  const tabsBox = (await tabs.boundingBox())!, view = (await invert.boundingBox())!
+  expect(view.y + view.height).toBeGreaterThan(tabsBox.y)
+  expect(view.y).toBeLessThan(tabsBox.y + tabsBox.height)
+  const host = (await page.locator('.chart-host').boundingBox())!
+  for (const [index, name] of builtins.entries()) {
+    await expect(row.getByRole('button', { name, exact: true })).toHaveCount(0)
+    await expect(page.locator('.top-actions').getByRole('button', { name, exact: true })).toHaveCount(0)
+    const button = builtinPaneButton(page, index + 1, name)
+    await expect(button).toBeVisible()
+    await expect(button).toHaveAttribute('aria-expanded', 'false')
+    const box = (await button.boundingBox())!, pane = (await panes(page))[index + 1]!
+    expect(box.y).toBeGreaterThanOrEqual(host.y + pane.top)
+    expect(box.y).toBeLessThan(host.y + pane.top + box.height)
+    expect(box.y + box.height).toBeLessThanOrEqual(host.y + pane.top + pane.height)
+    expect(box.x).toBeGreaterThanOrEqual(host.x)
+    expect(box.x).toBeLessThan(host.x + pane.width / 2)
+    await button.click()
+    await expect(button).toHaveAttribute('aria-expanded', 'true')
+    const menu = page.getByRole('menu', { name: `副图 ${index + 1}指标`, exact: true })
+    const current = menu.getByRole('menuitemradio', { checked: true })
+    await expect(current).toHaveAccessibleName(name === 'VOL' ? '成交量 VOL' : name)
+    await expect(current.locator('.pane-menu-check')).toBeVisible()
+    await expect(current.locator('.pane-menu-check')).toHaveText('✓')
+    await button.click()
+    await expect(menu).toBeHidden()
   }
-  // 与周期按钮同一行：开关纵向带与周期按钮组纵向带相交（同行同区）
-  const tabsBox = (await page.locator('.timeframe-tabs').boundingBox())!
-  for (const name of ['VOL', 'MACD', 'KDJ']) {
-    const box = (await toggle(page, name).boundingBox())!
-    expect(box.y + box.height, `${name} 与周期按钮同行`).toBeGreaterThan(tabsBox.y)
-    expect(box.y, `${name} 与周期按钮同行`).toBeLessThan(tabsBox.y + tabsBox.height)
-  }
-  // 顶栏不再出现 KDJ 按钮（"记录操作/导出录制/TD 状态"等顶栏元素不动——仍可见）
-  await expect(page.locator('.top-actions').getByRole('button', { name: 'KDJ', exact: true })).toHaveCount(0)
   await expect(page.locator('.theme-toggle')).toBeVisible()
   await page.screenshot({ path: evidencePath('chart-toggles-period-row.png') })
 })
 
 test('toggling each indicator removes and restores its pane immediately with independent persistence', async ({ page }) => {
   await openChart(page)
-  await expect.poll(() => paneNames(page)).toEqual(['candle_pane', 'VOL', 'MACD', 'KDJ'])
-
-  // 关 VOL：副图立即移除，独立键写 '0'（MACD/KDJ 键不受影响）
-  await toggle(page, 'VOL').click()
-  await expect.poll(() => paneNames(page)).toEqual(['candle_pane', 'MACD', 'KDJ'])
-  await expect(toggle(page, 'VOL')).toHaveAttribute('aria-pressed', 'false')
-  await expect(toggle(page, 'MACD')).toHaveAttribute('aria-pressed', 'true')
-  expect(await page.evaluate(() => localStorage.getItem('trainer_vol_subchart'))).toBe('0')
-  expect(await page.evaluate(() => localStorage.getItem('trainer_macd_subchart'))).toBeNull()
-
-  // 关 MACD → 只剩主图＋KDJ
-  await toggle(page, 'MACD').click()
-  await expect.poll(() => paneNames(page)).toEqual(['candle_pane', 'KDJ'])
-  expect(await page.evaluate(() => localStorage.getItem('trainer_macd_subchart'))).toBe('0')
-
-  // 关 KDJ → 只剩主图
-  await toggle(page, 'KDJ').click()
-  await expect.poll(() => paneNames(page)).toEqual(['candle_pane'])
-  expect(await page.evaluate(() => localStorage.getItem('trainer_kdj_subchart'))).toBe('0')
-
-  // 刷新：三偏好保持关闭（不属于录像布局，按当前开关渲染）
+  await expect.poll(() => paneNames(page)).toEqual(['candle_pane', ...builtins])
+  const slots: (typeof builtins[number] | null)[] = [...builtins]
+  async function verifySlots() {
+    await expect.poll(() => paneNames(page)).toEqual(['candle_pane', ...slots.filter(Boolean)])
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('trainer_chart_panes_v1')!).sub)
+    expect(stored).toEqual(slots.map(name => name ? { kind: 'builtin', name } : { kind: 'none' }))
+    for (const [index, name] of builtins.entries()) {
+      await expect(builtinPaneButton(page, index + 1, name)).toHaveCount(slots[index] ? 1 : 0)
+    }
+    await expect(page.getByRole('button', { name: '添加副图', exact: true })).toHaveCount(slots.includes(null) ? 1 : 0)
+  }
+  for (const [index, name] of builtins.entries()) {
+    await removeBuiltinSubPane(page, index + 1, name)
+    slots[index] = null
+    await verifySlots()
+  }
   await page.reload()
   await expect(page.locator('.training-current-date')).toBeVisible({ timeout: 15_000 })
-  await expect.poll(() => paneNames(page)).toEqual(['candle_pane'])
-  for (const name of ['VOL', 'MACD', 'KDJ']) await expect(toggle(page, name)).toHaveAttribute('aria-pressed', 'false')
-
-  // 依次重开：三个副图全部回来（追加序），偏好写回 '1'
-  await toggle(page, 'VOL').click()
-  await expect.poll(() => paneNames(page)).toEqual(['candle_pane', 'VOL'])
-  await toggle(page, 'MACD').click()
-  await expect.poll(() => paneNames(page)).toEqual(['candle_pane', 'VOL', 'MACD'])
-  await toggle(page, 'KDJ').click()
-  await expect.poll(() => paneNames(page)).toEqual(['candle_pane', 'VOL', 'MACD', 'KDJ'])
-  for (const name of ['VOL', 'MACD', 'KDJ']) {
-    await expect(toggle(page, name)).toHaveAttribute('aria-pressed', 'true')
-    expect(await page.evaluate(key => localStorage.getItem(key), `trainer_${name.toLowerCase()}_subchart`)).toBe('1')
+  await verifySlots()
+  for (const [index, name] of builtins.entries()) {
+    await addBuiltinSubPane(page, name)
+    slots[index] = name
+    await verifySlots()
   }
+  await page.reload()
+  await expect(page.locator('.training-current-date')).toBeVisible({ timeout: 15_000 })
+  await verifySlots()
   await page.screenshot({ path: evidencePath('chart-toggles-all-back-on.png') })
 })
 
 test('box select, dbl-click maximize and drawing save/restore keep their semantics with some subcharts off', async ({ page }) => {
   await openChart(page)
   // 关 KDJ 与 MACD：只剩主图＋VOL，其余窗格交互语义必须不变
-  await toggle(page, 'KDJ').click()
-  await toggle(page, 'MACD').click()
+  await removeBuiltinSubPane(page, 3, 'KDJ')
+  await removeBuiltinSubPane(page, 2, 'MACD')
   await expect.poll(() => paneNames(page)).toEqual(['candle_pane', 'VOL'])
   const host = (await page.locator('.chart-host').boundingBox())!
 
@@ -135,9 +140,7 @@ test('box select, dbl-click maximize and drawing save/restore keep their semanti
   await expect.poll(async () => (await panes(page))[0].height).toBeGreaterThan(0)
 
   // 画线落在主图：保存刷新（KDJ/MACD 仍关）后按语义 paneId 恢复
-  const button = page.locator('[data-tool-name="segment"]')
-  if (!await button.isVisible()) await page.locator('.other-tools-toggle').click()
-  await button.click()
+  await commonDrawingToolbar(page).getByRole('button', { name: '线段', exact: true }).click()
   const candle = (await panes(page))[0]
   await page.mouse.click(host.x + candle.width * .25, host.y + candle.top + candle.height * .3)
   await page.waitForTimeout(560)

@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { theme } from '../theme'
+import { confirmAction } from '../confirm'
+import { displayError } from '../errorText'
 import { useRecording } from '../recording/useRecording'
 import type { ChartCapture } from '../recording/types'
+import { buildCompanionSample, trackCompanionAccount, type CompanionAccountTracking } from '../companion/sample'
 import { writeRecordingFile } from '../recording/recordingFile'
 import { archiveRecordingFile } from '../recording/archive'
 import { buildArchiveFileName, describeRecordingForArchive } from '../recording/archiveNaming'
 import KlineChart from '../components/KlineChart.vue'
 import ToolGlyph from '../components/ToolGlyph.vue'
 import {
-  abandonTraining, advanceTraining, formulaDisclosureOf, cancelTrainingOrder, fetchTrainingBars, fetchFormulas, fetchFormulaContext, orderTriggerDirection, placeTrainingOrder, revealRandomTraining, retrainTraining, settleTraining, tradeTraining, fetchDrawings, saveDrawings,
+  abandonTraining, advanceTraining, formulaDisclosureOf, cancelTrainingOrder, fetchTrainingBars, fetchTrainingSnapshot, fetchFormulas, fetchFormulaContext, orderTriggerDirection, placeTrainingOrder, revealRandomTraining, retrainTraining, settleTraining, tradeTraining, fetchDrawings, saveDrawings,
   type Bar, type FormulaPreviewContext, type FormulaObservation, type OrderView, type RandomRevealTraining, type Tier, type Timeframe, type TrainingSnapshot,
 } from '../api'
+import OnboardingTaskHint from '../components/OnboardingTaskHint.vue'
 import { DRAW_TOOLS } from '../drawTools'
+import { firstPendingIndex, tourStepByIndex, type TourStepId } from '../onboarding/tourSteps'
+import { beginTrainingTour, isTourComplete, markTourSkipped, markTourStepDone, trainingKeyOf, writeTourProgress, writeTrainingHints, type TourProgress } from '../onboarding/onboardingState'
+import { tourMotion, tourStorage } from '../onboarding/tourMotion'
 import { SerialDrawingSaver, type Drawing } from '../drawingState'
 import { DrawingOutbox } from '../drawingOutbox'
 import type { DrawingPriceBasis } from '../drawingPriceBasis'
@@ -34,13 +41,18 @@ import { createRollCounter, formatEquity, formatReturnPct, rollDisplayEquity } f
 import { dataOutcomeSeq, dataRefreshError, dataRefreshMessage, dataRefreshOutcome, dataStatus, dataUpdating, refreshDataNow } from '../dataStatus'
 import { Undo2, Redo2, Trash2, ChevronDown, ChevronUp, Settings2, Check, RotateCcw, GripVertical, Plus, Minus, ArrowLeft, ArrowRight, Info, StepForward, RefreshCw, SkipForward, Eye, EyeOff, Pencil, Pin, PinOff, MoveDiagonal2 } from 'lucide-vue-next'
 import { withWeekday } from '../dateLabels'
-import { evaluateFormulaChart, formulaCalendarPolicy, formulaChartStatus, type FormulaChartRender, type FormulaStockContext } from '../formulaIndicators'
+import { chartSourceProviders, evaluateFormulaChart, formulaCalendarPolicy, formulaChartStatus, type FormulaChartRender, type FormulaStockContext } from '../formulaIndicators'
+import { fetchFormulaChartSources, type FormulaChartSourcesPayload } from '../api'
+import { IMPLEMENTED_FINANCE_IDS } from '../formula-engine/financeIds'
+import { formulaPaneBindings, formulaPaneFailures, formulaPaneNotices } from '../formulaStudio'
 
-const props = defineProps<{ snapshot: TrainingSnapshot; recordingOptions?: { enabled: boolean; params?: Record<string, unknown> } }>()
-const emit = defineEmits<{ ended: []; 'open-history': []; retrained: [TrainingSnapshot] }>()
+const props = defineProps<{ snapshot: TrainingSnapshot; recordingOptions?: { enabled: boolean; params?: Record<string, unknown> }; guideAdvance?: boolean }>()
+/** ended 携带非阻断的保存提示：保存失败可以离开，但必须如实告知（P0-2） */
+const emit = defineEmits<{ 'companion-advance': []; ended: [notice?: string]; 'open-history': []; 'stay-settled': [TrainingSnapshot]; retrained: [TrainingSnapshot] }>()
 
 const snapshot = ref<TrainingSnapshot>(props.snapshot)
-const bars = ref<Bar[]>([])
+// 行情按窗口整体替换，喂图和比对末柱时无需为每根只读 K 线创建深层代理。
+const bars = shallowRef<Bar[]>([])
 // Recording always uses daily bars observed at this exact advance date. A weekly
 // or monthly viewing choice must not make the shared recording lose daily detail.
 const dailyForRecording = shallowRef<{ date: string | null; bars: Bar[] } | null>(null)
@@ -51,6 +63,8 @@ const displayedTimeframe = ref<Timeframe>('1D')
 const chartCostPrice = ref<number | null>(null)
 const drawingPriceBasis = ref<DrawingPriceBasis | null>(null)
 const loading = ref(false)
+// /next 提交后到响应被接管前，周期请求不得抢先解除交易锁。进入 /bars 后仍允许换周期。
+const advancing = ref(false)
 const message = ref(props.snapshot.training.status === 'running' ? '训练就绪' : '已结束')
 const errorMessage = ref('')
 const visibleCount = ref(150)
@@ -73,7 +87,13 @@ const settledView = ref<TrainingSnapshot | null>(null)
 const endAction = ref<'settle' | 'abandon' | null>(null)
 const keepRecording = ref(true)
 const finishingSession = ref(false)
+const retrainConfirming = ref(false)
 const endError = ref('')
+/**
+ * 结束/离开时降级出来的保存提示（P0-2）：服务端已结束是硬事实，画线或录像保存失败
+ * 只如实记一条提示，绝不再否决离开——否则一次保存失败就会把整页锁死。
+ */
+const leaveSaveWarning = ref('')
 // 画线模式状态：null＝默认模式；非 null＝画线模式（控制台工具条点击切换，Esc 退出）
 const drawTool = ref<string | null>(null)
 const toolbarCollapsed = ref(false)
@@ -96,11 +116,22 @@ const toolbarSize = ref<{ width: number; height: number } | null>(loadToolbarSiz
 // 2026-12-05 用户拍板：默认竖长条（只列常用工具、可拖动），展开按钮打开完整矩形面板。
 const toolbarMode = ref<DrawToolbarMode>(loadDrawToolbarMode(localStorage))
 function setToolbarMode(mode: DrawToolbarMode): void {
+  // 形态切换不是重新打开工具：接住当前拖柄的左上角，仅在新尺寸越界时移动。
+  const anchor = (mode === 'panel' ? stripElement() : toolbarElement())?.getBoundingClientRect()
+  if (anchor) {
+    const position = { x: anchor.left, y: anchor.top }
+    if (mode === 'panel') toolbarPosition.value = position
+    else stripPosition.value = position
+  }
   toolbarMode.value = mode
   saveDrawToolbarMode(localStorage, mode)
+  toolbarVisible.value = true
+  customizingTools.value = false
   toolHover.value = null
-  if (mode === 'panel') { toolbarVisible.value = true; customizingTools.value = false; nextTick(() => ensureToolbarPosition()) }
-  else { customizingTools.value = false; nextTick(() => ensureStripPosition()) }
+  nextTick(() => {
+    if (mode === 'panel') { ensureToolbarPosition(); saveToolbarPosition() }
+    else { ensureStripPosition(); saveStripPosition() }
+  })
 }
 const STRIP_POSITION_KEY = 'trainer.drawToolbarStripPosition.v1'
 function loadStripPosition(): { x: number; y: number } | null {
@@ -121,16 +152,12 @@ function saveStripPosition(): void {
 function stripElement(): HTMLElement | null { return document.querySelector('.draw-toolbar-strip') }
 function clampStripPoint(x: number, y: number): { x: number; y: number } {
   const element = stripElement()
-  const width = element?.offsetWidth ?? 44, height = element?.offsetHeight ?? 320
-  return {
-    x: Math.round(Math.max(8, Math.min(x, window.innerWidth - width - 8))),
-    y: Math.round(Math.max(8, Math.min(y, window.innerHeight - height - 8))),
-  }
+  return clampToolbarPoint(x, y, { width: element?.offsetWidth ?? 44, height: element?.offsetHeight ?? 320 })
 }
 const stripStyle = computed(() => stripPosition.value ? { left: `${stripPosition.value.x}px`, top: `${stripPosition.value.y}px` } : {})
 let stripDrag: { pointerId: number; startX: number; startY: number; originX: number; originY: number } | null = null
 function onStripDragStart(event: PointerEvent): void {
-  if (event.button !== 0) return
+  if (event.button !== 0 || toolbarPinned.value) return
   const element = stripElement()
   if (!element) return
   const rect = element.getBoundingClientRect()
@@ -149,23 +176,22 @@ function onStripDragEnd(event: PointerEvent): void {
 }
 function ensureStripPosition(): void {
   if (toolbarMode.value !== 'strip') return
-  const element = stripElement()
   const panel = document.querySelector('.chart-panel')?.getBoundingClientRect()
-  const height = element?.offsetHeight ?? 320
-  // 默认贴图表左侧并让开窗格左上角的指标切换按钮列，垂直居中
-  const x = Math.max(8, (panel?.left ?? 8) + 154)
-  const y = Math.round((panel?.top ?? 60) + Math.max(0, ((panel?.height ?? window.innerHeight) - height) / 2))
+  // 默认停在左侧预留栏，避免挡住公式文字及副图切换；用户拖动的位置仍优先。
+  const x = (panel?.left ?? 0) + 6
+  const y = (panel?.top ?? 60) + Math.max(8, ((panel?.height ?? window.innerHeight) - (stripElement()?.offsetHeight ?? 320)) / 2)
   stripPosition.value = clampStripPoint(stripPosition.value?.x ?? x, stripPosition.value?.y ?? y)
 }
 // 价格尺：入口从图表顶栏挪到工具栏（KlineChart 内部状态，外部按计数触发）。
 const rulerRequest = ref(0)
 const rulerActive = ref(false)
+const chartPanning = ref(false)
 function togglePriceRuler(): void { rulerRequest.value += 1 }
 // UI-TOOLBAR-03 审查修复：折叠态只横向调宽。折叠前记录展开高度（非持久化），避免用折叠高度(~70px)污染下一次展开高度。
 const toolbarExpandedHeight = ref<number | null>(null)
 // UI-TOOLBAR-03：列数随面板宽度自适应——默认宽 284px 仍为 UI-TOOLBAR-02 冻结的 6 列，
 // 收窄到 240px 为 5 列、拉宽到 560px 为 12 列；每列宽约 40px+，保证按钮命中区仍 ≥32×32。
-const toolbarToolColumns = computed(() => Math.max(5, Math.min(12, Math.floor(((toolbarSize.value?.width ?? 320) - 18) / 44))))
+const toolbarToolColumns = computed(() => Math.max(5, Math.min(12, Math.floor(((toolbarSize.value?.width ?? 284) - 18) / 44))))
 const toolbarStyle = computed(() => {
   const style: Record<string, string> = { '--toolbar-tool-columns': String(toolbarToolColumns.value) }
   if (toolbarPosition.value) { style.left = `${toolbarPosition.value.x}px`; style.top = `${toolbarPosition.value.y}px`; style.right = 'auto' }
@@ -193,7 +219,7 @@ function saveToolbarPosition(): void {
 function toolbarElement(): HTMLElement | null { return document.querySelector('.draw-toolbar') }
 function clampToolbarPoint(x: number, y: number, size?: { width: number; height: number }): { x: number; y: number } {
   const element = toolbarElement()
-  const width = size?.width ?? element?.offsetWidth ?? 320, height = size?.height ?? element?.offsetHeight ?? 460
+  const width = size?.width ?? element?.offsetWidth ?? 284, height = size?.height ?? element?.offsetHeight ?? 460
   const maxX = Math.max(8, window.innerWidth - width - 8), maxY = Math.max(8, window.innerHeight - height - 8)
   return { x: Math.min(Math.max(8, x), maxX), y: Math.min(Math.max(8, y), maxY) }
 }
@@ -320,14 +346,12 @@ function showToolHover(tool: { label: string; description: string }, event: Mous
 }
 function hideToolHover(): void { toolHover.value = null }
 function ensureToolbarPosition(): void {
-  if (!toolbarVisible.value) return
-  // UI-TOOLBAR-02：默认停靠主图左下（用户 2026-11-10 反馈笔记本常放左下、不遮挡交易区）——可拖动到任意位置；小屏由 clamp 收进视口。
-  // 2026-12-05 UI/UX 重构：M9-IDE-02 给每个窗格左上角加了指标切换按钮（最宽 136px），默认位置右移 142px 让出按钮列，
-  // 否则悬浮面板会压住 MACD/KDJ 窗格的切换按钮；仍在左侧、不遮挡右侧交易区。
+  if (!toolbarVisible.value || toolbarMode.value !== 'panel') return
+  // 仅用于历史偏好里保存了面板形态、没有位置的情况。
   const chartPanel = document.querySelector('.chart-panel')?.getBoundingClientRect()
   const element = toolbarElement()
   const panelHeight = element?.offsetHeight ?? 420
-  const defaultX = Math.max(8, (chartPanel?.left ?? 8) + 154)
+  const defaultX = (chartPanel?.left ?? 0) + 6
   const defaultY = window.innerHeight - panelHeight - 12
   toolbarPosition.value = toolbarPosition.value ? clampToolbarPoint(toolbarPosition.value.x, toolbarPosition.value.y) : clampToolbarPoint(defaultX, defaultY)
 }
@@ -345,7 +369,7 @@ function onViewportResize(): void {
   ensureStripPosition()
 }
 // UI-TOOLBAR-02：面板高度随折叠/展开/自定义内容变化时重新钳制，避免左下停靠在高内容下越出视口
-watch([toolbarVisible, toolbarCollapsed, otherToolsExpanded, customizingTools], () => { nextTick(() => ensureToolbarPosition()) })
+watch([toolbarVisible, toolbarCollapsed, otherToolsExpanded, customizingTools], () => { nextTick(() => { ensureToolbarPosition(); ensureStripPosition() }) })
 // UI-TOOLBAR-03 审查修复：折叠瞬间（watch pre-flush、DOM 仍为展开态）记录展开高度，供折叠态横向调宽时保留下一次展开高度
 watch(toolbarCollapsed, collapsed => {
   const element = toolbarElement()
@@ -356,7 +380,7 @@ onMounted(() => { nextTick(() => { ensureToolbarPosition(); ensureStripPosition(
 onUnmounted(() => { window.removeEventListener('resize', onViewportResize) })
 const favoriteToolNames = ref(loadFavoriteTools(localStorage))
 // UI-TOOLBAR-03：常用工具数量变化会改变面板内容高度（自动高度时），仍需重新钳制在视口内
-watch(favoriteToolNames, () => { nextTick(() => ensureToolbarPosition()) })
+watch(favoriteToolNames, () => { nextTick(() => { ensureToolbarPosition(); ensureStripPosition() }) })
 const favoriteTools = computed(() => favoriteToolNames.value.flatMap(name => DRAW_TOOLS.find(tool => tool.name === name) ?? []))
 const otherTools = computed(() => DRAW_TOOLS.filter(tool => !favoriteToolNames.value.includes(tool.name)))
 const favoriteStorageError = ref(false)
@@ -433,7 +457,7 @@ async function loadDrawings(): Promise<void> {
   } catch (error) {
     drawingLoadError.value = true
     drawingSaveStatus.value = '画线加载失败'
-    drawingSaveError.value = error instanceof Error ? error.message : '无法读取画线'
+    drawingSaveError.value = displayError(error, '无法读取画线')
   }
 }
 function onDrawingsChange(items: Drawing[]): void {
@@ -466,7 +490,7 @@ async function flushDrawings(): Promise<boolean> {
   } catch (error) {
     recording.rejected(recordingOp, error)
     drawingSaveStatus.value = '保存失败'
-    drawingSaveError.value = error instanceof Error ? error.message : '无法连接本地服务'
+    drawingSaveError.value = displayError(error, '无法连接本地服务')
     return false
   }
 }
@@ -545,18 +569,67 @@ function onToolbarKeydown(event: KeyboardEvent): void {
 }
 
 const training = computed(() => snapshot.value.training)
+const tourTrainingKey = trainingKeyOf(props.snapshot.training)
+const tourProgress = ref<TourProgress | null>(beginTrainingTour(tourStorage(), tourTrainingKey, props.snapshot.training.status === 'running'))
+const onboardingTourActive = ref(!!tourProgress.value)
+const onboardingStepIndex = computed(() => onboardingTourActive.value && tourProgress.value && !tourProgress.value.skipped
+  ? firstPendingIndex(tourProgress.value.done) : null)
+const onboardingStep = computed(() => onboardingStepIndex.value === null ? null : tourStepByIndex(onboardingStepIndex.value))
+const onboardingHintVisible = computed(() => onboardingTourActive.value && !!onboardingStep.value && !settledView.value && !endAction.value &&
+  training.value.status === 'running')
+const onboardingDrawingBlocked = computed(() => drawTool.value !== null || multiSelectMode.value || textPanelOpen.value || rulerActive.value || chartPanning.value)
+function saveTourProgress(next: TourProgress): void {
+  tourProgress.value = next
+  writeTourProgress(tourStorage(), next)
+  if (isTourComplete(next)) {
+    writeTrainingHints(tourStorage(), 'done')
+    onboardingTourActive.value = false
+  }
+}
+function completeOnboardingStep(id: TourStepId, completedWhileRunning = false): void {
+  const current = tourProgress.value
+  if (!onboardingTourActive.value || !current || current.skipped || (!completedWhileRunning && training.value.status !== 'running')) return
+  saveTourProgress(markTourStepDone(current, id))
+}
+function skipOnboardingTraining(): void {
+  const current = tourProgress.value
+  if (!current) return
+  saveTourProgress(markTourSkipped(current))
+  writeTrainingHints(tourStorage(), 'done')
+  onboardingTourActive.value = false
+}
+function onOnboardingSettled(): void {
+  if (!onboardingTourActive.value) return
+  completeOnboardingStep('training-end', true)
+  writeTrainingHints(tourStorage(), 'done')
+}
+watch(() => snapshot.value.trades.length, count => {
+  if (count > 0) completeOnboardingStep('training-trade')
+}, { immediate: true })
+watch([() => allDrawings.value?.length ?? 0, drawingSaveStatus], ([count, status]) => {
+  if (count > 0 && status === '已保存') completeOnboardingStep('training-draw')
+}, { immediate: true })
 
 // ===== M9-04C 公式图表挂载：浏览器侧对图表当前已加载 bars 求值；主图/副图渲染由 KlineChart 负责 =====
-const formulaBars = shallowRef<{ timeframe: Timeframe; bars: Bar[]; date: string | null; phase: string; blindStep?: string } | null>(null)
-const formulaLines = ref<FormulaChartRender[]>([])
+type FormulaFrame = { timeframe: Timeframe; bars: Bar[]; date: string | null; phase: string; blindStep?: string }
+const formulaBars = shallowRef<FormulaFrame | null>(null)
+// 暂存只供取数。切换周期或请求失败时可直接丢弃，不污染已提交的公式、录像和预览。
+const stagedBars = shallowRef<FormulaFrame | null>(null)
+const sourceBars = computed(() => stagedBars.value ?? formulaBars.value)
+// 求值结果整体替换，图表只读。不要把数万绘图点逐个包装成深层代理。
+const formulaLines = shallowRef<FormulaChartRender[]>([])
 // Absent = pending/unavailable; a keyed null = the response contradicted the disclosed training identity.
-const formulaStockContext = shallowRef<{ key: string; data: FormulaStockContext | null } | null>(null)
+const formulaStockContext = shallowRef<{ key: string; data: FormulaStockContext | null | undefined } | null>(null)
 const formulaError = ref('')
 let formulaLibraryVersion = 0
 let formulaContextVersion = 0
 const formulaConfigVersion = ref(0)
 const formulaCalendar = computed(() => formulaCalendarPolicy(training.value, displayedTimeframe.value))
-const formulaStatusText = computed(() => formulaError.value || (hasEnabledFormula.value && formulaCalendar.value.blocked) || formulaChartStatus(formulaLines.value))
+// V14-FORMULA-01：挂载公式求值失败时，状态行必须说清楚哪条公式、哪个缺项（窗格内的常驻提示另由 KlineChart 承担）。
+const formulaPaneFailureText = computed(() => formulaPaneFailures(formulaPaneBindings(chartPaneSelection.value), formulaLines.value).map(failure => failure.text).join('；'))
+// V14-FORMULA-10：含「本机取不到」的专有数据调用时公式照常出图，状态行必须说明哪几行不生效、已留空。
+const formulaPaneNoticeText = computed(() => formulaPaneNotices(formulaPaneBindings(chartPaneSelection.value), formulaLines.value).map(notice => notice.text).join('；'))
+const formulaStatusText = computed(() => formulaError.value || (hasEnabledFormula.value && formulaCalendar.value.blocked) || formulaPaneFailureText.value || formulaPaneNoticeText.value || formulaChartStatus(formulaLines.value))
 const formulaObservation = computed<FormulaObservation | null>(() => {
   const info = training.value
   if (!info || info.random || info.blind || !info.currentDate) return null
@@ -566,17 +639,108 @@ function observationKey(at: FormulaObservation): string {
   return `${at.trainingId}/${at.currentDate}/${at.currentPhase}`
 }
 const formulaObservationKey = computed(() => formulaObservation.value ? observationKey(formulaObservation.value) : null)
-// 图表只看当前窗格选择：主图一条公式＋副图三个槽位；停用只影响公式库的启停，不阻止手动切换查看。
+// 自动启停与手动菜单共用这份选择；证券上下文只按当前真正挂载的公式请求。
 const activeFormulaIds = computed(() => selectedFormulaIds(chartPaneSelection.value))
 const hasEnabledFormula = computed(() => activeFormulaIds.value.length > 0)
 
+// V14-FORMULA-12：训练图公式的数据源（本机财务值、板块名称、跨品种日线）。
+// 键＝训练时点＋周期＋已加载窗口＋公式库版本；任一变化就重取，浏览器不得自行取跨品种日线。
+const formulaChartSources = shallowRef<{ key: string; data: FormulaChartSourcesPayload | null } | null>(null)
+let formulaSourcesVersion = 0
+const formulaSourcesKey = computed(() => {
+  const info = training.value
+  const loaded = sourceBars.value
+  // /next 先到，/bars 后到。不能用新观察时点和上一帧收盘价组合取数。
+  if (!info || !loaded || info.currentPhase !== loaded.phase || info.currentDate !== loaded.date ||
+      info.blindStep !== loaded.blindStep || formulaCalendar.value.blocked) return null
+  return [info.id, info.status, info.currentDate ?? '', info.currentPhase, info.blindStep ?? '', loaded.timeframe,
+    loaded.bars[0]?.date, loaded.bars.at(-1)?.date, loaded.bars.length,
+    loaded.bars.at(-1)?.close ?? '', formulaConfigVersion.value].join('|')
+})
+async function refreshFormulaChartSources(): Promise<void> {
+  const version = ++formulaSourcesVersion
+  const key = formulaSourcesKey.value
+  const loaded = sourceBars.value
+  if (!key || !loaded || !hasEnabledFormula.value) { formulaChartSources.value = null; return }
+  const last = loaded.bars.at(-1)
+  try {
+    const payload = await fetchFormulaChartSources({
+      trainingId: training.value.id,
+      observation: formulaDisclosureOf(training.value),
+      timeframe: loaded.timeframe,
+      sources: formulas.value.map(formula => formula.source),
+      ...(loaded.timeframe === '1D' && loaded.bars.length ? { chartFrom: loaded.bars[0].date } : {}),
+      financeIds: [...IMPLEMENTED_FINANCE_IDS],
+      ...(last ? { price: last.close } : {}),
+    })
+    if (version !== formulaSourcesVersion || key !== formulaSourcesKey.value) return
+    const stamp = payload.observation
+    const matches = stamp?.currentPhase === loaded.phase && stamp.currentDate === loaded.date &&
+      stamp.blindStep === loaded.blindStep
+    formulaChartSources.value = { key, data: matches ? payload : null }
+  } catch {
+    // 已失败和仍在等待必须区分，否则一次断线就会把本地纯价量指标一起卡住。
+    if (version === formulaSourcesVersion && key === formulaSourcesKey.value) formulaChartSources.value = { key, data: null }
+  }
+}
+
+const advanceHold = shallowRef<{ snapshot: TrainingSnapshot; message: string } | null>(null)
+const displaySnapshot = computed(() => advanceHold.value?.snapshot ?? snapshot.value)
+// /next 已生效，但不能把新轴与旧信号拼成一帧。只在推进已有公式的同周期图时
+// 等待该时点两路资料；第一次挂载、切换指标仍保留可点击的空窗格。
+let cancelFrameWait: (() => void) | undefined
+function waitForFormulaFrame(): Promise<void> {
+  return new Promise(resolve => {
+    const finish = () => {
+      stop()
+      window.clearTimeout(timer)
+      cancelFrameWait = undefined
+      resolve()
+    }
+    const ready = () => !hasEnabledFormula.value || !formulaSourcesKey.value ||
+      (formulaChartSources.value?.key === formulaSourcesKey.value &&
+        (!formulaObservationKey.value || formulaStockContext.value?.key === formulaObservationKey.value))
+    const stop = watch(ready, ok => { if (ok) finish() })
+    // 来源不响应时按已有失败语义降级，不能冻结交易，也不能用上一时点的数据冒充。
+    const timer = window.setTimeout(() => {
+      const key = formulaSourcesKey.value, observation = formulaObservationKey.value
+      if (key && formulaChartSources.value?.key !== key) formulaChartSources.value = { key, data: null }
+      if (observation && formulaStockContext.value?.key !== observation) formulaStockContext.value = { key: observation, data: undefined }
+      finish()
+    }, 3000)
+    cancelFrameWait = finish
+    if (ready()) finish()
+  })
+}
 function evaluateChartFormulas(): void {
+  if (advanceHold.value) return
   const loaded = formulaBars.value
-  if (formulaCalendar.value.blocked || !loaded) {
-    formulaLines.value = []
+  if (formulaCalendar.value.blocked || !loaded || !hasEnabledFormula.value) {
+    if (formulaLines.value.length) formulaLines.value = []
     return
   }
+  const key = formulaSourcesKey.value
+  if (!key) return // /bars 未提交，保留仍在显示的上一帧
+  const sources = formulaChartSources.value
   const context = formulaStockContext.value?.key === formulaObservationKey.value ? formulaStockContext.value : null
+  if (sources?.key !== key || (formulaObservationKey.value && !context)) {
+    // 新轴上不能短暂显示上一时点的固定文字、信号或错误；保留窗格和手调高度。
+    // 首次选择或纯绘图副图也需要一个空层，否则切换按钮会跟着副图消失。
+    const current = formulaLines.value
+    const waiting = formulas.value.filter(f => (f.placement === 'main' || f.placement === 'sub') && activeFormulaIds.value.includes(f.id))
+    if (current.length !== waiting.length || waiting.some((item, i) => {
+      const old = current[i]
+      return old.id !== item.id || old.name !== item.name || old.placement !== item.placement || old.error || old.drawings.length ||
+        old.lines.some(line => line.points.length) || old.warnings.length || old.diagnostics?.length || old.unsupported?.length
+    })) {
+      formulaLines.value = waiting.map(item => ({
+        id: item.id, name: item.name, placement: item.placement === 'sub' ? 'sub' : 'main',
+        lines: item.placement === 'sub' ? [{ name: '', points: [] }] : [], drawings: [], error: null,
+        warnings: [], futureFunctions: [],
+      }))
+    }
+    return
+  }
   formulaLines.value = evaluateFormulaChart({
     publishedLabelOnly: formulaCalendar.value.publishedLabelOnly,
     bars: loaded.bars,
@@ -586,6 +750,7 @@ function evaluateChartFormulas(): void {
     contextMode: training.value?.status === 'running' && (training.value.blind || training.value.random) ? 'masked' : 'training',
     stockContext: context?.data ?? null,
     rejectedStockIdentity: context?.data === null,
+    dataSources: sources.data ? chartSourceProviders(sources.data) : undefined,
   })
 }
 async function refreshFormulaStockContext(): Promise<void> {
@@ -596,8 +761,11 @@ async function refreshFormulaStockContext(): Promise<void> {
   if (!key || !at || !hasEnabledFormula.value) return
   try {
     const payload = await fetchFormulaContext(at.trainingId)
-    if (version !== formulaContextVersion || key !== formulaObservationKey.value || !hasEnabledFormula.value ||
-        !payload.observation || observationKey(payload.observation) !== key) return
+    if (version !== formulaContextVersion || key !== formulaObservationKey.value || !hasEnabledFormula.value) return
+    if (!payload.observation || observationKey(payload.observation) !== key) {
+      formulaStockContext.value = { key, data: undefined }
+      return
+    }
     const stock = training.value
     if (!stock.code || !stock.market || payload.code !== stock.code || payload.market !== stock.market) {
       formulaStockContext.value = { key, data: null }
@@ -611,34 +779,75 @@ async function refreshFormulaStockContext(): Promise<void> {
         ? { name: payload.industry.name, ...(payload.industry.blockCode ? { blockCode: payload.industry.blockCode } : {}), ...(payload.industry.indexCode ? { indexCode: payload.industry.indexCode } : {}) }
         : null,
       industryIndexBars: payload.industryIndexBars ?? undefined,
+      // V14-FORMULA-CTX-01：地域/概念/风格名（本机板块成员表的现势归属），口径与 INBLOCK 同闸门：
+      // 推进中的训练按方言放行，遮蔽与回放不注入上下文。
+      ...(payload.regionName ? { regionName: payload.regionName } : {}),
+      ...(payload.conceptName ? { conceptName: payload.conceptName } : {}),
+      ...(payload.styleName ? { styleName: payload.styleName } : {}),
     } }
   } catch {
-    // A transient context error degrades only formulas that need it. Never reinstate an earlier observation.
+    if (version === formulaContextVersion && key === formulaObservationKey.value) formulaStockContext.value = { key, data: undefined }
   }
 }
 async function refreshFormulas(): Promise<void> {
   const version = ++formulaLibraryVersion
   try {
     await fetchFormulas()
-    if (version === formulaLibraryVersion) formulaError.value = ''
+    if (version === formulaLibraryVersion) {
+      // 新训练可能直接命中启动页快照，不会再次发布库变化。
+      reconcileChartPaneFormulas(formulas.value)
+      formulaError.value = ''
+    }
   } catch (error) {
-    if (version === formulaLibraryVersion) formulaError.value = '公式读取失败：' + (error instanceof Error ? error.message : '未知错误')
+    if (version === formulaLibraryVersion) formulaError.value = '公式读取失败：' + displayError(error, '未知错误')
   }
 }
 function onFormulaBarsExtended(list: Bar[]): void {
-  if (formulaBars.value) formulaBars.value = { ...formulaBars.value, bars: list }
+  // setDataLoader 初始化也会回传当前轴；只有真正向左补历史才改变求值窗口。
+  const loaded = formulaBars.value
+  if (!advanceHold.value && loaded && list.length > loaded.bars.length) formulaBars.value = { ...loaded, bars: list }
 }
 onMounted(() => { void refreshFormulas() })
-onUnmounted(() => { formulaLibraryVersion += 1; formulaContextVersion += 1 })
-watch(formulas, () => { reconcileChartPaneFormulas(formulas.value); formulaConfigVersion.value += 1 })
+onUnmounted(() => { loadVersion++; cancelFrameWait?.(); formulaLibraryVersion += 1; formulaContextVersion += 1; formulaSourcesVersion += 1 })
+watch(formulas, () => { formulaConfigVersion.value += 1 }, { flush: 'sync' })
 // The launcher can already have enabled formulas in the page cache at mount.
 watch([formulaObservationKey, hasEnabledFormula], () => { void refreshFormulaStockContext() }, { immediate: true })
-watch([formulaCalendar, formulaBars, formulas, formulaStockContext, formulaObservationKey, activeFormulaIds], evaluateChartFormulas)
+watch([formulaSourcesKey, hasEnabledFormula], () => { void refreshFormulaChartSources() }, { immediate: true })
+watch([advanceHold, formulaCalendar, formulaBars, formulas, formulaStockContext, formulaObservationKey, activeFormulaIds, formulaChartSources], evaluateChartFormulas)
 
 // 周/月观察也使用本轮已截断的日线前收，避免聚合周期改变阶段线涨跌颜色。
-const previousClose = computed(() => previousDailyClose(dailyForRecording.value?.bars ?? [], training.value.currentPhase ?? 'close'))
-const account = computed(() => snapshot.value.account)
+// /next 已生效，录像和业务逻辑仍读新快照。行情到位前只保留上一帧的展示值。
+const headerTraining = computed(() => displaySnapshot.value.training)
+const phaseHint = computed(() => headerTraining.value.clockMode !== 'open_close' ? '' : headerTraining.value.currentPhase === 'open'
+  ? '开盘只显示开盘价，空格显示当日完整 K 线' : '当日已收盘，空格进入下一交易日开盘')
+const previousClose = computed(() => previousDailyClose(dailyForRecording.value?.bars ?? [], headerTraining.value.currentPhase ?? 'close'))
+const account = computed(() => displaySnapshot.value.account)
 const returnPct = computed(() => ((account.value.equity - training.value.initialCash) / training.value.initialCash) * 100)
+// 陪伴样本只暴露当前训练日之前的日线窗口、账户与有限成交尾部。
+const companionPeakEquity = ref<number | null>(snapshot.value.account.shares > 0 ? null : snapshot.value.account.equity)
+const companionHoldingDays = ref<number | null>(snapshot.value.account.shares > 0 ? null : 0)
+let companionTracking: CompanionAccountTracking | null = null
+watch(() => [training.value.id, training.value.currentDate, snapshot.value.account.shares, snapshot.value.account.equity] as const,
+  () => {
+    const next = trackCompanionAccount({
+      tracking: companionTracking,
+      holdingDays: companionHoldingDays.value,
+      peakEquity: companionPeakEquity.value,
+    }, {
+      snapshot: snapshot.value,
+      displayHold: advanceHold.value?.snapshot ?? null,
+    })
+    companionTracking = next.tracking
+    companionHoldingDays.value = next.holdingDays
+    companionPeakEquity.value = next.peakEquity
+  }, { immediate: true, flush: 'sync' })
+const companionSample = computed(() => buildCompanionSample({
+  snapshot: snapshot.value,
+  displayHold: advanceHold.value?.snapshot ?? null,
+  bars: dailyForRecording.value?.bars ?? [],
+  peakEquity: companionPeakEquity.value,
+  holdingDays: companionHoldingDays.value,
+}))
 
 // ===== M6-05 账户权益/收益率 Odometer 数字滚动 =====
 // 架构：真实文本节点（.odo-text）始终写终值——任何时刻读取＝精确账面值，既有/未来文本断言
@@ -794,7 +1003,7 @@ async function confirmReveal(): Promise<void> {
     revealInfo.value = payload.training
     revealDialogOpen.value = false
   } catch (error) {
-    revealError.value = error instanceof Error ? error.message : '揭示失败'
+    revealError.value = displayError(error, '揭示失败')
   } finally {
     revealing.value = false
   }
@@ -843,14 +1052,22 @@ function viewportDateText(date: string | null): string | null {
 }
 const statusText = computed(() => {
   if (multiSelectMode.value) return '多选模式'
-  if (!drawTool.value) return message.value
+  if (!drawTool.value) return advanceHold.value?.message ?? message.value
   const label = DRAW_TOOLS.find(tool => tool.name === drawTool.value)?.label ?? drawTool.value
   return `画线模式：${label}`
 })
 
 let loadVersion = 0
+type AdvancePhase = TrainingSnapshot['training']['currentPhase']
+let advanceTicket: { trainingId: number; date: string | null; phase: AdvancePhase; blindStep?: string } | null = null
+const barAdvanceDate = ref<string | null>(null), barAdvancePhase = ref<AdvancePhase | null>(null)
+const showAdvanceTicket = computed(() => tf.value === displayedTimeframe.value && training.value.status === 'running')
 async function load(): Promise<void> {
+  const ticket = advanceTicket // 归本次请求独占；失败或被替代都不能把票留给下一次刷新。
+  advanceTicket = null
   const requestVersion = ++loadVersion
+  cancelFrameWait?.()
+  stagedBars.value = null
   const timeframe = tf.value
   loading.value = true
   errorMessage.value = ''
@@ -862,7 +1079,16 @@ async function load(): Promise<void> {
     ])
     if (requestVersion !== loadVersion) { recording.finish(recordingOp, 'cancelled', { reason: '已被新请求替代' }); return }
     const canonical = daily ?? payload
-    if (canonical.training.currentDate !== payload.training.currentDate) throw new Error('训练日期已改变，请刷新图表后继续录制')
+    if (canonical.training.currentDate !== payload.training.currentDate || canonical.training.currentPhase !== payload.training.currentPhase ||
+      canonical.training.blindStep !== payload.training.blindStep) throw new Error('训练时点已改变，请刷新图表后继续录制')
+    const frame = { timeframe, bars: payload.bars, date: payload.training.currentDate, phase: payload.training.currentPhase, blindStep: payload.training.blindStep }
+    if (advanceHold.value && displayedTimeframe.value === timeframe && hasEnabledFormula.value && formulaLines.value.length) {
+      stagedBars.value = frame
+      await waitForFormulaFrame()
+      if (requestVersion !== loadVersion) { recording.finish(recordingOp, 'cancelled'); return }
+    }
+    formulaBars.value = frame
+    stagedBars.value = null
     dailyForRecording.value = { date: canonical.training.currentDate, bars: canonical.bars }
     snapshot.value = { training: payload.training, account: payload.account, trades: payload.trades, orders: payload.orders ?? [] }
     drawingPriceBasis.value = payload.drawingPriceBasis ?? null
@@ -870,22 +1096,46 @@ async function load(): Promise<void> {
       displayedTimeframe.value = timeframe
       if (allDrawings.value) initialDrawings.value = allDrawings.value.filter(item => (item.timeframe ?? '1D') === timeframe)
     }
+    const accepted = ticket && ticket.date !== null && ticket.trainingId === payload.training.id && ticket.date === payload.training.currentDate
+      && ticket.phase === payload.training.currentPhase ? ticket : null
+    barAdvanceDate.value = accepted?.date ?? null
+    barAdvancePhase.value = accepted?.phase ?? null
     bars.value = payload.bars
-    formulaBars.value = { timeframe, bars: payload.bars, date: payload.training.currentDate, phase: payload.training.currentPhase, blindStep: payload.training.blindStep }
+    advanceHold.value = null
     chartCostPrice.value = payload.chartCostPrice ?? null
     hasMoreBars.value = payload.hasMore
     await nextTick()
+    // nextTick 仍在喂图的微任务内。推进时让浏览器先有机会绘制，再同步序列化录像检查点。
+    // 期间仍锁住交易，且必须重新核对请求版本；后台页不依赖 rAF 唤醒。
+    if (accepted && payload.training.status === 'running') await new Promise<void>(resolve => window.setTimeout(resolve, 0))
     if (requestVersion !== loadVersion) { recording.finish(recordingOp, 'cancelled'); return }
+    // 只发无载荷的推进事件；盲训核对不透明步骤，不需要也不推断被隐藏的日期。
+    const blindAdvance = ticket?.blindStep && ticket.trainingId === payload.training.id && ticket.phase === payload.training.currentPhase
+      && ticket.blindStep === payload.training.blindStep
+    if ((accepted || blindAdvance) && payload.training.status === 'running') emit('companion-advance')
     loading.value = false
     recording.finish(recordingOp, 'accepted', { timeframe, bars: payload.bars.length })
     await captureRecording()
   } catch (error) {
     recording.rejected(recordingOp, error)
     if (requestVersion !== loadVersion) return
-    errorMessage.value = error instanceof Error ? error.message : '加载失败'
+    stagedBars.value = null
+    // /bars 失败也不能回滚已成功的推进；过期请求不能释放新请求的展示状态。
+    advanceHold.value = null
+    errorMessage.value = displayError(error, '加载失败')
   } finally {
     if (requestVersion === loadVersion) loading.value = false
   }
+}
+
+/**
+ * 训练快照整体替换（V14-ABANDON-FIX-01）：训练/账户/成交/条件单必须同源落地。
+ * 逐字段合并（例如只换 training）会在随机训练里拼出「真实日 meta + 平移日成交」两套日历，
+ * 录制的检查点随即自相矛盾——校验没错，错的是这样拼出来的数据。
+ */
+function applySnapshot(next: TrainingSnapshot): void {
+  snapshot.value = { training: next.training, account: next.account, trades: next.trades, orders: next.orders ?? [] }
+  chartCostPrice.value = next.account.costPrice
 }
 
 // 动态历史加载：视窗移动到已加载窗口之前时，向服务端分批取更早的 K 线（每批 300 根）
@@ -896,18 +1146,28 @@ async function fetchEarlier(before: string, count: number, timeframe: Timeframe)
 }
 
 async function advance(): Promise<void> {
+  const previousDate = training.value.currentDate
+  const previousPhase = training.value.currentPhase
+  const previousStep = training.value.blindStep
   if (loading.value || preparingRecording.value || training.value.status !== 'running') return
   loading.value = true
   errorMessage.value = ''
   const recordingOp = recording.begin('training.advance')
+  advancing.value = true
+  const version = loadVersion
   try {
     const result = await advanceTraining(training.value.id)
+    if (version !== loadVersion) return
+    if (!result.settled) advanceHold.value = { snapshot: snapshot.value, message: message.value }
     snapshot.value = result.snapshot
-    chartCostPrice.value = result.snapshot.account.costPrice
+    const advanced = result.snapshot.training
+    if (advanced.currentDate !== previousDate || advanced.currentPhase !== previousPhase ||
+        (advanced.blindStep && advanced.blindStep !== previousStep)) completeOnboardingStep('training-advance', true)
     recording.finish(recordingOp, 'accepted', { settled: result.settled })
     await recording.refreshContext()
     if (result.settled) {
       settledView.value = result.snapshot
+      onOnboardingSettled()
       setTrainingUrl()
       message.value = `已到期结算：结算日 ${snapshot.value.training.settleDate}`
     } else if (maskedTime.value) {
@@ -918,14 +1178,20 @@ async function advance(): Promise<void> {
     } else {
       // 消息只报当前阶段的成交价：开盘阶段报开盘价——当日收盘价尚未发生，报出来是未来数据泄露
       const openPhase = snapshot.value.training.clockMode === 'open_close' && snapshot.value.training.currentPhase === 'open'
-      const priceText = result.bar ? (openPhase ? `开盘 ${result.bar.open.toFixed(2)}` : `收盘 ${result.bar.close.toFixed(2)}`) : '--'
+      const priceText = result.bar ? (openPhase ? `开盘 ${result.bar.open.toFixed(2)}` : 'close' in result.bar ? `收盘 ${result.bar.close.toFixed(2)}` : '--') : '--'
       message.value = `推进至 ${snapshot.value.training.currentDate ?? '今日'}，${priceText}`
     }
+    const { id, currentDate, currentPhase, blindStep } = result.snapshot.training
+    if (version !== loadVersion) return
+    advancing.value = false
+    advanceTicket = { trainingId: id, date: currentDate, phase: currentPhase, blindStep }
     await load()
   } catch (error) {
+    if (version !== loadVersion) return
     recording.rejected(recordingOp, error)
-    errorMessage.value = error instanceof Error ? error.message : '推进失败'
-  } finally {
+    advanceHold.value = null
+    errorMessage.value = displayError(error, '推进失败')
+    advancing.value = false
     loading.value = false
   }
 }
@@ -960,45 +1226,51 @@ async function trade(side: 'buy' | 'sell'): Promise<void> {
     await load()
   } catch (error) {
     recording.rejected(recordingOp, error)
-    errorMessage.value = error instanceof Error ? error.message : '交易失败'
+    errorMessage.value = displayError(error, '交易失败')
   } finally {
     loading.value = false
   }
 }
 
 async function settle(): Promise<void> {
-  if (loading.value || preparingRecording.value || training.value.status !== 'running') return
   loading.value = true
   const recordingOp = recording.begin('training.settle')
   try {
     const result = await settleTraining(training.value.id)
-    snapshot.value = result
-    recording.finish(recordingOp, 'accepted')
+    applySnapshot(result)
     settledView.value = result
+    onOnboardingSettled()
     setTrainingUrl()
     message.value = `已提前结算：结算日 ${result.training.settleDate}`
+    // 结束后随机平移停用：先重取真实空间行情再落这条检查点。若先落检查点，图表仍是平移日、
+    // 截止日是真实日，导出时会被判「行情版本asOf晚于检查点截止」。
     await load()
+    recording.finish(recordingOp, 'accepted')
   } catch (error) {
     recording.rejected(recordingOp, error)
-    errorMessage.value = error instanceof Error ? error.message : '结算失败'
+    errorMessage.value = displayError(error, '结算失败')
   } finally {
     loading.value = false
   }
 }
 
 async function abandon(): Promise<void> {
-  if (loading.value || preparingRecording.value || training.value.status !== 'running') return
   loading.value = true
   const recordingOp = recording.begin('training.abandon')
   try {
     // RF-05：接用服务端放弃响应（结束态＝揭晓真实信息；随机会话录像的终末检查点据此携带真实标的）
     const result = await abandonTraining(training.value.id)
-    snapshot.value = { ...snapshot.value, training: result.training }
+    // P0：响应是完整快照，必须整体替换——旧写法只取 training 合并进仍在平移空间的旧快照，
+    // 终末检查点因此带上「真实日 + 平移日成交」，导出才报「成交事实晚于当前检查点」。
+    applySnapshot(result)
+    // 结束后随机平移停用：重取真实空间 bars，同时修掉「已结束后图表还停在平移日期」的残留。
+    // 检查点必须落在重载之后，否则成交/行情两套日历的混合快照仍会被写进录像。
+    await load()
     recording.finish(recordingOp, 'accepted')
     await recording.flush()
   } catch (error) {
     recording.rejected(recordingOp, error)
-    errorMessage.value = error instanceof Error ? error.message : '操作失败'
+    errorMessage.value = displayError(error, '操作失败')
   } finally {
     loading.value = false
   }
@@ -1037,55 +1309,123 @@ async function archiveFinishedRecording(): Promise<void> {
     }
   } catch (error) {
     console.warn('[录像归档] 归档失败，不影响已保存的录像：', error)
-    message.value = `录像归档失败：${error instanceof Error ? error.message : String(error)}（录像已保留，可从结算面板导出）`
+    message.value = `录像归档失败：${displayError(error, '未知错误')}（录像已保留，可从结算面板导出）`
   }
+}
+/**
+ * 结束时定案录像（P0-2）：失败只记非阻断提示。
+ * 结束流程的硬条件只有「服务端已结束」；录像保存/归档失败不得把整页锁死——那正是用户
+ * 遇到「训练已结束却点不动任何东西」的成因。归档保持 best-effort，任何异常都不挡离开。
+ */
+async function finalizeRecordingQuietly(archive: boolean): Promise<void> {
+  try {
+    await recording.finishSession(keepRecording.value)
+  } catch (error) {
+    const reason = displayError(error, '未知错误')
+    leaveSaveWarning.value = [leaveSaveWarning.value, `录像未保存：${reason}`].filter(Boolean).join('；')
+    return
+  }
+  if (!archive) return
+  try { await archiveFinishedRecording() }
+  catch (error) { console.warn('[录像归档] 归档失败，不影响已保存的录像：', error) }
+}
+/**
+ * 服务端可能已经结束而响应丢失（例如上次放弃已落库、这次重试收到 409「训练已结束」）：
+ * 以服务端真实状态收尾，不把用户永远留在「训练进行中」的旧快照上。
+ */
+async function adoptServerEndedTraining(): Promise<boolean> {
+  try {
+    const fresh = await fetchTrainingSnapshot(training.value.id)
+    if (fresh.training.status === 'running') return false
+    applySnapshot(fresh)
+    if (fresh.training.status === 'settled') {
+      settledView.value = fresh
+      setTrainingUrl()
+    }
+    await load()
+    return true
+  } catch { return false }
+}
+// 结束框打开后，视窗捕获可能再次启动录像初始化。一次确认只提交一次；
+// 等待有上限，超时只交代本地阻塞原因，不去查询服务端冒充已提交的结束请求。
+const endWaitReason = computed(() => preparingRecording.value ? '录像仍在准备' : loading.value ? '训练数据正在加载' : '')
+const waitingToEnd = ref(false)
+const END_READY_WAIT_MS = 5_000
+let cancelEndWait: (() => void) | null = null
+onUnmounted(() => cancelEndWait?.())
+function waitForEndReady(): Promise<boolean> {
+  waitingToEnd.value = true
+  return new Promise(resolve => {
+    const finish = (ready: boolean) => {
+      stop()
+      clearTimeout(timer)
+      cancelEndWait = null
+      waitingToEnd.value = false
+      resolve(ready)
+    }
+    const stop = watch(endWaitReason, reason => { if (!reason) finish(true) })
+    const timer = setTimeout(() => finish(false), END_READY_WAIT_MS)
+    cancelEndWait = () => finish(false)
+  })
 }
 async function confirmEnd(): Promise<void> {
   if (!endAction.value || finishingSession.value) return
   finishingSession.value = true
   endError.value = ''
+  leaveSaveWarning.value = ''
+  const action = endAction.value
   try {
-    if (!await flushDrawings()) throw new Error(drawingSaveError.value || '请先重试保存画线')
-    const action = endAction.value
+    // 画线保存失败不再阻断结束：状态行保留「保存失败／重试保存」，提示随离开带回首页。
+    if (!await flushDrawings()) leaveSaveWarning.value = drawingSaveError.value || '画线尚未保存成功'
+    if (training.value.status === 'running' && endWaitReason.value) {
+      const ready = await waitForEndReady()
+      if (!ready || endWaitReason.value) {
+        endError.value = `${endWaitReason.value || '结束请求未提交'}，请稍后重试`
+        return
+      }
+    }
     if (training.value.status === 'running') {
       if (action === 'settle') await settle()
       else await abandon()
     }
-    if (training.value.status === 'running') throw new Error(errorMessage.value || '训练尚未结束，请重试')
-    await recording.finishSession(keepRecording.value)
-    if (keepRecording.value) await archiveFinishedRecording()
+    if (training.value.status === 'running' && !await adoptServerEndedTraining()) {
+      // 只有「服务端仍说训练进行中」才必须留在对话框里；这时重试才有意义。
+      endError.value = errorMessage.value || '训练尚未结束，请重试'
+      return
+    }
+    await finalizeRecordingQuietly(keepRecording.value)
     endAction.value = null
-    if (action === 'abandon') emit('ended')
-  } catch (error) { endError.value = error instanceof Error ? error.message : String(error) }
-  finally { finishingSession.value = false }
+    if (action === 'abandon' && training.value.status === 'abandoned') emit('ended', leaveSaveWarning.value)
+  } finally { finishingSession.value = false }
+}
+function stayAfterSettlement(): void {
+  if (!settledView.value) return
+  emit('stay-settled', settledView.value)
+  settledView.value = null
 }
 async function backToLauncher(): Promise<void> {
   if (finishingSession.value) return
   finishingSession.value = true
   endError.value = ''
+  leaveSaveWarning.value = ''
   try {
-    if (!await flushDrawings()) throw new Error(drawingSaveError.value || '请先重试保存画线')
+    if (!await flushDrawings()) leaveSaveWarning.value = drawingSaveError.value || '画线尚未保存成功'
     // 已定案的会话（查看历史/已结束训练的复用视图）不再重复归档；只有本场真实结束才归档
-    const shouldArchive = keepRecording.value && !recording.finalized.value
-    await recording.finishSession(keepRecording.value)
-    if (shouldArchive) await archiveFinishedRecording()
-    emit('ended')
-  } catch (error) { endError.value = error instanceof Error ? error.message : String(error) }
-  finally { finishingSession.value = false }
+    await finalizeRecordingQuietly(keepRecording.value && !recording.finalized.value)
+    emit('ended', leaveSaveWarning.value)
+  } finally { finishingSession.value = false }
 }
 /** 结算面板「查看历史成绩单」出口：先按同口径定案本场录制并归档，再进入历史视图 */
 async function finishSessionAndOpenHistory(): Promise<void> {
   if (finishingSession.value) return
   finishingSession.value = true
   endError.value = ''
+  leaveSaveWarning.value = ''
   try {
-    if (!await flushDrawings()) throw new Error(drawingSaveError.value || '请先重试保存画线')
-    const shouldArchive = keepRecording.value && !recording.finalized.value
-    await recording.finishSession(keepRecording.value)
-    if (shouldArchive) await archiveFinishedRecording()
+    if (!await flushDrawings()) leaveSaveWarning.value = drawingSaveError.value || '画线尚未保存成功'
+    await finalizeRecordingQuietly(keepRecording.value && !recording.finalized.value)
     emit('open-history')
-  } catch (error) { endError.value = error instanceof Error ? error.message : String(error) }
-  finally { finishingSession.value = false }
+  } finally { finishingSession.value = false }
 }
 
 async function placeOrder(): Promise<void> {
@@ -1116,7 +1456,7 @@ async function placeOrder(): Promise<void> {
     customWeight.value = null
   } catch (error) {
     recording.rejected(recordingOp, error)
-    orderError.value = error instanceof Error ? error.message : '挂单失败'
+    orderError.value = displayError(error, '挂单失败')
   }
   finally { loading.value = false }
 }
@@ -1131,7 +1471,7 @@ async function cancelOrder(orderId: number): Promise<void> {
     recording.finish(recordingOp, 'accepted', { order: orderRecordingView(result.order) })
   } catch (error) {
     recording.rejected(recordingOp, error)
-    orderError.value = error instanceof Error ? error.message : '撤单失败'
+    orderError.value = displayError(error, '撤单失败')
   }
   finally { loading.value = false }
 }
@@ -1141,26 +1481,44 @@ function orderRecordingView(order: OrderView): Pick<OrderView, 'id' | 'side' | '
   return { id: order.id, side: order.side, orderType: order.orderType, triggerPrice: order.triggerPrice, shares: order.shares, expiresDate: order.expiresDate }
 }
 async function retrain(): Promise<void> {
-  if (finishingSession.value || !settledView.value) return
-  if (!window.confirm('重新训练将删除本轮成绩、交易和画线记录，是否继续？')) return
-  finishingSession.value = true
-  endError.value = ''
+  if (finishingSession.value || retrainConfirming.value || !settledView.value) return
+  retrainConfirming.value = true
   try {
-    if (!await flushDrawings()) throw new Error(drawingSaveError.value || '请先重试保存画线')
-    await recording.finishSession(false)
-    const result = await retrainTraining(settledView.value.training.id)
-    const url = new URL(location.href)
-    url.searchParams.set('training', String(result.training.id))
-    history.replaceState(null, '', url)
-    emit('retrained', result)
-  } catch (error) { endError.value = error instanceof Error ? error.message : '重新训练失败，原记录仍保留' }
-  finally { finishingSession.value = false }
+    if (!await confirmAction({ title: '重新训练', message: '重新训练将删除本轮成绩、交易和画线记录，是否继续？', confirmLabel: '重新训练', tone: 'danger' })) return
+    if (!settledView.value) return
+    finishingSession.value = true
+    endError.value = ''
+    try {
+      if (!await flushDrawings()) throw new Error(drawingSaveError.value || '请先重试保存画线')
+      await recording.finishSession(false)
+      const result = await retrainTraining(settledView.value.training.id)
+      const url = new URL(location.href)
+      url.searchParams.set('training', String(result.training.id))
+      history.replaceState(null, '', url)
+      emit('retrained', result)
+    } catch (error) { endError.value = displayError(error, '重新训练失败，原记录仍保留') }
+    finally { finishingSession.value = false }
+  } finally {
+    retrainConfirming.value = false
+  }
 }
+/**
+ * 离开训练页前的保存契约（P0-2）：只拦「正在写」的瞬时状态——加载中、录像准备中、
+ * 画线取点中、文字面板打开。画线/录像的历史保存失败不再一票否决离开：那会把返回首页、
+ * 侧栏排行/历史/录像一起锁死（保存一次失败就再也走不掉）。失败只记入 leaveSaveWarning，
+ * 由调用方决定是否提示；页面本身的重试入口照旧保留。
+ */
 async function prepareForLibrary(): Promise<boolean> {
   if (loading.value || preparingRecording.value || drawTool.value || textPanelOpen.value) return false
-  if (!await flushDrawings()) return false
+  leaveSaveWarning.value = ''
+  const failures: string[] = []
+  if (!await flushDrawings()) failures.push(drawingSaveError.value || '画线尚未保存成功')
   await recording.flush()
-  return !recording.error.value && !recording.status.value.error
+  for (const reason of [recording.error.value, recording.status.value.error]) {
+    if (reason) failures.push(`录像保存失败：${reason}`)
+  }
+  leaveSaveWarning.value = failures.join('；')
+  return true
 }
 // Bind the workbench to the installed (not merely selected) period and disclosed prefix.
 const formulaPreviewContext = computed<FormulaPreviewContext | null>(() => {
@@ -1173,7 +1531,9 @@ const formulaPreviewContext = computed<FormulaPreviewContext | null>(() => {
     observation: { ...formulaDisclosureOf(info), count: loaded.bars.length,
       firstDate: loaded.bars[0].date, lastDate: loaded.bars[loaded.bars.length - 1].date } }
 })
-defineExpose({ prepareForLibrary, formulaPreviewContext })
+/** 供 App 退出流程读取最近一次离开保存的降级提示（P0-2/P0-3） */
+function saveWarning(): string { return leaveSaveWarning.value }
+defineExpose({ prepareForLibrary, formulaPreviewContext, saveWarning, companionSample })
 function setTrainingUrl(): void {
   const url = new URL(location.href)
   url.searchParams.set('training', String(drawingTrainingId))
@@ -1190,6 +1550,7 @@ function isShortcut(action: ShortcutAction, event: KeyboardEvent, allowRepeat = 
 
 function onKeydown(event: KeyboardEvent): void {
   // 弹层打开或已处理本次按键时，不能触发训练买卖、推进或画线。
+  if ((event.target as HTMLElement)?.closest?.('[data-onboarding-card]')) return
   if (event.defaultPrevented || trainingSettingsOpen.value || formulaStudioOpen.value) return
   if (event.code) pressedShortcutKeys.add(event.code)
   if (preparingRecording.value || endAction.value || settledView.value || finishingSession.value || revealDialogOpen.value) return
@@ -1200,7 +1561,11 @@ function onKeydown(event: KeyboardEvent): void {
   }
   if (isTyping(event) || textPanelOpen.value) return
   const direction = isShortcut('timeframeNext', event) ? 1 : isShortcut('timeframePrev', event) ? -1 : 0
-  if (direction && !drawTool.value) { event.preventDefault(); tf.value = nextTimeframe(tf.value, direction); return }
+  if (direction && !drawTool.value) {
+    event.preventDefault()
+    if (!advancing.value) tf.value = nextTimeframe(tf.value, direction)
+    return
+  }
   if (isShortcut('undo', event) || isShortcut('redo', event)) {
     if (drawTool.value) { event.preventDefault(); return }
     event.preventDefault(); if (isShortcut('redo', event)) chartRef.value?.redoDrawing(); else chartRef.value?.undoDrawing(); return
@@ -1236,10 +1601,10 @@ onUnmounted(() => {
   window.removeEventListener('blur', onWindowBlur)
   window.removeEventListener(KEYBOARD_SHORTCUTS_CHANGED_EVENT, onShortcutPreferencesChanged)
 })
-const executionPriceLabel = computed(() => training.value.clockMode === 'open_close' && training.value.currentPhase === 'open' ? '按当日开盘价成交' : '按当日收盘价成交')
+const executionPriceLabel = computed(() => headerTraining.value.clockMode === 'open_close' && headerTraining.value.currentPhase === 'open' ? '按当日开盘价成交' : '按当日收盘价成交')
 // 统一下单面板的条件单列表：挂单全部列出（多挂单支持），已终结单只保留最近 6 条供回看
-const pendingOrders = computed(() => snapshot.value.orders.filter(order => order.status === 'pending'))
-const recentFinishedOrders = computed(() => snapshot.value.orders.filter(order => order.status !== 'pending').slice(-6).reverse())
+const pendingOrders = computed(() => displaySnapshot.value.orders.filter(order => order.status === 'pending'))
+const recentFinishedOrders = computed(() => displaySnapshot.value.orders.filter(order => order.status !== 'pending').slice(-6).reverse())
 const orderStatusLabel: Record<OrderView['status'], string> = { pending: '待触发', filled: '已成交', cancelled: '已撤单', expired: '已过期', rejected: '已拒绝' }
 function orderTitle(order: OrderView): string {
   return `${order.side === 'buy' ? '买入' : '卖出'} ${order.orderType === 'limit' ? '限价' : '止损'}`
@@ -1249,7 +1614,7 @@ function orderDirectionLabel(order: OrderView): string {
 }
 // 触发方向实时提示（V1.2.5 语义：到价才触发，方向按触发价与当前阶段价的相对位置推断）——
 // 挂单前就告诉用户这笔单在等哪个方向，避免"还没到价就成交"的意外
-const phasePriceNow = computed<number | null>(() => training.value.currentPhase === 'open' ? training.value.currentOpen : training.value.currentClose)
+const phasePriceNow = computed<number | null>(() => headerTraining.value.currentPhase === 'open' ? headerTraining.value.currentOpen : headerTraining.value.currentClose)
 const orderTriggerHint = computed(() => {
   if (orderTrigger.value === null || !Number.isFinite(orderTrigger.value) || phasePriceNow.value === null || phasePriceNow.value === undefined) return ''
   const up = orderTrigger.value > phasePriceNow.value
@@ -1325,12 +1690,12 @@ void load()
         </div>
         <div class="training-current-date">
           <template v-if="revealInfo !== null">当前 <strong>{{ revealInfo.currentDate ?? revealInfo.startDate }}</strong></template>
-          <template v-else-if="maskedTime">剩余未推进 <strong>{{ training.random?.remainingBars ?? '--' }}</strong> 根 K 线</template>
-          <template v-else>当前 <strong>{{ training.currentDate }}</strong></template>
-          <span v-if="training.clockMode === 'open_close'" class="phase-tag">{{ training.currentPhase === 'open' ? '开盘阶段' : '收盘阶段' }}</span>
+          <template v-else-if="maskedTime">剩余未推进 <strong>{{ headerTraining.random?.remainingBars ?? '--' }}</strong> 根 K 线</template>
+          <template v-else>当前 <strong>{{ headerTraining.currentDate }}</strong></template>
+          <span v-if="headerTraining.clockMode === 'open_close'" class="phase-tag" :class="{ opening: headerTraining.currentPhase === 'open' }">{{ headerTraining.currentPhase === 'open' ? '开盘阶段' : '收盘阶段' }}</span>
         </div>
         <div class="timeframe-tabs" role="tablist" aria-label="K线周期">
-          <button v-for="item in (['1D', '1W', '1M'] as Timeframe[])" :key="item" role="tab" :aria-selected="tf === item" :class="{ selected: tf === item }" @click="tf = item">{{ item === '1D' ? '日K' : item === '1W' ? '周K' : '月K' }}</button>
+          <button v-for="item in (['1D', '1W', '1M'] as Timeframe[])" :key="item" role="tab" :disabled="advancing" :aria-selected="tf === item" :class="{ selected: tf === item }" @click="tf = item">{{ item === '1D' ? '日K' : item === '1W' ? '周K' : '月K' }}</button>
         </div>
         <!-- CHART-INVERT-01 多空反转：纯视图开关，默认关不持久化；副图窗格由主图/副图左上角切换器管理。 -->
         <div class="indicator-toggles" role="group" aria-label="图表视图开关">
@@ -1350,7 +1715,7 @@ void load()
             <span v-if="rulesSummary">{{ rulesSummary }}</span>
             <span v-if="training.rules?.origin === 'legacy-migration'">旧训练按升级时设置继续，历史设置未记录</span>
             <span>起始 {{ revealInfo !== null ? revealInfo.startDate : maskedTime ? '******' : training.startDate }}</span>
-            <span>当前 <strong>{{ revealInfo !== null ? (revealInfo.currentDate ?? revealInfo.startDate) : maskedTime ? '******' : training.currentDate }}</strong></span>
+            <span>当前 <strong>{{ revealInfo !== null ? (revealInfo.currentDate ?? revealInfo.startDate) : maskedTime ? '******' : headerTraining.currentDate }}</strong></span>
             <span>计划结束 {{ revealInfo !== null ? revealInfo.plannedEnd : maskedTime ? '******' : training.plannedEnd }}</span>
             <span>时长 {{ tierLabel }}</span>
             <span v-if="legacyDrawingNotice" class="legacy-drawing-notice">{{ legacyDrawingNotice }}</span>
@@ -1358,13 +1723,13 @@ void load()
         </details>
       </div>
       <div class="training-actions">
-        <button class="ghost-button draw-toolbar-toggle" :class="{ active: toolbarVisible }" :aria-pressed="toolbarVisible" title="显示/隐藏划线工具（可拖拽悬浮面板）" @click="toggleToolbar"><Pencil :size="14" />划线</button>
+        <button class="ghost-button draw-toolbar-toggle" data-tour="training-draw" :class="{ active: toolbarVisible }" :aria-pressed="toolbarVisible" title="显示/隐藏划线工具（可拖拽悬浮面板）" @click="toggleToolbar"><Pencil :size="14" />划线</button>
         <button class="ghost-button data-refresh-btn" :class="{ 'is-updating': dataUpdating, attention: dataStatus?.freshness?.state === 'stale' && !dataUpdating, 'flash-ok': miniFlash === 'ok', 'flash-fail': miniFlash === 'fail' || !!dataRefreshError }" :disabled="dataUpdating" :title="miniTitle" :aria-label="`日线数据更新：${miniTitle}`" @click="onMiniRefresh">{{ miniLabel }}</button>
         <button class="ghost-button compact-icon-button" title="刷新图表" aria-label="刷新图表" :disabled="loading" @click="load"><RefreshCw :size="14" /></button>
         <button class="ghost-button compact-icon-button" title="回到最新K线" aria-label="回到最新K线" :disabled="loading" @click="chartRef?.resetView()"><SkipForward :size="14" /></button>
-        <button class="advance-button" :disabled="loading || legacyRawLocked || snapshotBlocked || training.status !== 'running'" title="推进下一日（空格）" @click="advance"><StepForward :size="14" />推进下一日</button>
+        <button class="advance-button" data-tour="training-advance" :disabled="loading || legacyRawLocked || snapshotBlocked || training.status !== 'running'" :title="phaseHint || '推进下一日（空格）'" @click="advance"><StepForward :size="14" />推进下一日</button>
         <template v-if="training.status === 'running'">
-          <button class="ghost-button" :disabled="loading || preparingRecording || legacyRawLocked" @click="requestEnd('settle')">提前结算</button>
+          <button class="ghost-button" data-tour="training-end" :disabled="loading || preparingRecording || legacyRawLocked" @click="requestEnd('settle')">提前结算</button>
           <button class="ghost-button danger" :disabled="loading || preparingRecording" @click="requestEnd('abandon')">放弃训练</button>
         </template>
         <button v-else class="ghost-button" @click="backToLauncher">返回首页</button>
@@ -1383,8 +1748,12 @@ void load()
       <span v-if="miniFeedback && !errorMessage" class="status-message mini-update-feedback" :class="{ 'error-text': !!dataRefreshError }" :title="miniFeedback" :role="dataRefreshError ? 'alert' : 'status'">{{ miniFeedback }}</span>
       <span v-else class="status-message" :title="errorMessage || statusText" :class="{ 'error-text': errorMessage }">{{ errorMessage || statusText }}</span>
       <span id="chart-quote-slot" class="status-quote-slot"></span>
-      <span v-if="!miniFeedback" class="shortcut-hint" title="空格：推进下一日；[ / ]：日周月周期；Home：回到最新；↑ / ↓：缩放；Shift+← / →：平移视图；Del：删除选中画线；B / S：买入卖出；Ctrl+Z / Ctrl+Y：撤销重做。输入、弹窗和画线取点期间部分快捷键暂停。">空格 下一日 · [ ] 周期 · Home 最新 · ↑↓ 缩放 · Shift←→ 平移 · Del 删线</span>
-      <span v-if="loading" class="loading-dot">处理中</span>
+      <template v-if="!miniFeedback">
+        <OnboardingTaskHint v-if="onboardingHintVisible && onboardingStep" :step="onboardingStep" :motion="tourMotion" :blocked="onboardingDrawingBlocked" :auto-open="guideAdvance && !loading && !preparingRecording && !snapshotBlocked && !legacyRawLocked && bars.length > 0" @skip="skipOnboardingTraining" />
+        <span v-else-if="phaseHint" class="shortcut-hint phase-guide">{{ phaseHint }}</span>
+        <span v-else class="shortcut-hint" title="空格：推进下一日；[ / ]：日周月周期；Home：回到最新；↑ / ↓：缩放；Shift+← / →：平移视图；Del：删除选中画线；B / S：买入卖出；Ctrl+Z / Ctrl+Y：撤销重做。输入、弹窗和画线取点期间部分快捷键暂停。">空格 下一日 · [ ] 周期 · Home 最新 · ↑↓ 缩放 · Shift←→ 平移 · Del 删线</span>
+      </template>
+      <span v-if="loading || preparingRecording" class="loading-dot">处理中</span>
       <span v-if="chartViewport.visibleDate" class="viewport-date chart-date-status">{{ displayedTimeframe === '1D' ? '可见至' : displayedTimeframe === '1W' ? '右端周K' : '右端月K' }} {{ viewportDateText(chartViewport.visibleDate) }}</span>
       <span v-if="chartViewport.latestDate && chartViewport.latestDate !== chartViewport.visibleDate" class="viewport-date latest-date">{{ displayedTimeframe === '1D' ? '末根' : displayedTimeframe === '1W' ? '最新周K' : '最新月K' }} {{ viewportDateText(chartViewport.latestDate) }}</span>
       <span class="view-count" title="当前同屏K线根数 / 同屏上限">{{ visibleCount }} / {{ MAX_VISIBLE_BARS }} 根</span>
@@ -1393,12 +1762,15 @@ void load()
 
 
     <section class="training-grid" :inert="preparingRecording">
-      <div class="chart-panel">
+      <div class="chart-panel" :class="{ 'with-tool-rail': toolbarVisible }">
         <p v-if="formulaStatusText" class="formula-chart-status" role="status">{{ formulaStatusText }}</p>
         <KlineChart
-          ref="chartRef" :bars="bars" :trades="snapshot.trades" :orders="snapshot.orders"
+          ref="chartRef" :bars="bars" :trades="displaySnapshot.trades" :orders="displaySnapshot.orders"
+          :symbol-code="training.code" :symbol-name="training.name"
+          :advance-date="showAdvanceTicket ? barAdvanceDate : null" :advance-phase="showAdvanceTicket ? barAdvancePhase : null" :clock-mode="training.clockMode"
           :cost-price="account.costPrice" :chart-cost-price="chartCostPrice"
-          :current-price="training.currentPhase === 'open' ? training.currentOpen : training.currentClose"
+          :opening-phase="headerTraining.currentPhase === 'open'"
+          :current-price="phasePriceNow"
           :previous-close="previousClose"
           :drawing-price-basis="drawingPriceBasis"
           :timeframe="displayedTimeframe" :has-more-bars="hasMoreBars" :fetch-earlier="fetchEarlier"
@@ -1406,7 +1778,7 @@ void load()
           :magnet="magnet" :saved-drawings="initialDrawings" :all-drawings="allDrawings" :training-id="training.id"
           :hide-dates="axisDateHidden" :date-shift-days="axisDateShiftDays"
           :price-mirror="priceMirror"
-          :formula-lines="formulaLines" :formula-config-version="formulaConfigVersion" :pane-selection="chartPaneSelection"
+          :formula-lines="formulaLines" :pane-selection="chartPaneSelection"
           :ruler-request="rulerRequest"
           @bars-extended="onFormulaBarsExtended"
           @chart-capture="recording.capture" @operation="recording.operation" @capture-error="recording.fail"
@@ -1415,6 +1787,7 @@ void load()
           @tool-change="drawTool = $event"
           @drawings-change="onDrawingsChange" @history-change="historyState = $event" @panel-change="textPanelOpen = $event"
           @ruler-change="rulerActive = $event"
+          @pan-change="chartPanning = $event"
         />
       </div>
 
@@ -1462,7 +1835,7 @@ void load()
         </div>
         <template v-if="orderTab !== 'conditional' || !training.ordersEnabled">
           <input v-model="marketReason" type="text" maxlength="500" aria-label="市价成交理由" placeholder="成交理由（选填）" :disabled="loading || legacyRawLocked || training.status !== 'running'" />
-          <div class="trade-actions">
+          <div class="trade-actions" data-tour="training-trade">
             <button class="trade-action buy" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('buy')">买入</button>
             <button class="trade-action sell" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('sell')">卖出</button>
           </div>
@@ -1501,7 +1874,7 @@ void load()
 
         </div>
         <div v-if="toolbarMode === 'strip' && toolbarVisible" class="draw-toolbar-strip" :style="stripStyle" role="toolbar" aria-label="划线工具条（常用工具）">
-          <span class="strip-drag-handle" title="拖动移动工具条" aria-hidden="true" @pointerdown="onStripDragStart" @pointermove="onStripDragMove" @pointerup="onStripDragEnd" @pointercancel="onStripDragEnd"><GripVertical :size="13" /></span>
+          <span class="strip-drag-handle" :title="toolbarPinned ? '已固定，展开后可取消固定' : '拖动移动工具条'" aria-hidden="true" @pointerdown="onStripDragStart" @pointermove="onStripDragMove" @pointerup="onStripDragEnd" @pointercancel="onStripDragEnd"><GripVertical :size="13" /></span>
           <button v-for="tool in favoriteTools" :key="tool.name" class="strip-tool" :class="{ active: drawTool === tool.name }" :title="tool.label" :aria-label="tool.label" :disabled="initialDrawings === null || textPanelOpen" @mousedown.prevent @click="drawTool = drawTool === tool.name ? null : tool.name"><ToolGlyph :tool="tool" /></button>
           <button class="strip-tool" :class="{ active: rulerActive }" :aria-pressed="rulerActive" title="价格尺：左击主图任意两点；区间统计请按住右键拖动" aria-label="价格尺" :disabled="!!drawTool || multiSelectMode" @click="togglePriceRuler">尺</button>
           <button class="strip-expand" title="展开全部划线工具与常用工具自定义" aria-label="展开全部划线工具" @click="setToolbarMode('panel')"><ChevronDown :size="14" /></button>
@@ -1512,7 +1885,7 @@ void load()
             <button class="tool-collapse" :disabled="customizingTools" :title="toolbarCollapsed ? '展开画线工具条' : '折叠画线工具条'" :aria-label="toolbarCollapsed ? '展开画线工具条' : '折叠画线工具条'" :aria-expanded="!toolbarCollapsed" @click="toolbarCollapsed = !toolbarCollapsed"><ChevronDown v-if="toolbarCollapsed" :size="14"/><ChevronUp v-else :size="14"/></button>
             <span>常用工具</span>
             <button v-if="customizingTools" class="tool-reset" title="恢复默认常用工具" aria-label="恢复默认常用工具" @click="updateFavoriteTools([...DEFAULT_FAVORITE_TOOLS])"><RotateCcw :size="13"/></button>
-            <button class="tool-customize-toggle" :class="{ active: customizingTools }" :aria-pressed="customizingTools" :disabled="textPanelOpen" @click="toggleToolCustomization"><Check v-if="customizingTools" :size="13"/><Settings2 v-else :size="13"/>{{ customizingTools ? '完成自定义' : '自定义常用' }}</button>
+            <button class="tool-customize-toggle" :aria-label="customizingTools ? '完成自定义' : '自定义常用'" :class="{ active: customizingTools }" :aria-pressed="customizingTools" :disabled="textPanelOpen" @click="toggleToolCustomization"><Check v-if="customizingTools" :size="13"/><Settings2 v-else :size="13"/>{{ customizingTools ? '完成' : '自定义' }}</button>
             <button class="tool-pin" :class="{ active: toolbarPinned }" :aria-pressed="toolbarPinned" :title="toolbarPinned ? '取消固定工具面板（恢复拖动）' : '固定工具面板（锁定位置，禁止拖动）'" :aria-label="toolbarPinned ? '取消固定工具面板' : '固定工具面板'" @click="toggleToolbarPin"><PinOff v-if="toolbarPinned" :size="13"/><Pin v-else :size="13"/></button>
             <button class="tool-strip-toggle" title="收起为竖长条（只留常用工具）" aria-label="收起为竖长条" @click="setToolbarMode('strip')"><ChevronDown :size="13"/></button>
           </div>
@@ -1588,13 +1961,14 @@ void load()
         <label class="keep-recording"><input v-model="keepRecording" type="checkbox" :disabled="finishingSession || recording.finalized.value" />保留到本机训练历史</label>
         <p class="form-hint">不勾选仅丢弃本轮录像，不删除交易成绩和画线。</p>
         <p v-if="endError" class="error-text" role="alert">{{ endError }}</p>
-        <button class="trade-action buy" :disabled="finishingSession" @click="confirmEnd">{{ endAction === 'abandon' ? '确认放弃' : '确认结算' }}</button>
+        <p v-if="waitingToEnd" class="form-hint" role="status">{{ endWaitReason }}，稍后将继续{{ endAction === 'abandon' ? '放弃' : '结算' }}。</p>
+        <button class="primary-action" :disabled="finishingSession" @click="confirmEnd">{{ endAction === 'abandon' ? '确认放弃' : '确认结算' }}</button>
         <button class="ghost-button" :disabled="finishingSession" @click="recording.exportFile">导出录像</button>
         <button class="ghost-button" :disabled="finishingSession" @click="endAction = null">继续训练</button>
       </div>
     </div>
     <div v-else-if="settledView" class="settle-mask" role="dialog" aria-modal="true" aria-label="训练结算" @keydown.stop>
-      <div class="settle-panel">
+      <div class="settle-panel" data-tour="settle-report">
         <h2>{{ settledView.training.earlySettle ? '提前结算' : '到期结算' }}</h2>
         <div class="settle-grid">
           <!-- RF2-03：随机模式结束后及时披露真实标的（与训练区间、成绩并列；经典/盲训结束态本就揭晓） -->
@@ -1614,11 +1988,11 @@ void load()
         <label class="keep-recording"><input v-model="keepRecording" type="checkbox" :disabled="finishingSession || recording.finalized.value" />保留到本机训练历史</label>
         <p v-if="endError" class="error-text" role="alert">{{ endError }}</p>
         <div class="settle-actions">
-          <button class="trade-action buy" :disabled="finishingSession" @click="backToLauncher">完成，返回首页</button>
+          <button class="primary-action" :disabled="finishingSession" @click="backToLauncher">完成，返回首页</button>
           <button class="ghost-button" :disabled="finishingSession" @click="finishSessionAndOpenHistory">查看历史成绩单</button>
-          <button class="ghost-button" :disabled="finishingSession" @click="retrain">重新训练</button>
+          <button class="ghost-button" :disabled="finishingSession || retrainConfirming" @click="retrain">重新训练</button>
           <button class="ghost-button" :disabled="loading || !recording.ready.value || (recording.finalized.value && !recording.hasRetainedFile.value)" @click="recording.exportFile">导出本场录制</button>
-          <button class="ghost-button" @click="settledView = null">留在当前界面</button>
+          <button class="ghost-button" @click="stayAfterSettlement">留在当前界面</button>
         </div>
       </div>
     </div>
@@ -1630,7 +2004,7 @@ void load()
         <p>本局为随机训练，股票与时间信息已被隐藏。确认显示将揭晓真实标的与训练时间段，剧透风险由你自己承担。</p>
         <p v-if="revealError" class="error-text" role="alert">{{ revealError }}</p>
         <div class="settle-actions">
-          <button class="trade-action buy" :disabled="revealing" @click="confirmReveal">确认显示</button>
+          <button class="primary-action" :disabled="revealing" @click="confirmReveal">确认显示</button>
           <button class="ghost-button" :disabled="revealing" @click="revealDialogOpen = false">取消</button>
         </div>
       </div>
@@ -1639,6 +2013,12 @@ void load()
 </template>
 
 <style scoped>
+/* 图表的原生焦点轮廓首次绘制会卡住推进帧；改用不占布局、不拦截指针的主题色边框。 */
+.training-grid :deep(.chart-host:focus-visible) { outline: none; }
+.training-grid :deep(.chart-host:focus-visible::after) {
+  content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+  border: var(--focus-ring-width) solid var(--focus-ring-color);
+}
 /* CHART-INVERT-01 多空反转开关已并入副图开关组复用全局 .indicator-toggle（用户 2026-10-28
    验收整改：与 KDJ 同色同间距）；本页不再持有独立开关样式 */
 /* Keep the account, trade controls and drawing tools visible together at short desktop heights. */
@@ -1659,7 +2039,6 @@ void load()
   .weight-grid button { padding: 4px 0; }
   .shares-row { margin-bottom: 5px; }
   .draw-toolbar:not(.is-collapsed):not(.has-other-tools) { height: 192px; }
-  .draw-toolbar { margin-top: 8px; }
 }
 @media (max-height: 680px) {
   .trade-panel { padding-top: 8px; padding-bottom: 8px; }
@@ -1668,14 +2047,18 @@ void load()
   .panel-divider { margin-bottom: 4px; }
   .weight-grid { margin-top: 4px; margin-bottom: 4px; }
   .shares-row { margin-bottom: 3px; }
-  .draw-toolbar { margin-top: 4px; }
 }
 /* M7-02 随机模式：标题行（标题＋徽标）与徽标样式（双主题，沿 phase-tag 胶囊风格） */
 .title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* RF-05 密码输入式遮蔽标题：等宽星号弱化长度侧信道 */
 .masked-title { font-variant-numeric: tabular-nums; letter-spacing: 1px; }
 /* 2026-12-05：竖长条划线工具（默认形态）——只列常用工具，可拖动；展开按钮打开完整矩形面板 */
-.draw-toolbar-strip { position: fixed; z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 5px; border-radius: 10px; background: var(--material-float-bg, #fff); border: 1px solid var(--hairline, rgba(15, 23, 42, .08)); box-shadow: var(--shadow-float, 0 12px 32px rgba(15, 23, 42, .18)); -webkit-backdrop-filter: blur(var(--material-blur, 0px)) saturate(var(--material-saturate, 100%)); backdrop-filter: blur(var(--material-blur, 0px)) saturate(var(--material-saturate, 100%)); }
+/* 公式图例为 65，报告/确认框从 70 起。两种工具形态在同一层。 */
+/* 竖条和面板共用边栏。开合只切换工具形态，不重排 K 线，关闭划线后释放宽度。 */
+.chart-panel.with-tool-rail { padding-left: 54px; }
+.draw-toolbar-strip { z-index: 66; }
+.draw-toolbar-strip > * { flex-shrink: 0; }
+.draw-toolbar-strip { position: fixed; max-width: 48px; max-height: min(42vh, calc(100vh - 16px)); overflow-y: auto; scrollbar-width: thin; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 5px; border-radius: 10px; background: var(--material-float-bg, #fff); border: 1px solid var(--hairline, rgba(15, 23, 42, .08)); box-shadow: var(--shadow-float, 0 12px 32px rgba(15, 23, 42, .18)); -webkit-backdrop-filter: blur(var(--material-blur, 0px)) saturate(var(--material-saturate, 100%)); backdrop-filter: blur(var(--material-blur, 0px)) saturate(var(--material-saturate, 100%)); }
 .draw-toolbar-strip .strip-drag-handle { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 16px; color: var(--text-muted, #7b8794); cursor: grab; touch-action: none; }
 .draw-toolbar-strip .strip-tool { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; padding: 0; border: 1px solid #d7dfe7; border-radius: 6px; background: #fafcfd; color: #5c7187; font-size: var(--font-size-xs); }
 .draw-toolbar-strip .strip-tool.active { border-color: var(--color-accent, #2b8b99); color: var(--color-accent, #2b8b99); }
@@ -1687,7 +2070,9 @@ void load()
 .recording-strip label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .recording-strip .ghost-button { padding: 2px 7px; font-size: var(--font-size-xs); }
 .recording-feedback { position: absolute; right: 0; top: 28px; z-index: 30; max-width: min(360px, 70vw); padding: 8px; white-space: normal; overflow-wrap: anywhere; background: var(--surface-background, #fff); border: 1px solid var(--surface-border, #dfe5eb); border-radius: 4px; }
-.shortcut-hint { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-xs); }
+/* 窄桌面先收短有完整 title 的快捷键提示，保留推进结果和行情。 */
+.status-message { min-width: min(16em, 25%); }
+.shortcut-hint { flex: 2 1 0; max-width: max-content; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-xs); }
 .keep-recording { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: var(--font-size-lg); }
 .legacy-raw-banner { margin: 8px 16px 0; padding: 8px 12px; border: 1px solid #e0b44c; border-radius: 6px; background: #fdf6e3; color: #7a5b12; font-size: var(--font-size-sm); line-height: 1.5; }
 .snapshot-banner { border-color: #b58a2b; }
@@ -1695,6 +2080,7 @@ void load()
 :global(body.dark .snapshot-banner.snapshot-blocked){ border-color: #a3483a; background: #2d1a16; color: #e69b8d; }
 :global(body.dark .legacy-raw-banner){ border-color: #8a6d1d; background: #2e2612; color: #d9b45c; }
 .legacy-drawing-notice { white-space: normal; line-height: 1.5; }
+.phase-tag.opening { color: var(--color-accent-text); border-color: currentColor; font-weight: 600; }
 .phase-tag { display: inline-flex; margin-left: 8px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--surface-border, #dfe5eb); color: var(--text-secondary, #51637a); font-size: var(--font-size-2xs); }
 /* 统一下单面板：普通下单/条件单标签页（样式对齐 time-frame 标签）。
    UIUX-B2：选中/暗色颜色并入全局下划线 tab 规则（styles.css 分组选择器），此处仅保留尺寸 */
@@ -1723,5 +2109,6 @@ void load()
 .order-item-status.rejected { color: #b3413a; }
 :global(body.dark .order-item-status.filled){ color: var(--color-down-panel); }
 :global(body.dark .order-item-status.rejected){ color: var(--color-up-panel); }
-.formula-chart-status { margin: 2px 10px 4px; font-size: var(--font-size-xs); color: var(--text-secondary, #51637a); overflow-wrap: anywhere; }
+/* 行数封顶：失败说明再长也只占三行，不把整屏往下推（全文仍在 DOM 里）。 */
+.formula-chart-status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 2px 10px 4px; font-size: var(--font-size-xs); color: var(--text-secondary, #51637a); overflow-wrap: anywhere; }
 </style>

@@ -1,3 +1,4 @@
+import { openDrawingPanel } from './training-flow'
 import { evidencePath } from './runtime'
 import { expect, test, type Page } from '@playwright/test'
 import { join } from 'node:path'
@@ -44,6 +45,7 @@ test('中括号双向循环周期并隔离输入、自定义和未完成画线',
   await input.focus()
   await page.keyboard.press('BracketRight')
   await expect(page.locator('.timeframe-tabs button.selected')).toHaveText('日K')
+  await openDrawingPanel(page)
   await page.locator('.tool-customize-toggle').click()
   await page.keyboard.press('BracketLeft')
   await expect(page.locator('.timeframe-tabs button.selected')).toHaveText('日K')
@@ -84,6 +86,7 @@ test('840根真实可视范围、历史供给与纯黑主副图', async ({ page 
 test('诅咒线仅保留第二点起始的50%右向射线，编辑与刷新恢复', async ({ page }) => {
   test.setTimeout(60_000)
   const id = await open(page)
+  await openDrawingPanel(page)
   await page.getByRole('combobox', { name: '吸附', exact: true }).selectOption('normal')
   await choose(page, 'curseLine')
   const a = await point(page, .3, .3), b = await point(page, .65, .7)

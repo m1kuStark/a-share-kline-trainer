@@ -243,6 +243,29 @@ export function FILTER(data: number[], period: number): number[] {
 }
 
 /**
+ * FILTERX - 反向过滤：信号出现后，把它**前** N 周期内的信号置 0（一簇信号里只留最后一个）。
+ *
+ * 官方文本（TCalc.dll 文档表）：FILTERX(X,N)：X 满足条件后，将其前 N 周期内的数据置为 0，N 为常量。
+ * 例：FILTERX(CLOSE>OPEN,5) 查找阳线，前 5 天内出现过的阳线不被记录在内。
+ * 与 FILTER 方向相反：FILTER 抑制信号之后的周期，FILTERX 抹掉信号之前的周期，
+ * 因此某一根的历史值会随后续信号出现而改写（未来函数族，见 futureFunctions.ts）。
+ * 窗口按官方文本取「前 N 周期」；N 非正数时不做抑制（与 FILTER 的 N<=0 行为同向）。
+ */
+export function FILTERX(data: number[], period: number): number[] {
+  const result: number[] = new Array(data.length).fill(0);
+  if (!Number.isFinite(period)) return result;
+  const window = Math.floor(period) > 0 ? Math.floor(period) : 0;
+
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] === 0 || Number.isNaN(data[i])) continue;
+    result[i] = 1;
+    for (let j = Math.max(0, i - window); j < i; j++) result[j] = 0;
+  }
+
+  return result;
+}
+
+/**
  * NOT - Logical negation, treating NaN as false.
  */
 export function NOT(data: number[]): number[] {

@@ -33,6 +33,12 @@
 
 设计：**每个行情版本只还原一次**。按数组顺序增量解析（base 必然更早），已解析状态仅在仍被后续版本引用时保留（引用计数释放，峰值 = 单条链路径）；每次还原按状态长度计入 5,000,000 条预算，越界立即拒绝。之后 checkpoint 阶段只查摘要（asOf/firstCheckpoint）与引用存在性，O(1) 每检查点——10000 个视窗检查点共用同一 series 不会重复收取还原预算。数组长度先于遍历检查。
 
+## 采集期同口径（V14-ABANDON-FIX-01）
+
+`CompactRecorder` 在 `capture`/`finish` 落检查点前调用与导出相同的 `assertObservedTrade`：成交日期晚于该检查点的训练截止、或同日开盘检查点携带收盘成交时直接拒绝，错误位置写成 `checkpoint.training.trades[n]`（导出时同一笔在 `checkpoints[n].training.tradeRefs[m]`）。校验口径不放宽——坏数据在采集处就进不来。
+
+已知坏件（随机训练结束态拼出「真实日 meta + 平移日成交/行情」）走 [repair](repair.ts)：从末尾剥掉坐标系冲突的连续检查点、清掉指向它们的 `events[].checkpointId`，用本文件同一个 `validateCompactRecording` 复核后才产出，并打 `repaired` 标记；修不好就返回不可修原因，不交出假产物。
+
 ## 本轮不做
 
 gzip 封装与 magic 识别、v1 JSON 文件识别转换（迁移时先 `validateRecording(v, {maxCheckpoints: 20000})` → `compactRecording` → 本校验）、解压流式计数、IndexedDB 增量存储、CompactRecorder/useRecording 接线、25MiB/128MiB/256MiB 字节预算（属文件模块）。

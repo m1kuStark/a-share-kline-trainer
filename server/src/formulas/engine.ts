@@ -1,4 +1,4 @@
-import type { FormulaBar, FormulaOutputLine, FormulaParameterDefinition, FormulaValidationError, PlotDrawing } from './types.js'
+import type { FormulaDiagnostic, FormulaBar, FormulaOutputLine, FormulaParameterDefinition, FormulaValidationError, PlotDrawing } from './types.js'
 
 /** 引擎输出线（结构镜像 web/src/formula-engine OutputLine；不跨树 import 以保持 server 构建独立） */
 export interface EngineOutputLine {
@@ -11,9 +11,13 @@ export interface EngineResult {
   outputs: EngineOutputLine[]
   variables?: Record<string, unknown>
   drawings?: unknown[]
+  /** V14-FORMULA-10：本机取不到的专有数据调用（按行提示；这些行留空，不阻断其余语句）。 */
+  unsupported?: { name: string; line: number | null; column: number | null; reason: string }[]
 }
 
 export interface FormulaEngineLike {
+  diagnoseSource?(source: string, error?: unknown, origin?: string, checkDate?: boolean): FormulaDiagnostic[]
+  lastRun?: { diagnostics: FormulaDiagnostic[] }
   inspectDependencies(source:string, options:Record<string, unknown>, failure?:unknown, observedBar?:import('./types.js').FormulaBar): import('./types.js').FormulaDependencyReport
   projectPlot(result: EngineResult, timestamps: number[], limit: number): {outputs: FormulaOutputLine[]; drawings: PlotDrawing[]; warnings: string[]}
   parse(source: string, parameters?: unknown, previousParameters?: readonly FormulaParameterDefinition[]): unknown
@@ -21,7 +25,7 @@ export interface FormulaEngineLike {
 }
 
 export interface FormulaEngineModule {
-  FormulaEngine: new () => FormulaEngineLike
+  FormulaEngine: { new (): FormulaEngineLike; draftDiagnostics?(items: FormulaDiagnostic[], raw?: string): FormulaDiagnostic[] }
   scanFutureFunctions(source: string): string[]
 }
 

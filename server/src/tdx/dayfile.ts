@@ -75,14 +75,21 @@ function lowerBound(bars: DayBar[], date: string): number {
   return low
 }
 
+/** 在已读入的日线序列上按日期窗口切片（与 readDayFileRange 同口径）：全量与窗口共用同一次文件读取。 */
+export function sliceDayRange(bars: DayBar[], from?: string, to?: string): DayBar[] {
+  if (from) validateDateInput(from, 'from')
+  if (to) validateDateInput(to, 'to')
+  if (from && to && from > to) throw new Error(`from date ${from} must not be after to date ${to}`)
+  const start = from ? lowerBound(bars, from) : 0
+  const end = to ? lowerBound(bars, to) + (bars[lowerBound(bars, to)]?.date === to ? 1 : 0) : bars.length
+  return bars.slice(start, end)
+}
+
 export async function readDayFileRange(filePath: string, from?: string, to?: string): Promise<DayBar[]> {
   if (from) validateDateInput(from, 'from')
   if (to) validateDateInput(to, 'to')
   if (from && to && from > to) throw new Error(`from date ${from} must not be after to date ${to}`)
-  const bars = await readDayFile(filePath)
-  const start = from ? lowerBound(bars, from) : 0
-  const end = to ? lowerBound(bars, to) + (bars[lowerBound(bars, to)]?.date === to ? 1 : 0) : bars.length
-  return bars.slice(start, end)
+  return sliceDayRange(await readDayFile(filePath), from, to)
 }
 
 /** 从已读取的 .day 字节缓冲取末条日期（DATA-03 扫描路径用：一次读文件同时取日期与指纹，不再二次打开文件）。

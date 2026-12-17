@@ -15,7 +15,12 @@ test('protects the candle on short windows and leaves a single subchart at its d
   await openTraining(page,560)
   await expect.poll(()=>heightOf(page,'candle_pane')).toBeGreaterThanOrEqual(230)
   for (const name of ['VOL','MACD','KDJ']) await expect.poll(()=>heightOf(page,name)).toBeLessThan(100)
-  for (const name of ['VOL','KDJ']) await page.locator('.indicator-toggles').getByRole('button',{name,exact:true}).click()
+  for (const [pane, current] of [['副图 1', '成交量 VOL'], ['副图 3', 'KDJ']]) {
+    await page.getByRole('button', { name: `切换${pane}指标，当前 ${current}`, exact: true }).click()
+    const menu = page.getByRole('menu', { name: `${pane}指标`, exact: true })
+    await expect(menu).toBeVisible()
+    await menu.getByRole('menuitemradio', { name: '留空', exact: true }).click()
+  }
   await page.reload()
   await expect.poll(()=>page.evaluate(()=>(window as any).__trainerChart?.panes()?.map((p:any)=>p.name))).toEqual(['candle_pane','MACD'])
   await expect.poll(()=>heightOf(page,'MACD')).toBe(100)

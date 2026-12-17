@@ -133,7 +133,18 @@ it('FIG-CLOCK delayed previews cannot cross blind or time-hidden disclosure boun
     const window={firstDate:dates[0],lastDate:dates[239],count:240}
     const req=(source:string,observation:Record<string,unknown>)=>app.inject({method:'POST',url:'/api/formulas/evaluate',payload:{trainingId:info.id,source,observation,limit:120}})
     const masked=await req('P:CLOSE;',{...base,...window}); expect(masked.statusCode).toBe(200); expect(masked.json().ok).toBe(true)
-    expect((await req('P:FINANCE(3);',base)).json().ok).toBe(false)
+    // 盲训不披露证券身份 → FINANCE(3) 取不到品种类型：该行整段留空并按行说明，不得返回假值，也不得泄露证券代码。
+    const blindResponse=await req('P:FINANCE(3);',base)
+    const blindFinance=blindResponse.json()
+    expect(blindFinance.ok).toBe(true)
+    expect(blindFinance.outputs[0].name).toBe('P')
+    expect(blindFinance.outputs[0].data.every((value: unknown)=>value===null)).toBe(true)
+    expect(blindFinance.unsupported).toHaveLength(1)
+    expect(blindFinance.unsupported[0]).toMatchObject({name:'P',kind:'runtime'})
+    expect(blindFinance.unsupported[0].reason).toMatch(/StockContext|上下文/)
+    expect(blindFinance.unsupported[0].reason).not.toContain(BENCH_CODE)
+    // 依赖报告也不得披露证券身份（不拿整包响应体比：行情时间戳里会偶然出现同样的数字）。
+    expect(JSON.stringify(blindFinance.dependencies)).not.toContain(BENCH_CODE)
     db.prepare("UPDATE trainings SET status='abandoned' WHERE id=?").run(info.id)
     expect((await req('P:FINANCE(3);',{...base,...window})).statusCode).toBe(409)
     db.prepare("UPDATE trainings SET status='running',blind=0,random_mode='random_time',random_time_offset_days=30 WHERE id=?").run(info.id)

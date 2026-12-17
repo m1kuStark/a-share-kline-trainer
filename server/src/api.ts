@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { readDayFileRange, readLastDayDate, isDayDate } from './tdx/dayfile.js'
+import { readDayFileRange, readLastDayDate, isDayDate, sliceDayRange } from './tdx/dayfile.js'
 import { aggregateBars, type Timeframe } from './tdx/kline.js'
 import type { AppConfig } from './config.js'
 import { refreshStockCatalog } from './tdx/catalog.js'
@@ -25,6 +25,7 @@ import { registerFormulaRoutes } from './formulas/api.js'
 import { ensureRecordingNamespace } from './db.js'
 import { DRAWINGS_BODY_LIMIT, readDrawings, writeDrawings } from './drawings.js'
 import { createDataRefreshCoordinator } from './data/refresh.js'
+import { registerFeedback, type FeedbackTarget } from './feedback.js'
 import { registerRecordingContextRoutes } from './recording-context.js'
 // M7-01 随机训练模式：POST /api/trainings/random＋隐藏层钩子（经统一注册进入 drain 门闩）
 import { registerRandomTrainingSupport } from './train/random-mode.js'
@@ -171,6 +172,7 @@ async function writeFileAtomic(path: string, content: string): Promise<void> {
 }
 
 export interface RegisterApiOptions {
+  feedback?: FeedbackTarget
   /** 受保护 setup 端点的可注入依赖（测试用合成 stub，生产缺省走真实查询） */
   setup?: {
     processQuery?: () => Promise<import('./tdx/process-clues.js').ProcessQueryResult>
@@ -276,6 +278,30 @@ export async function registerApi(
     }
     return () => { for (const restore of restores) restore() }
   })()
+  if (config.desktopTdx === 'selectable') {
+    // 目录复验、原子保存和建立训练快照都有异步窗口。只互斥这几条写操作，
+    // 包括另行注册的随机开局和旧设置接口。只读查询和行情更新不必等待。
+    const changes = new Set([
+      'POST /api/setup/save-choice', 'PUT /api/settings/tdx-path',
+      'POST /api/trainings', 'POST /api/trainings/random', 'POST /api/trainings/:id/retrain',
+    ])
+    let busy = false
+    app.addHook('onRoute', route => {
+      if (!changes.has(`${route.method} ${route.url}`)) return
+      const handler = route.handler
+      route.handler = async function (request, reply) {
+        if (busy) {
+          return reply.code(409).send({ error: 'TDX_CHANGE_BUSY', message: '正在切换行情目录或创建训练，请稍后重试。' })
+        }
+        if (route.method === 'PUT' && getActiveTraining(database)) {
+          return reply.code(409).send({ error: 'ACTIVE_TRAINING', message: '有进行中的训练，未更改通达信目录。请结束训练后再保存。' })
+        }
+        busy = true
+        try { return await handler.call(this, request, reply) } finally { busy = false }
+      }
+    })
+  }
+  registerFeedback(app, options.feedback)
   await registerRecordingContextRoutes(app, config, database)
   // TRAIN-01：训练默认设置（费用/T+1）GET/PUT；经统一注册进入 drain 门闩
   registerTrainingSettingsRoutes(app, database)
@@ -303,7 +329,13 @@ export async function registerApi(
   // 数据根代际：热切换后递增，旧根的目录/权息扫描不得再提交或回填缓存。
   let dataGeneration = 0
   // R1 协调器必须早于 save-choice 注册：保存后的即时切换要在同一请求内作废旧任务与旧状态。
-  const dataRefresh = createDataRefreshCoordinator(database, config)
+  function invalidateCatalog() {
+    dataGeneration++
+    stockCache = null
+    searchIndexCache = null
+  }
+  const dataRefresh = createDataRefreshCoordinator(database, config, { onCatalogPublished: invalidateCatalog })
+  app.addHook('onClose', () => dataRefresh.close())
 
   function searchIndexFor(stocks: NonNullable<typeof stockCache>): StockSearchIndex {
     if (!searchIndexCache || searchIndexCache.source !== stocks) {
@@ -315,7 +347,7 @@ export async function registerApi(
   async function getStocks(): Promise<Awaited<ReturnType<typeof refreshStockCatalog>>['stocks']> {
     if (!config.tdxRoot) return []
     // Catalog refresh scans every market file and is only needed on the first
-    // request (or after an explicit process restart). Reusing the immutable
+    // request after startup, a directory change or a published refresh. Reusing the immutable
     // snapshot keeps successive typeahead requests in memory and lets the
     // already-built pinyin index serve them without disk I/O.
     for (;;) {
@@ -474,6 +506,7 @@ export async function registerApi(
 
   // 保存用户确认的目录（SETUP-SAVE-01 冻结模块）：保存前复验，原子写入 dataDir；
   // 失败保留旧选择并返回可行动错误。响应不含除用户自选目录以外的本机路径。
+  const fixedTdx = config.desktopTdx === 'fixed' || config.tdxSource === 'env' || config.tdxSource === 'explicit-config'
   let lastSavedChoice: { root: string; previous: SavedTdxChoice | null } | null = null
   app.post('/api/setup/save-choice', async (request, reply) => {
     const guardFailure = setupGuardFailure(request)
@@ -485,6 +518,10 @@ export async function registerApi(
     if (!config.dataDir) {
       return reply.code(503).send({ error: 'SETUP_SAVE_UNAVAILABLE', message: '当前运行未配置数据目录，无法保存选择' })
     }
+    // 桌面版下次启动也读取这个文件。不能先写入再声称「本局未切换」。
+    if (config.desktopTdx === 'selectable' && getActiveTraining(database)) {
+      return reply.code(409).send({ error: 'ACTIVE_TRAINING', message: '有进行中的训练，未更改通达信目录。请结束训练后再保存。' })
+    }
     let previous: SavedTdxChoice | null
     try {
       previous = await readSavedTdxChoice(config.dataDir)
@@ -494,18 +531,15 @@ export async function registerApi(
     try {
       const saved = await saveTdxChoice(config.dataDir, root, options.setup?.inspectOne)
       lastSavedChoice = { root: saved.root, previous }
-      // 预览/验收热切换：没有启动器也能立即换目录；训练进行中不切换，
-      // 避免把正在进行的一局换到另一份行情上。
-      const applied = !!config.tdxHotSwitch && !getActiveTraining(database)
+      // Electron 与预览共用切换屏障。当前局仍绑定原行情，不得在推进中换源。
+      const applied = !fixedTdx && (config.desktopTdx === 'selectable' || !!config.tdxHotSwitch) && !getActiveTraining(database)
       if (applied) {
         config.tdxRoot = saved.root
         config.tdxSource = 'saved-choice'
         // 旧根的目录/权息扫描与刷新任务不能跨切换继续发布；已在途的 promise 由各自
         // beforeCommit/generation 屏障自行作废，保留槽位以免新请求取到半成品缓存。
-        dataGeneration++
+        invalidateCatalog()
         dataRefresh.invalidate()
-        stockCache = null
-        searchIndexCache = null
       }
       return {
         saved: true,
@@ -522,8 +556,11 @@ export async function registerApi(
 
   /** 保存后能否在本会话内完成受控重启生效；不能时给出一句话原因 */
   function describeApplyAvailability(): { available: boolean; reason?: string } {
-    if (config.tdxSource === 'env' || config.tdxSource === 'explicit-config') {
+    if (fixedTdx) {
       return { available: false, reason: '当前行情目录来自环境变量/配置文件的显式指定，保存的选择不会覆盖它' }
+    }
+    if (config.desktopTdx === 'selectable') {
+      return { available: false, reason: '有进行中的训练，本局继续使用原目录。结束训练后请在设置中再次保存，即可切换。' }
     }
     if (config.tdxHotSwitch) {
       // 隔离预览的 saved-choice 属于本次 runDir；重启换新 runDir 后不会自动继承，
@@ -554,7 +591,7 @@ export async function registerApi(
     }
     // 语义冲突先于能力缺失：显式覆盖/活动训练下任何重启都不被允许（409），
     // 之后才判断本会话是否具备自动重启能力（503）
-    if (config.tdxSource === 'env' || config.tdxSource === 'explicit-config') {
+    if (fixedTdx) {
       return reply.code(409).send({ error: 'SETUP_SOURCE_EXPLICIT', message: '当前行情目录来自环境变量/配置文件的显式指定，保存的选择不会生效' })
     }
     if (getActiveTraining(database)) {
@@ -707,10 +744,34 @@ export async function registerApi(
   // 120s TTL（S1 repro2，2026-10-11）。缺失标记＝旧代际客户端：拒绝注册（不进活跃集，
   // 退出不再被僵尸会话拖拽）；旧页按其既有 catch 链收敛——重注册再失败即停心跳，
   // 不再无限重试。协议不兼容变更时提升该值。
-  const LIFECYCLE_CLIENT_PROTOCOL = 2
+  // EXIT-SESSION-RACE-01：v3＝登记协议加入窗口维度幂等键（windowKey）与文档实例标识
+  // （instanceId）。旧代际页面（v1.2.7 遗留页、v1.3.0/v1.4.0 页面）不带这两个字段：
+  // 继续按 426 拒绝并提示刷新，避免它们既拿不到幂等语义、又以僵尸身份拖拽退出协调。
+  const LIFECYCLE_CLIENT_PROTOCOL = 3
   const LIFECYCLE_UPGRADE_MESSAGE = '当前页面来自旧版本训练器：服务已更换或升级，请刷新本页（F5）后重试，或关闭后重新打开'
   const LIFECYCLE_STALE_SESSION_MESSAGE = '页面会话已失效（训练器服务已重启或已升级）：请刷新本页（F5）后重试'
-  interface LifecycleSession { id: string; token: string; createdAt: number; lastSeenAt: number }
+  // EXIT-SESSION-RACE-01：客户端登记幂等标识（按顶层窗口维度）。
+  // 刷新竞态的根因是"服务端已登记、页面还没收到回包"：旧文档的会话既没被页面持有，
+  // 也没进任何可回收的位置，于是留在活跃集合里被退出协调当成"另一个页面"。
+  // 客户端为每个顶层窗口生成一个 windowKey（复制标签页继承 sessionStorage 时仍各自
+  // 不同，见 web/src/lifecycleIdentity.ts），登记时带上它；服务端按 windowKey 幂等：
+  // 同一 windowKey 重复登记返回同一会话 ID，并让旧登记被同一窗口的新登记取代。
+  // 标识只是幂等键，不承载权限：会话令牌仍是服务端随机签发、每次登记不同。
+  const LIFECYCLE_WINDOW_KEY_MAX = 128
+  interface LifecycleSession {
+    id: string
+    token: string
+    createdAt: number
+    lastSeenAt: number
+    /** 窗口维度的登记幂等键：同一窗口重复登记返回同一会话 ID */
+    windowKey?: string
+    /** 当前持有者（最近一次登记的文档实例）：卸载注销只对持有者生效 */
+    instanceId?: string
+    /** 已确认存活（收到过心跳）：登记后一直没心跳的，是"回包前就离开"的残留登记 */
+    confirmed?: boolean
+    /** 持有者已声明离开：不再计入活跃页面，但会话 ID 与窗口索引都保留给继任文档复用 */
+    released?: boolean
+  }
   interface LifecycleExitRequest {
     id: string
     requestedBy: string
@@ -724,12 +785,34 @@ export async function registerApi(
     | { phase: 'draining'; request: LifecycleExitRequest | null; attemptId: string }
     | { phase: 'failed' | 'cancelled'; request: LifecycleExitRequest | null; reason: string }
   const lifecycleSessions = new Map<string, LifecycleSession>()
+  /** 窗口幂等索引：windowKey → sessionId。同一窗口重复登记命中这里就复用同一会话。 */
+  const lifecycleWindowIndex = new Map<string, string>()
   let lifecycleExit: LifecycleExitState = { phase: 'idle' }
   let lifecycleShutdownInvokedAttempt: string | null = null
 
+  function indexLifecycleSession(session: LifecycleSession, requestedKey: string): string {
+    // 复制页可能带着原窗口的键来登记或迁移。覆盖别人的索引会让原页刷新时接管错会话，
+    // 退出还得等一个没人能确认的成员；只能用未被占用的键或本会话自己的键。
+    let key = requestedKey
+    for (;;) {
+      const ownerId = lifecycleWindowIndex.get(key)
+      if (!ownerId || ownerId === session.id || !lifecycleSessions.has(ownerId)) break
+      key = randomUUID()
+    }
+    if (session.windowKey && session.windowKey !== key && lifecycleWindowIndex.get(session.windowKey) === session.id) {
+      lifecycleWindowIndex.delete(session.windowKey)
+    }
+    session.windowKey = key
+    lifecycleWindowIndex.set(key, session.id)
+    return key
+  }
+
   function lifecycleGcSessions(now: number): void {
     for (const [id, session] of lifecycleSessions) {
-      if (now - session.lastSeenAt > 3 * LIFECYCLE_FRESH_MS) lifecycleSessions.delete(id)
+      if (now - session.lastSeenAt > 3 * LIFECYCLE_FRESH_MS) {
+        lifecycleSessions.delete(id)
+        if (session.windowKey && lifecycleWindowIndex.get(session.windowKey) === id) lifecycleWindowIndex.delete(session.windowKey)
+      }
     }
   }
 
@@ -755,7 +838,9 @@ export async function registerApi(
     // 已被 GC 的成员（静默远超节流上限）视为已关闭页面，不再阻塞；其余成员必须显式确认
     for (const memberId of [...request.live]) {
       if (memberId === request.requestedBy || request.confirmed.has(memberId)) continue
-      if (!lifecycleSessions.has(memberId)) request.live = request.live.filter(id => id !== memberId)
+      const member = lifecycleSessions.get(memberId)
+      // 已离开（声明过离开或已被回收）的成员不再阻塞：它不会再来确认。
+      if (!member || member.released === true) request.live = request.live.filter(id => id !== memberId)
     }
     if (request.live.every(id => id === request.requestedBy || request.confirmed.has(id))) {
       lifecycleExit = { phase: 'draining', request, attemptId: `lifecycle-${request.id}` }
@@ -819,6 +904,22 @@ export async function registerApi(
       })
   }
 
+  /** 窗口幂等键：只作窗口标识（同一窗口的登记归属），不承载任何权限。 */
+  function lifecycleWindowKey(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const key = value.trim()
+    if (key.length === 0 || key.length > LIFECYCLE_WINDOW_KEY_MAX) return null
+    return key
+  }
+
+  /** 文档实例标识：区分同一窗口内的不同文档（刷新前后、复制标签页）。 */
+  function lifecycleInstanceId(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const id = value.trim()
+    if (id.length === 0 || id.length > LIFECYCLE_WINDOW_KEY_MAX) return null
+    return id
+  }
+
   function lifecycleBody<T extends { sessionId?: unknown; exitToken?: unknown; requestId?: unknown }>(body: unknown): T | null {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return null
     const record = body as Record<string, unknown>
@@ -868,19 +969,107 @@ export async function registerApi(
     }
     const now = lifecycleNow()
     lifecycleGcSessions(now)
+    // EXIT-SESSION-RACE-01：窗口维度幂等登记。
+    // 同一窗口重复登记（刷新竞态、并发重复登记）返回同一会话 ID：旧文档留下的会话被
+    // 这次登记接管，不会在活跃集合里多出一个"幽灵页面"让退出协调一直等待。
+    // 幂等键只是窗口标识，不承载权限：会话令牌仍是服务端随机签发、每次接管换发。
+    const windowKey = lifecycleWindowKey(record?.windowKey)
+    const instanceId = lifecycleInstanceId(record?.instanceId)
+    if (!windowKey || !instanceId) {
+      return reply.code(400).send({ error: 'CLIENT_REGISTRATION_INVALID', message: '登记缺少窗口标识或文档实例标识，请刷新页面重试' })
+    }
+    // leaseHeld：客户端是否持有该窗口键的独占租约。持有 ⇒ 前一个持有者已随文档销毁离开，
+    // 其留下的会话可被本次登记接管（同一窗口刷新）；未持有 ⇒ 另有活窗口占着这把键。
+    const leaseHeld = record?.leaseHeld === true
+    // reclaimWindowKey：抢不到租约时，客户端把原键报上来，服务端先按原键回收残留会话，
+    // 回收得到就复用它的会话 ID（不产生幽灵会话），回收不到（真·另一个活窗口）才另发会话。
+    const reclaimKey = leaseHeld ? null : lifecycleWindowKey(record?.reclaimWindowKey)
+    const takeover = (session: LifecycleSession): void => {
+      session.lastSeenAt = now
+      session.instanceId = instanceId
+      session.token = randomUUID()
+      session.released = false
+    }
+    if (leaseHeld) {
+      // 本窗口持有该键的租约 ⇒ 前一个持有者已经离开，它留下的会话由本次登记接管。
+      const existingId = lifecycleWindowIndex.get(windowKey)
+      const existing = existingId ? lifecycleSessions.get(existingId) : undefined
+      if (existing) {
+        takeover(existing)
+        return {
+          sessionId: existing.id,
+          exitToken: existing.token,
+          windowKey,
+          heartbeatIntervalMs: LIFECYCLE_HEARTBEAT_MS,
+          freshWindowMs: LIFECYCLE_FRESH_MS,
+        }
+      }
+    } else if (reclaimKey) {
+      // 抢不到租约：原键的会话若是"回包前就离开"的残留（没有心跳确认过，或已声明离开），
+      // 就回收它并复用其会话 ID；否则那是另一个活窗口的会话，不碰它。
+      const reclaimId = lifecycleWindowIndex.get(reclaimKey)
+      const reclaim = reclaimId ? lifecycleSessions.get(reclaimId) : undefined
+      if (reclaim && (reclaim.confirmed !== true || reclaim.released === true)) {
+        takeover(reclaim)
+        const effectiveKey = indexLifecycleSession(reclaim, windowKey)
+        return {
+          sessionId: reclaim.id,
+          exitToken: reclaim.token,
+          windowKey: effectiveKey,
+          heartbeatIntervalMs: LIFECYCLE_HEARTBEAT_MS,
+          freshWindowMs: LIFECYCLE_FRESH_MS,
+        }
+      }
+    }
     const session: LifecycleSession = {
       id: randomUUID(),
       token: randomUUID(),
       createdAt: now,
       lastSeenAt: now,
+      instanceId,
     }
     lifecycleSessions.set(session.id, session)
+    const effectiveKey = indexLifecycleSession(session, windowKey)
     return {
       sessionId: session.id,
       exitToken: session.token,
+      windowKey: effectiveKey,
       heartbeatIntervalMs: LIFECYCLE_HEARTBEAT_MS,
       freshWindowMs: LIFECYCLE_FRESH_MS,
     }
+  })
+
+  // EXIT-SESSION-RACE-01：页面卸载时的尽力注销（辅助手段）。
+  // 刷新竞态下旧文档带着"它自己那份"会话离开页面：注销请求若晚于新文档的登记到达，
+  // 会把新文档正在用的会话删掉——所以这里按"当前持有实例"判定：只有仍是该实例持有的
+  // 会话才删除，否则不动。真正的兜底仍是登记幂等 + 活跃窗 GC。
+  app.post('/api/lifecycle/unregister', async (request, reply) => {
+    const guardFailure = setupGuardFailure(request)
+    if (guardFailure) return reply.code(guardFailure.statusCode).send({ error: guardFailure.code })
+    if (!options.lifecycle) {
+      return reply.code(503).send({ error: 'LIFECYCLE_UNAVAILABLE', message: '当前运行方式未启用生命周期管理' })
+    }
+    // 代际口径与登记端一致：旧代际页面（不带 clientProtocol）同样拒绝。
+    const rawBody = request.body
+    const record = rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody) ? rawBody as Record<string, unknown> : null
+    const clientProtocol = record?.clientProtocol
+    if (typeof clientProtocol !== 'number' || !Number.isFinite(clientProtocol) || clientProtocol < LIFECYCLE_CLIENT_PROTOCOL) {
+      return reply.code(426).send({ error: 'CLIENT_UPGRADE_REQUIRED', message: LIFECYCLE_UPGRADE_MESSAGE })
+    }
+    const body = lifecycleBody<{ sessionId?: string; exitToken?: string; windowKey?: string; instanceId?: string }>(request.body)
+    if (!body?.sessionId || !body.exitToken) {
+      return reply.code(403).send({ error: 'SESSION_TOKEN_INVALID', message: LIFECYCLE_STALE_SESSION_MESSAGE })
+    }
+    const session = lifecycleAuth(body)
+    if (!session) return { released: false }
+    const instanceId = lifecycleInstanceId(body.instanceId)
+    // 注销必须能证明"我仍是持有者"：缺实例标识、或实例已被继任文档接管，一律不动会话。
+    // 缺 instanceId 时不能凭令牌就删：旧文档的注销可能早于新文档的登记到达，
+    // 那时删掉会话会让新文档另建会话，同窗口复用同一会话 ID 的保证就失效了。
+    if (!instanceId || !session.instanceId || session.instanceId !== instanceId) return { released: false }
+    // 标记离开而不是删除：会话 ID 与窗口索引都留着，继任文档登记时仍能接管同一会话。
+    session.released = true
+    return { released: true }
   })
 
   app.post('/api/lifecycle/heartbeat', async (request, reply) => {
@@ -893,6 +1082,10 @@ export async function registerApi(
     const session = lifecycleAuth(body)
     if (!session) return reply.code(403).send({ error: 'SESSION_TOKEN_INVALID', message: LIFECYCLE_STALE_SESSION_MESSAGE })
     session.lastSeenAt = lifecycleNow()
+    // 心跳证明这一页确实活着：登记后还没心跳过的会话只是"回包前就离开"的残留登记。
+    session.confirmed = true
+    // 心跳同样说明持有者还在：撤销先前"已离开"的标记，避免把活页面当成已关闭。
+    session.released = false
     lifecycleGcSessions(session.lastSeenAt)
     const view = lifecycleView()
     lifecycleArmShutdown(reply)
@@ -925,6 +1118,7 @@ export async function registerApi(
     // 冻结"请求时刻的活跃页面集合"：其中每一页都必须显式确认；不因超时自动放行
     const live = [...lifecycleSessions.values()]
       .filter(candidate => now - candidate.lastSeenAt <= LIFECYCLE_FRESH_MS)
+      .filter(candidate => candidate.released !== true)
       .map(candidate => candidate.id)
     const others = live.filter(id => id !== session.id)
     const exitRequest: LifecycleExitRequest = {
@@ -1055,7 +1249,7 @@ export async function registerApi(
       // 名称取目录扫描；无名称文件时回退为代码本身。
       const stocks = await getStocks()
       const name = stocks.find(item => item.market === parsed.market && item.code === parsed.code)?.name ?? parsed.code
-      const { context, reason } = await buildStockContext(config, standaloneIdentity(parsed, query.code, name))
+      const { context, reason } = await buildStockContext(config, standaloneIdentity(parsed, query.code, name), undefined, parsed.market)
       assertFormulaDataAccess(database, null)
       return { ...context, industryIndexBars: context.industryIndexBars ?? null, ...(reason ? { reason } : {}) }
     } catch (error) {
@@ -1065,15 +1259,25 @@ export async function registerApi(
   })
 
   // 原始行情接口：训练进行中关闭，保证前端拿不到任何训练日之后的 K 线（防未来的根）
+  // 独立预览行情（V14-PREVIEW-02）：显式 scope=independent 时与训练解耦（用户 2026-12-06 拍板，
+  // 独立预览任何时候都可用，含随机/盲训进行中）；不带 scope 的既有调用口径一字不变。
   app.get('/api/kline/:code', async (request, reply) => {
-    if (getActiveTraining(database)) {
+    const params = request.params as { code: string }
+    const query = request.query as { from?: string; to?: string; tf?: Timeframe; adjust?: 'forward' | 'raw'; scope?: string }
+    const independent = query.scope === 'independent'
+    if (query.scope !== undefined && !independent) {
+      return reply.code(400).send({ error: `Unsupported scope: ${query.scope}` })
+    }
+    if (!independent && getActiveTraining(database)) {
       return reply.code(409).send({ error: '训练进行中，原始行情接口已关闭；训练行情请使用训练接口' })
     }
     if (!config.tdxRoot) return reply.code(503).send({ error: 'TDX directory not found' })
-    const params = request.params as { code: string }
-    const query = request.query as { from?: string; to?: string; tf?: Timeframe; adjust?: 'forward' | 'raw' }
     if (query.tf && !['1D', '1W', '1M'].includes(query.tf)) {
       return reply.code(400).send({ error: `Unsupported timeframe: ${query.tf}` })
+    }
+    // 独立口径：周/月由日线聚合，先按 from/to 截日线再聚合会得到只剩部分交易日的半根柱（同一键的数值与全历史柱不同）
+    if (independent && (query.from || query.to) && (query.tf ?? '1D') !== '1D') {
+      return reply.code(400).send({ error: '独立行情的 from/to 只支持日线：周/月由日线聚合，按日期截取日线再聚合会产生只剩部分交易日的半根柱，与全历史口径不可比；请用 tf=1D 或省略 from/to。' })
     }
     if (query.adjust && !['forward', 'raw'].includes(query.adjust)) {
       return reply.code(400).send({ error: `Unsupported adjustment mode: ${query.adjust}` })
@@ -1092,22 +1296,34 @@ export async function registerApi(
     }
     const path = join(config.tdxRoot, 'vipdoc', parsed.market, 'lday', `${parsed.symbol}.day`)
     try {
-      const daily = await readDayFileRange(path, query.from, query.to)
+      const all = await readDayFileRange(path)
+      const daily = sliceDayRange(all, query.from, query.to)
+      // V14-PREVIEW-MERGE-01：独立预览与公式预览同一价格基准——都前复权，
+      // 基准日＝本机该品种最后一根日线（不新增显式基准日参数）；训练原始行情仍默认前复权，行为不变。
       const adjustmentMode = query.adjust ?? 'forward'
       let adjusted = daily
+      let adjustedFull = all
       if (adjustmentMode === 'forward') {
-        await ensureAdjustmentCache()
+        // 独立口径：权息缓存不可读（本机无 gbbq 等）不阻断，按库里已有事件复权；训练口径保持既有报错。
+        if (independent) await ensureAdjustmentCache().catch(() => undefined)
+        else await ensureAdjustmentCache()
         const baseDate = await readLastDayDate(path)
-        adjusted = applyForwardAdjustment(daily, loadAdjustmentEvents(database, parsed.market, parsed.code), baseDate ?? undefined)
+        const events = loadAdjustmentEvents(database, parsed.market, parsed.code)
+        adjusted = applyForwardAdjustment(daily, events, baseDate ?? undefined)
+        if (independent) adjustedFull = applyForwardAdjustment(all, events, baseDate ?? undefined)
       }
       const timeframe = query.tf ?? '1D'
+      const bars = aggregateBars(adjusted, timeframe)
+      // 独立口径的 totalBars 必须与返回序列同一复权口径下的全量根数（不得拿未复权全量对复权窗口）
+      const totalBars = independent ? aggregateBars(adjustedFull, timeframe).length : bars.length
       return {
         code: parsed.code,
         market: parsed.market,
         symbol: parsed.symbol,
         timeframe,
         adjustmentMode,
-        bars: aggregateBars(adjusted, timeframe),
+        bars,
+        ...(independent ? { independent: true, totalBars, returnedBars: bars.length, windowTruncated: bars.length < totalBars } : {}),
       }
     } catch (error) {
       const nodeError = error as NodeJS.ErrnoException
@@ -1402,8 +1618,11 @@ export async function registerApi(
     const id = Number(params.id)
     if (!Number.isInteger(id)) return reply.code(400).send({ error: 'id 必须是整数' })
     try {
-      const training = abandonTraining(database, id)
-      return { training, equityCurve: equityCurveOf(database, id) }
+      abandonTraining(database, id)
+      // P0（V14-ABANDON-FIX-01）：放弃与结算同形返回完整快照。只回 training 会逼前端把
+      // 「真实日 meta」合并进仍在随机平移空间的旧快照，录制的终末检查点遂成混合坐标系
+      // （导出校验必然报「成交事实晚于当前检查点」）；快照必须整体同源。
+      return { ...trainingSnapshot(database, id, config), equityCurve: equityCurveOf(database, id) }
     } catch (error) {
       if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.message })
       throw error

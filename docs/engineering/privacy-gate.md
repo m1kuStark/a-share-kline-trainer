@@ -36,9 +36,11 @@
 |---|---|---|---|
 | 忽略规则 | `.gitignore` | 防止将来误拷贝私有原件后静默入库 | 对**已跟踪**文件无效 |
 | 本机排除 | `.git/info/exclude`（不入库） | 本机第二道同规则闸 | 同上，且不随克隆分发 |
-| 推送前扫描 | `scripts/git/check-privacy.mjs` ＋ `.githooks/pre-push` | 按内容与路径拦截推送 | 依赖本机词表；词表缺失即失败 |
+| 推送前扫描 | `scripts/git/check-privacy.mjs` ＋ `.githooks/pre-push` | 按内容、路径与**变更路径**拦截推送 | 依赖本机词表；词表缺失即失败 |
 
-`check-privacy.mjs` 覆盖六类命中：路径黑名单（私有原件、语料、过程文件类别）、内容里的私有标识符、私有文稿/语料的 sha256 指纹、任意位置的 64 位十六进制指纹、本机用户名与本机绝对路径、非产品资源截图；并会**解码扫描** base64、gzip 与 ZIP 内部条目（见下节）。
+`check-privacy.mjs` 覆盖六类命中：路径黑名单（私有原件、语料、过程文件类别）、内容里的私有标识符、私有文稿/语料的 sha256 指纹、任意位置连续 ≥64 位的十六进制指纹、本机用户名与本机绝对路径、非产品资源截图；并会**解码扫描** base64、gzip 与 ZIP 内部条目（见下节）。
+
+推送前另跑**路径级增量检查**（与对象新旧无关，复活的老文件也拦）与**二进制内容扫描**；实现口径、漏检边界与 CI 接线见[扫描细则](privacy-gate-scanning.md)。
 
 ## 词表不入库
 
@@ -66,6 +68,7 @@
 node scripts/git/check-privacy.mjs                  # pre-push：从 stdin 读 ref 行
 node scripts/git/check-privacy.mjs --range A..B     # 扫描 B 相对 A 新增的对象
 node scripts/git/check-privacy.mjs --tree [REF]     # 扫描整棵树（默认 HEAD）
+node scripts/git/check-privacy.mjs --diff-paths A..B  # 只按路径规则检查「基线树 vs 目标树」的变更路径
 node scripts/git/check-privacy.mjs --files a b c    # 扫描磁盘上的指定文件
 ```
 

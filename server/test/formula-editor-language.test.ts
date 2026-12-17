@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   diagnosticsForSource,
+  failureDiagnostics,
   filterCompletions,
   formulaCompletionOptions,
   futureFunctionDiagnostics,
@@ -127,5 +128,19 @@ describe('formula editor language (M9-IDE-02)', () => {
       warnings: [],
     }, ['BACKSET'])
     expect(merged.map(item => item.severity)).toEqual(['error', 'warning'])
+  })
+})
+
+describe('预览失败行诊断', () => {
+  it('标整行而非单个字符，合并同一行的原因，跳过无效行号', () => {
+    const source = 'A:C;\n  B:OPEN;\n\nC:VOL;'
+    expect(failureDiagnostics(source, [{ line: 2, column: 4, text: '甲' }, { line: 2, text: '乙' }, { line: 3, text: '丙' }, { line: 6, text: '越界' }])).toEqual([
+      { from: 5, to: 14, severity: 'error', message: '甲；乙' }, { from: 15, to: 16, severity: 'error', message: '丙' },
+    ])
+  })
+  it('换行和文末的退化区间不越界', () => {
+    expect(failureDiagnostics('A;\r\nB;', [{ line: 2, text: '甲' }])[0]).toMatchObject({ from: 4, to: 6 })
+    expect(failureDiagnostics('A;\n', [{ line: 2, text: '甲' }])[0]).toMatchObject({ from: 2, to: 3 })
+    expect(failureDiagnostics('', [])).toEqual([])
   })
 })

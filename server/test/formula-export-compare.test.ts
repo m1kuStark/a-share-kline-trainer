@@ -6,7 +6,7 @@ import { parseScreenExport, compareScreenExport, decodeScreenExport } from '../.
 import { loadPrivateCorpus, privateCorpusConfigPath } from './support/privateCorpus'
 
 const source='X:C; Y:REF(C,1); STICKLINE(C>10,C,O,1,0);'
-const draft={ name:'示例', source, dialect:'tdx-a-share-v1' as const, parameters:[] }
+const draft={ name:'示例', source, parameters:[] }
 const basis={ code:'600519', period:'1D', adjustment:'forward', seed:'2025-03-12', nativeParameters:'无', digits:'2', flagMode:'stickline', confirmed:true }
 const header='时间\t开盘\t最高\t最低\t收盘\t成交量\t他式.X\t示例.X\t示例.Y\t示例.'
 const table=(x='10.20',y='',flag='1.00')=>`贵州茅台 (600519)\r\n${header}\t\r\n2025/03/12\t10\t11\t9\t10\t300\t44.00\t10.00\t${y}\t0.00\t\r\n2025/03/13\t10\t11\t9\t10.2\t400\t55.00\t${x}\t10.00\t${flag}\t\r\n#数据来源:通达信\r\n`
@@ -27,7 +27,7 @@ it('rejects unverified basis before comparison and checks native parameters agai
   for(const edit of [{code:'000001'},{period:'1W'},{adjustment:''},{seed:'2025-03-11'},{nativeParameters:''},{nativeParameters:'N=2'},{digits:''},{digits:'3'},{confirmed:false}]) expect(()=>run(table(),{...basis,...edit})).toThrow()
   const spec={...draft,source:'X:C; Y:REF(C,N); STICKLINE(C>10,C,O,1,0);',parameters:[{name:'N',min:1,max:3,defaultValue:2,trial:1}]}; const raw=parseScreenExport(table());
   expect(()=>compareScreenExport(raw,spec,{...basis,nativeParameters:'N=2'})).toThrow(/参数/)
-  expect(compareScreenExport(raw,spec,{...basis,nativeParameters:'n=1'}).first).toBeNull(); expect(()=>compareScreenExport(raw,{...draft,dialect:'trainer-legacy'},basis)).toThrow(/通达信/)
+  expect(compareScreenExport(raw,spec,{...basis,nativeParameters:'n=1'}).first).toBeNull()
 })
 it('rejects corrupt dates, missing market inputs, and misleading anonymous conditions',()=>{
   for(const text of [table().replace('2025/03/13','2025/03/12'),table().replace('2025/03/13','2025/02/30'),table().replace('2025/03/13','坏日期'),table().replace('\t9\t10.2\t400','\t\t10.2\t400'),table().replace('10.20\t10.00','?\t10.00'),table().replace('10.20\t10.00','10.20')]) expect(()=>run(text)).toThrow()
@@ -79,6 +79,12 @@ function proofTable(code:string, columns:string[], printed:string[][]) {
     ...printed.map((values,i)=>[`2025/03/${12+i}`,10,15,9,10+i,300+i,...values].join('\t')), '#数据来源:通达信'].join('\n'))
 }
 const proofDraft=(src:string)=>({...draft,name:'证据',source:src})
+it('compares a draft without a dialect using the native daily PERIOD code',()=>{
+  const file=proofTable('600519',['周期'],[['5.00']])
+  const result=compareScreenExport(file,proofDraft('周期:PERIOD;'),{...basis,flagMode:'none'})
+  expect(result.series).toEqual([[5]])
+  expect(result.first).toBeNull()
+})
 it('uses only the confirmed venue and export code for identity-dependent output',()=>{
   const d=proofDraft('型:FINANCE(3);创业:型=3;'), b={...basis,flagMode:'none'}
   for(const [code,market,value] of [['000001','sz',1],['600036','sh',1],['920002','bj',2],['300750','sz',3],['688981','sh',4]] as const){
@@ -113,6 +119,13 @@ it('classifies each named column without promoting empty pairs or a neighbouring
     {name:'零',status:'within-precision',finitePairs:3,emptyPairs:0,numericDifferences:0,missingDifferences:0,firstIndex:null}]);
   expect(r.effectiveParameters).toEqual([{name:'N',value:4}]);expect(r.matchingBars).toBe(2)
   const withoutTrial={...d,parameters:[{...d.parameters[0],defaultValue:4,trial:undefined}]};expect(compareScreenExport(f,withoutTrial,{...basis,code:'600036',nativeParameters:'N=4',flagMode:'none'}).effectiveParameters).toEqual([{name:'N',value:4}]);
+})
+
+it('counts fixed-position drawings as drawing calls when matching anonymous condition columns',()=>{
+  const fixed={...draft,source:source+"DRAWTEXT_FIX(ISLASTBAR,0,0,0,'T'); DRAWNUMBER_FIX(ISLASTBAR,0,0.5,0,C);"}
+  expect(()=>run(table(),basis,fixed)).toThrow(/条件/)
+  const unmapped=run(table(),{...basis,flagMode:'none'},fixed)
+  expect(unmapped.first).toBeNull();expect(unmapped.conditions).toBeNull()
 })
 
 it('compares the exact binary draft value against closed decimal print bounds',()=>{

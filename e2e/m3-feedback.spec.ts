@@ -1,5 +1,5 @@
 import { evidencePath } from './runtime'
-import { startTrainingFromForm, settleThroughConfirmation } from './training-flow'
+import { startTrainingFromForm, settleThroughConfirmation, openDrawingPanel } from './training-flow'
 import { test, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
@@ -21,6 +21,7 @@ await page.locator(".suggestions button").first().click()
   await page.locator('input[type="date"]').fill('2026-09-01')
   await startTrainingFromForm(page)
   await expect(page.locator('.drawing-save-status')).toHaveText('已保存')
+  await openDrawingPanel(page)
   await page.getByRole('combobox', { name: '吸附', exact: true }).selectOption('normal')
 }
 const favorites = (page: Page) => page.locator('.favorite-tools [data-tool-name]').evaluateAll(elements => elements.map(element => element.getAttribute('data-tool-name')))

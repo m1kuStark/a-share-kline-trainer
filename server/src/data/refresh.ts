@@ -7,7 +7,7 @@
 // 任务状态只在内存，服务重启自然回到 idle，绝不从库里恢复出 running。
 
 import { randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AppConfig } from '../config.js'
 import { applyCatalogChanges, scanCatalogChanges, type CatalogChanges } from '../tdx/catalog.js'
@@ -74,6 +74,8 @@ export interface DataStatusPayload {
 }
 
 export interface CreateRefreshCoordinatorOptions {
+  /** 目录整批落库后，通知搜索端作废发布前的缓存和在途扫描。 */
+  onCatalogPublished?: () => void
   /** 测试可注入极短超时；默认 REFRESH_TIMEOUT_MS */
   timeoutMs?: number
   /** 测试注入：替换默认 TDX 来源（包装真实扫描、在扫描后变更夹具） */
@@ -130,7 +132,17 @@ export function createDataRefreshCoordinator(
   // 数据代际：热切换数据根后递增，旧根扫描的迟到写入与旧状态一并作废。
   let dataGeneration = 0
   // 切换数据根后、新任务成功发布前的状态保护：旧 refresh log 已不代表当前根。
-  let statusInvalidated = false
+  // 日线快照与成功日志同事务整批替换，所有路径来自同一根目录。启动只查一条，
+  // 兼容旧库，不复制目录、不重扫磁盘，也不把 A 的截止日带到首扫中断的 B。
+  function differentSavedMarket(): boolean {
+    if (!config.desktopTdx && !config.tdxHotSwitch) return false
+    const row = database.prepare('SELECT path FROM data_file_state LIMIT 1').get() as { path: string } | undefined
+    if (!row) return false
+    return !config.tdxRoot || relative(join(config.tdxRoot, 'vipdoc'), dirname(dirname(dirname(row.path)))) !== ''
+  }
+  let statusInvalidated = differentSavedMarket()
+  // 换源后至首次成功之间，不能复用上个目录的日志，但要能解释本轮扫描失败。
+  let firstScanError: RefreshLogEntry | null = null
   // SETUP-DRAIN-01：在途刷新任务完整生命周期（含 202 返回后的 watchdog/catch/finally 写库）
   // 的可观测 Promise；排空控制器据此等待真实完成。running 置 null 不等于任务结束。
   const inFlightTaskPromises = new Set<Promise<void>>()
@@ -157,6 +169,7 @@ export function createDataRefreshCoordinator(
       lastState = state as Exclude<RefreshState, 'running'>
       // 新数据根的首个完整批次成功后，状态才重新以当前根为准；失败则继续保护态。
       if (state !== 'failed') statusInvalidated = false
+      firstScanError = statusInvalidated ? entry : null
     }
   }
 
@@ -166,6 +179,7 @@ export function createDataRefreshCoordinator(
     running = null
     lastState = 'idle'
     statusInvalidated = true
+    firstScanError = null
   }
 
   function entryToLastResult(entry: RefreshLogEntry): NonNullable<DataStatusPayload['lastResult']> {
@@ -268,6 +282,7 @@ export function createDataRefreshCoordinator(
         database.exec('ROLLBACK')
         throw error
       }
+      if (catalogChanges) options.onCatalogPublished?.()
       // DATA-03：主库整批提交成功后记录市场版本（迁移时首版即基线；内容指纹差异在保护库分层记账）。
       // 记录失败＝任务失败：行情已更新但版本未记账，下次扫描将以最近成功版本做内容校验（跨批可验），
       // 明确报错而非静默放弃。
@@ -339,7 +354,7 @@ export function createDataRefreshCoordinator(
     const selection = await selectSource(tdxSource)
     // 切换数据根后旧日志属于上一份行情目录，不能继续驱动 lastResult/新鲜度。
     const log = statusInvalidated
-      ? { last: null, lastSuccess: null }
+      ? { last: firstScanError, lastSuccess: null }
       : loadRefreshLog(database)
     const { last, lastSuccess } = log
     const state: RefreshState = running ? 'running' : lastState
@@ -354,7 +369,7 @@ export function createDataRefreshCoordinator(
       reason = '未检测到可用数据源：通达信数据目录不可用，且未配置在线数据源'
     } else if (statusInvalidated) {
       needsUpdate = true
-      reason = '已切换数据目录，请更新日线以建立新的数据基线'
+      reason = firstScanError?.message ?? '已切换数据目录，请更新日线以建立新的数据基线'
     } else if (lastSuccess?.sourceMaxDate == null) {
       needsUpdate = true
       reason = '尚未完成首次数据扫描，建议执行一次“更新日线”'
@@ -430,6 +445,10 @@ export function createDataRefreshCoordinator(
   return {
     start,
     getStatus,
+    async close() {
+      await Promise.allSettled(inFlightTaskPromises)
+      if (options.historyStore === undefined) historyStore?.close()
+    },
     /** 数据根热切换：旧任务与新状态不得再发布。 */
     invalidate,
     /** 当前在途刷新任务的完整 Promise 快照（SETUP-DRAIN-01 排空观测用） */

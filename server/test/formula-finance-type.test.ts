@@ -18,13 +18,24 @@ function options(code:string, market?:string): FormulaEvaluationOptions {
 }
 function read(src:string, opt:FormulaEvaluationOptions) { return engine.evaluate(src,bars,opt).outputs.map(o=>o.data) }
 const repeated = (n:number) => bars.map(()=>n)
+/**
+ * V14-FORMULA-CTX-01：身份无法核实（FINANCE(3)）改为按行留空——不再整条报错。
+ * 仍须守住三件事：不得出任何品种类型值（留空，不得出现假值）、依赖报告仍如实列出该缺项、
+ * 诊断原因不得泄露证券代码/名称。
+ */
 function denied(src:string, opt:FormulaEvaluationOptions, origin='root') {
-  let error:unknown
-  try {read(src,opt)} catch(e) {error=e}
-  expect(error).toBeInstanceOf(Error)
-  const report = engine.inspectDependencies(src,opt,error,bars.at(-1))
-  expect(report.firstMissing).toBe('FINANCE(3)')
+  const result = engine.evaluate(src,bars,opt)
+  expect(result.outputs.flatMap(output=>output.data).every(value=>Number.isNaN(value)),'身份无法核实时不得出任何品种类型值').toBe(true)
+  const report = engine.inspectDependencies(src,opt,undefined,bars.at(-1))
+  expect(report.firstMissing).toBeNull()
   expect(report.items).toContainEqual(expect.objectContaining({field:'FINANCE(3)',origin,state:'unavailable'}))
+  const diagnostics = result.unsupported ?? []
+  expect(diagnostics.some(item=>item.kind==='runtime'),'身份无法核实必须按行标出').toBe(true)
+  // 隐藏身份时（遮蔽/回放/无上下文）诊断原因不得泄露证券代码/名称；
+  // 身份由调用方明确提供时，引擎回显调用方自己给的代码前缀不构成身份泄露。
+  const hidden = opt.contextMode === 'masked' || opt.contextMode === 'replay' || !opt.stockContext
+  const code = opt.stockContext?.code
+  if (hidden && code) for (const item of diagnostics) expect(item.reason).not.toContain(code)
 }
 
 describe('FINANCE(3) instrument and dialect contract', () => {
@@ -83,10 +94,12 @@ describe('FINANCE(3) instrument and dialect contract', () => {
       expect(await get('sh000001')).toMatchObject({code:'000001',market:'sh',name:'000001'})
       expect((await get('000001')).market).toBeUndefined()
       expect((await evalCode('sz000001',"P:CLOSE; K:FINANCE(3); N:NAMELIKE('SZ');")).outputs.map((o:{data:number[]})=>o.data)).toEqual([[10.25],[1],[1]])
-      for(const symbol of ['sh000001','000001']) {const r=await evalCode(symbol,'K:FINANCE(3);');expect(r.ok).toBe(false);expect(r.dependencies).toMatchObject({firstMissing:'FINANCE(3)',items:[{field:'FINANCE(3)',state:'unavailable'}]})}
+      // V14-FORMULA-CTX-01：身份无法核实改为按行留空：响应成功，但该行必须留空；依赖报告仍如实列出该缺项。
+      for(const symbol of ['sh000001','000001']) {const r=await evalCode(symbol,'K:FINANCE(3);');expect(r.ok).toBe(true);expect(r.outputs[0].data).toEqual([null]);expect(r.dependencies).toMatchObject({firstMissing:null,items:[{field:'FINANCE(3)',state:'unavailable'}]})}
       expect((await evalCode('sh000001','P:CLOSE;')).outputs[0].data).toEqual([2150])
       // Do not borrow Shenzhen's name for a Shanghai index which has no name source here.
-      expect((await evalCode('sh000001',"N:NAMELIKE('SZ');")).dependencies.firstMissing).toBe('NAMELIKE')
+      // V14-FORMULA-CTX-01：取不到名称改为按行留空 → 没有首缺；但不得借用深市名称（必须留空，不得出 1）。
+      const namelike=await evalCode('sh000001',"N:NAMELIKE('SZ');");expect(namelike.dependencies.firstMissing).toBeNull();expect(namelike.outputs[0].data).toEqual([null])
     } finally {await app.close();db.close();await rm(root,{recursive:true,force:true})}
   })
 })

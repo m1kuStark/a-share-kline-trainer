@@ -12,6 +12,7 @@
 | [compactTypes](compactTypes.ts) / [compactCodec](compactCodec.ts) | 现行页面使用v2紧凑记录，保留v1导入兼容；行情/图形版本和轻量引用见[实现](compact-codec.md) |
 | [compactValidation](compactValidation.ts) | v2引用/历史截止/还原集合预算；[校验说明](compact-validation.md) |
 | [compactStorage](compactStorage.ts) | v2增量事务、revision冲突和旧sessions保留；[存储说明](compact-storage.md) |
+| [repair](repair.ts) | 坏录像修复：只丢弃坐标系冲突的末尾检查点、清理悬空事件引用、打 repaired 标记；修完仍不合规就如实报不可修 |
 | [recordingFile](recordingFile.ts) | JSON/gzip读写、旧版迁移、流式解压取消；[文件说明](recording-file.md) |
 | [recordingRepository](recordingRepository.ts) / [recordingLease](recordingLease.ts) | 按安装实例命名空间选择本机库，合并本机/导入索引，提供导入、回放、单条删除和按来源清理；跨标签单写者管理 |
 | [importedStorage](importedStorage.ts) / [libraryTypes](libraryTypes.ts) | 独立导入库与来源摘要；新导入 ID、原会话 ID、文件名与导入时间 |
@@ -21,6 +22,8 @@
 `listRecordingLibrary()` 返回带 `source: 'local' | 'imported'` 的摘要。`loadLibraryRecording()` 按来源读取并重新校验；`removeLibraryRecordings()` 和 `clearRecordingSource()` 支持单条或按来源清理。删除本机录像会检查当前训练和 `recordingLease`，活动或被其他标签页写入的录像返回失败原因并保留原数据。当前命名空间内的旧 v1 录像仍由 `loadLocalRecording()` 按需迁移，迁移成功前保留旧条目；未隔离的公共库不自动迁入新实例，也不删除。
 
 图表只捕获实际已加载且训练可见的数据。训练推进后的账户结果与图表加载是两个独立操作；交易成功后图表加载失败不能改写成交结论。加载期间的账户检查点允许chart=null，不能给新账户配旧周期或旧复权基准的行情。
+
+检查点在 **capture 期**就按导出同一口径校验：成交事实不得晚于检查点当前日（同日开盘检查点不得含收盘成交）。随机训练结束态若把真实日元信息拼进平移日成交，会在采集处直接失败（`checkpoint.training.trades[n]`），不再先落盘、等导出才报 `checkpoints[n].training.tradeRefs[m]`。
 
 初始化完成前锁住业务和绘图入口；初始化失败显示原因与重试。持久化失败不冒充成功。导出等待已记录数据保存，导入由独立回放页消费，不调用交易API。
 

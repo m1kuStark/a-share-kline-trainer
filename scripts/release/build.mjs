@@ -282,6 +282,8 @@ export function classifyStagedPath(relPath) {
   if (segments[0] === 'docs') return 'docs'
   if (segments[0] === 'third-party') return 'third-party'
   if (segments[0] === 'web' && segments[1] === 'dist') return 'web'
+  // The only ESM runtime emitted by scripts/build/formula-engine-bundle.mjs.
+  if (normalized === 'server/dist/formulas/engine-bundle/index.mjs') return 'server'
   if (segments[0] === 'server' && segments[1] === 'dist') {
     const file = segments[segments.length - 1]
     return segments.length > 2 && file.endsWith('.js') ? 'server' : null

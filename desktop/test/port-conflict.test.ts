@@ -107,11 +107,33 @@ describe('DESKTOP-PORT-CONFLICT-FOREIGN-AUTOPICK：非训练器占用自动换�
     const deps = makeDeps({ bindResults: busy })
     const plan = await resolvePortPlan(8787, { ...deps, fallbackAttempts: 3 })
     expect(plan).toEqual({ action: 'start', port: 8790, fallback: { from: 8787, reason: 'occupied' } })
-    // 3 次尝试全忙 → quit，且原因可读（含起始端口）
+    // 3 次尝试全忙且拿不到临时端口 → quit，且原因可读（含起始端口）
     const exhausted = makeDeps({ bindResults: bindBusy() })
-    const quitPlan = await resolvePortPlan(9000, { ...exhausted, fallbackAttempts: 3 })
+    const quitPlan = await resolvePortPlan(9000, { ...exhausted, fallbackAttempts: 3, pickEphemeralPort: async () => null })
     expect(quitPlan).toMatchObject({ action: 'quit' })
     expect((quitPlan as { reason: string }).reason).toContain('9000')
+  })
+
+  it('DESKTOP-PORT-CONFLICT-FOREIGN-AUTOPICK: a reserved 200-port window falls back to the OS-assigned port', async () => {
+    const deps = makeDeps({ bindResults: bindBusy('EACCES') })
+    const plan = await resolvePortPlan(8787, {
+      ...deps,
+      pickEphemeralPort: async () => {
+        expect(deps.boundPorts).toEqual(Array.from({ length: 201 }, (_, offset) => 8787 + offset))
+        return 51234
+      },
+    })
+    expect(plan).toEqual({ action: 'start', port: 51234, fallback: { from: 8787, reason: 'reserved' } })
+  })
+
+  it('DESKTOP-PORT-CONFLICT-FOREIGN-AUTOPICK: no nearby or OS-assigned port quits with config recovery instructions', async () => {
+    const deps = makeDeps({ bindResults: bindBusy() })
+    const plan = await resolvePortPlan(8787, { ...deps, pickEphemeralPort: async () => null })
+    expect(plan.action).toBe('quit')
+    if (plan.action === 'quit') {
+      expect(plan.reason).toContain('set "port" in trainer.config.json to a free port and restart')
+      expect(plan.reason).toContain('请在 trainer.config.json')
+    }
   })
 
   it('DESKTOP-PORT-CONFLICT-FOREIGN-AUTOPICK: the default budget scans past a fully blocked 40-port window', async () => {

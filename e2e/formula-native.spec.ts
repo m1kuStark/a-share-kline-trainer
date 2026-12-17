@@ -1,0 +1,77 @@
+import { expect, test, type Page } from '@playwright/test'
+import { evidencePath } from './runtime'
+import { choosePaneIndicator, closeStudio, openIndependentPreview, openStudio } from './support/formula-studio'
+
+const name = 'P2_TEST_DIAGNOSTICS'
+const source = 'C:=2;\n尾值:REFX(C,1);\n标记:MISSING;\n比值:C/0;\n均线:MA(C,5);'
+async function reset(page: Page) {
+  const { training } = await (await page.request.get('/api/trainings/active')).json()
+  if (training) expect((await page.request.post(`/api/trainings/${training.id}/abandon`)).ok()).toBe(true)
+  for (const row of (await (await page.request.get('/api/formulas')).json()).formulas) {
+    if (row.name === name) expect((await page.request.delete(`/api/formulas/${row.id}`)).status()).toBe(204)
+  }
+}
+test.beforeEach(({ page }) => reset(page))
+test.afterEach(({ page }) => reset(page))
+for (const theme of ['light', 'dark']) test(`公式问题可定位、试算与挂图保留原因 ${theme}`, async ({ page }) => {
+  await page.setViewportSize(theme === 'light' ? { width: 1366, height: 768 } : { width: 1600, height: 1000 })
+  const capture = (step: string) => page.screenshot({ path: evidencePath(`p2-${theme}-${step}.png`), animations: 'disabled' })
+  await page.goto('/')
+  const toggle = page.locator('.theme-toggle')
+  const label = theme === 'light' ? '切换到深色主题' : '切换到浅色主题'
+  if (await toggle.getAttribute('aria-label') !== label) await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-label', label)
+  const studio = await openStudio(page)
+  await studio.getByRole('button', { name: '+ 副图', exact: true }).click()
+  await studio.getByLabel('公式源码', { exact: true }).press('Control+a')
+  await page.keyboard.insertText(source)
+  await studio.getByRole('button', { name: '校验', exact: true }).click()
+  const inspector = studio.getByRole('region', { name: '按级别检查' })
+  await expect(inspector.getByRole('button').filter({ hasText: '同名' })).toBeVisible()
+  await inspector.getByRole('button').filter({ hasText: '未来函数' }).click()
+  await expect(studio.locator('.cm-locate-flash')).toHaveText('尾值:REFX(C,1);')
+  const win = await openIndependentPreview(page, studio, '600519')
+  await expect(win.locator('.preview-window-unsupported')).toContainText('MISSING')
+  await expect(win.locator('.preview-window-unsupported')).toContainText('第 4 行')
+  await expect(win.locator('.preview-window-unsupported')).toContainText('除数')
+  await capture('preview')
+  await win.getByRole('button', { name: '关闭预览' }).click()
+  for (const level of ['错误','警告','信息']) await expect(inspector.getByRole('heading', { name: new RegExp(level) })).toBeVisible()
+  await inspector.getByRole('button').filter({ hasText: 'MISSING' }).click()
+  await expect(studio.locator('.cm-locate-flash')).toHaveText('标记:MISSING;')
+  await expect(studio).not.toContainText(/口径|方言|dialect|native-ir|StockContext|options\./i)
+  expect(await inspector.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await capture('studio')
+  await closeStudio(page)
+  expect((await page.request.post('/api/formulas', { data: { name, source, placement: 'sub', enabled: true } })).status()).toBe(201)
+  expect((await page.request.post('/api/trainings', { data: { code: '600519', tier: '1Y', start_date: '2025-01-02', initial_cash: 1_000_000 } })).status()).toBe(201)
+  await page.reload()
+  await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()
+  await choosePaneIndicator(page, '副图 1', name)
+  await expect(page.locator('.formula-chart-status')).toContainText('除数')
+  await page.getByRole('button', { name: /副图 1 · .*行/ }).click()
+  const details = page.getByRole('dialog', { name: /副图 1 · .*行/ })
+  await expect(details).toContainText('第 3 行')
+  await expect(details).toContainText('除数')
+  await expect(details).not.toContainText(/口径|方言|dialect|native-ir/i)
+  await capture('chart')
+})
+
+test('检查器列出多个语法错误，点击第二条可定位，修改后清除', async ({ page }) => {
+  await page.goto('/')
+  const studio = await openStudio(page)
+  await studio.getByRole('button', { name: '+ 副图', exact: true }).click()
+  const editor = studio.getByLabel('公式源码', { exact: true })
+  const check = studio.getByRole('button', { name: '校验', exact: true })
+  await editor.press('Control+a')
+  await page.keyboard.insertText('A:MA(C,;\nB:IF(C,1,;')
+  await check.click()
+  const inspector = studio.getByRole('region', { name: '按级别检查' })
+  await expect(inspector.getByRole('heading', { name: /错误.*2/ })).toBeVisible()
+  await inspector.getByRole('button').filter({ hasText: '第 2 行' }).click()
+  await expect(studio.locator('.cm-locate-flash')).toHaveText('B:IF(C,1,;')
+  await editor.press('Control+a')
+  await page.keyboard.insertText('A:MA(C,5);\nB:IF(C,1,0);')
+  await check.click()
+  await expect(inspector).toHaveCount(0)
+})

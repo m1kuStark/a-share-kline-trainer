@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { buildPlotRows, paintFormulaRows, plotColor, plotLayers, type PaintPoint } from '../formulaPlot'
+import { buildPlotRows, paintFormulaRows, plotLayers, plotOutputColors, type PaintPoint } from '../formulaPlot'
 import type { PreviewResult, StudioBar } from '../formulaStudio'
-import { builtinLineStyles, theme } from '../theme'
+import { builtinLineStyles, chartPalette, theme, tokens } from '../theme'
 const props = defineProps<{ result:Pick<PreviewResult,'outputs'|'bars'|'drawings'>|null; tail?:readonly StudioBar[]; placement?:'main'|'sub'; hideDates?:boolean; cursorIndex?:number; marketLabel?:string }>()
 const root=ref<HTMLElement|null>(null), base=ref<HTMLCanvasElement|null>(null), draft=ref<HTMLCanvasElement|null>(null)
 const studio=computed(()=>props.tail!==undefined), overlay=computed(()=>studio.value && props.placement==='main')
@@ -20,8 +20,12 @@ const range=computed(()=>{
   for(const layer of layers.value) for(const row of layer.rows.values()) if(row.lo!==null&&row.hi!==null){lo=Math.min(lo,row.lo);hi=Math.max(hi,row.hi)}
   return {lo,hi}
 })
-const legend=computed(()=>props.result?.outputs.map((o,i)=>({name:o.name,hidden:o.style?.hidden,color:plotColor(o.style,i),
-  value:(studio.value?o.data[cursor.value]:o.data.at(-1))?.toFixed(3)??'—'}))??[])
+// 旧图例：取色与参数图例同源（plotOutputColors）——柱型画法在画布上逐根按涨跌色着色，图例同样给涨跌二色
+const legend=computed(()=>props.result?.outputs.map((o,i)=>{
+  const painted=plotOutputColors(o.style,i)
+  return {name:o.name,hidden:o.style?.hidden,color:painted.color,directionColors:painted.directionColors,
+  value:(studio.value?o.data[cursor.value]:o.data.at(-1))?.toFixed(3)??'—'}
+})??[])
 const draftLabel=computed(()=>legend.value.length?'公式预览曲线：'+legend.value.map(l=>l.name).join('、'):'公式预览图元')
 const margin=16
 function spacing(w:number,n:number){return (w-2*margin)/Math.max(1,n)}
@@ -43,7 +47,8 @@ function paint(){
     priceBottom=Math.round(h*.49)
     const css=getComputedStyle(base.value!),text=css.getPropertyValue('--text-secondary').trim()||'#748089',grid=css.getPropertyValue('--surface-border').trim()||'#888'
     const background=css.getPropertyValue('--surface-background').trim()||'#fff'
-    const up=theme.value==='dark'?'#f36c6c':'#c43a42',down=theme.value==='dark'?'#37b894':'#087e60'
+    // 涨跌色取主题令牌：预览与主图同源，任何预设与逐项自定义下都一致（不再按深浅写死两套色）
+    const palette=chartPalette(theme.value),up=palette.up,down=palette.down
     const line=(x:number,y:number,x2:number,y2:number,color:string)=>{ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke()}
     const label=(s:string,y:number)=>{ctx.font='12px system-ui,sans-serif';ctx.fillStyle=text;ctx.fillText(s,margin,y)}
     const priceLo=Math.min(...tail.map(p=>p.bar.low),overlay.value?range.value.lo:Infinity),priceHi=Math.max(...tail.map(p=>p.bar.high),overlay.value?range.value.hi:-Infinity)
@@ -77,7 +82,7 @@ function paint(){
   }finally{ctx.restore()}
 }
 onMounted(()=>{resize=new ResizeObserver(paint);if(root.value) resize.observe(root.value);paint()})
-watch([layers,()=>props.tail,theme,overlay,base,draft],paint,{flush:'post'});onUnmounted(()=>resize?.disconnect())
+watch([layers,()=>props.tail,theme,tokens,overlay,base,draft],paint,{flush:'post'});onUnmounted(()=>resize?.disconnect())
 </script>
 <template>
   <div ref="root" class="plot-stack">
@@ -98,7 +103,7 @@ watch([layers,()=>props.tail,theme,overlay,base,draft],paint,{flush:'post'});onU
       <div class="numbers"><span v-for="[label,val] in [['开',active.bar.open],['高',active.bar.high],['低',active.bar.low],['收',active.bar.close]]" :key="label">{{ label }} <b>{{ Number(val).toFixed(2) }}</b></span><span>量 <b>{{ active.bar.volume }}</b> 股</span></div>
       <div class="numbers reference"><span>参考 MACD</span><span v-for="k in (['dif','dea','macd'] as const)" :key="k">{{ k.toUpperCase() }} <b>{{ active.macd[k].toFixed(3) }}</b></span></div>
     </div>
-    <div v-if="result && legend.length" class="legend"><strong v-if="studio">草稿</strong><span v-for="l in legend" :key="l.name"><i :style="{background:l.color}" />{{ l.name }}（{{ l.value }}）<small v-if="l.hidden">仅图例</small></span></div>
+    <div v-if="result && legend.length" class="legend"><strong v-if="studio">草稿</strong><span v-for="l in legend" :key="l.name"><i :style="l.directionColors ? {background:'linear-gradient(90deg, '+l.directionColors[0]+' 50%, '+l.directionColors[1]+' 50%)'} : {background:l.color}" />{{ l.name }}（{{ l.value }}）<small v-if="l.hidden">仅图例</small></span></div>
     <p v-if="result && !Number.isFinite(range.lo)" class="settings-section-note">此窗口没有可绘制的值；请检查历史长度、触发条件或 NODRAW。</p>
   </div>
 </template>

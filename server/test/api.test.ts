@@ -373,16 +373,24 @@ async function createLifecycleApp(spy: ControllerSpy, options: { now?: () => num
     app,
     database,
     setClock: (next: () => number) => { clock = next },
-    async createSession(): Promise<{ sessionId: string, exitToken: string }> {
-      // PORT-GHOST-SESSION-QUIT：本 helper 代表 v1.3.0 客户端——注册时携带 clientProtocol
+    async createSession(options: { windowKey?: string, instanceId?: string; leaseHeld?: boolean; reclaimWindowKey?: string } = {}): Promise<{ sessionId: string, exitToken: string; windowKey?: string }> {
+      // PORT-GHOST-SESSION-QUIT：本 helper 代表当前代际客户端——注册时携带 clientProtocol
       // （与 web/src/api.ts createLifecycleSession 同口径）；v1.2.7 旧页面不带该字段（repro 实证）。
+      // EXIT-SESSION-RACE-01：默认每次登记用独立窗口键（不同窗口）；传 windowKey 可测同窗口幂等。
+      // 默认持租约（leaseHeld=true）：真实客户端同一窗口刷新后仍持有该窗口键的独占租约。
       const response = await app.inject({
         method: 'POST', url: '/api/lifecycle/session', headers: EXIT_HOST,
-        payload: { clientProtocol: 2 },
+        payload: {
+          clientProtocol: 3,
+          windowKey: options.windowKey ?? `window-${Math.random().toString(36).slice(2)}`,
+          instanceId: options.instanceId ?? `instance-${Math.random().toString(36).slice(2)}`,
+          leaseHeld: options.leaseHeld ?? true,
+          ...(options.reclaimWindowKey ? { reclaimWindowKey: options.reclaimWindowKey } : {}),
+        },
       })
       expect(response.statusCode).toBe(200)
-      const body = response.json() as { sessionId: string, exitToken: string }
-      return { sessionId: body.sessionId, exitToken: body.exitToken }
+      const body = response.json() as { sessionId: string, exitToken: string; windowKey?: string }
+      return { sessionId: body.sessionId, exitToken: body.exitToken, windowKey: body.windowKey }
     },
   }
 }
@@ -496,6 +504,262 @@ describe('lifecycle exit protocol (REL-LAUNCH-UX-01)', () => {
       await new Promise(resolve => setTimeout(resolve, 20))
       expect(spy.prepareCalls).toHaveLength(2)
       expect(spy.shutdownCalls).toBe(1)
+    } finally { await app.close() }
+  })
+
+  it('EXIT-SESSION-RACE-01: the same window re-registering returns one session, so a refresh during registration leaves no ghost member', async () => {
+    const spy = makeControllerSpy()
+    const { app, createSession } = await createLifecycleApp(spy)
+    try {
+      // 同一窗口的两次登记（刷新竞态：旧文档已登记但没收到回包）
+      const first = await createSession({ windowKey: 'window-a', instanceId: 'instance-1' })
+      const second = await createSession({ windowKey: 'window-a', instanceId: 'instance-2' })
+      // 幂等：同一窗口复用同一会话 ID，不多出一个"幽灵页面"
+      expect(second.sessionId).toBe(first.sessionId)
+      // 令牌换发：旧文档手里的令牌随即失效（权限不随幂等键共享）
+      expect(second.exitToken).not.toBe(first.exitToken)
+
+      // 不同窗口仍是两个独立会话：多窗口退出协调语义不被幂等键破坏
+      const other = await createSession({ windowKey: 'window-b', instanceId: 'instance-3' })
+      expect(other.sessionId).not.toBe(first.sessionId)
+
+      // 从新实例发起退出：只剩另一个真实窗口这一个待确认成员。
+      // 修复前这里会是 remaining 2（同一窗口的旧会话成了幽灵页面）。
+      const exit = await app.inject({
+        method: 'POST', url: '/api/lifecycle/exit', headers: EXIT_HOST,
+        payload: { sessionId: second.sessionId, exitToken: second.exitToken },
+      })
+      expect(exit.json()).toMatchObject({ phase: 'awaiting', remaining: 1 })
+
+      // 另一个窗口确认后即排空停止：没有第三个成员在等
+      const pending = (await app.inject({
+        method: 'POST', url: '/api/lifecycle/heartbeat', headers: EXIT_HOST,
+        payload: { sessionId: other.sessionId, exitToken: other.exitToken },
+      })).json().pendingExit as { requestId: string }
+      const confirm = await app.inject({
+        method: 'POST', url: '/api/lifecycle/confirm', headers: EXIT_HOST,
+        payload: { sessionId: other.sessionId, exitToken: other.exitToken, requestId: pending.requestId },
+      })
+      expect(confirm.json().phase).toBe('draining')
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(spy.shutdownCalls).toBe(1)
+    } finally { await app.close() }
+  })
+
+  it('EXIT-SESSION-RACE-01: unload release only marks the session its own instance still holds', async () => {
+    const spy = makeControllerSpy()
+    const { app, createSession } = await createLifecycleApp(spy)
+    try {
+      const first = await createSession({ windowKey: 'window-a', instanceId: 'instance-1' })
+      // 刷新后的新文档接管同一窗口（同一会话 ID，令牌换发）
+      const second = await createSession({ windowKey: 'window-a', instanceId: 'instance-2' })
+      expect(second.sessionId).toBe(first.sessionId)
+
+      // 旧文档迟到的注销：会话已由新实例接管 → 不动会话
+      const stale = await app.inject({
+        method: 'POST', url: '/api/lifecycle/unregister', headers: EXIT_HOST,
+        payload: { clientProtocol: 3, sessionId: first.sessionId, exitToken: first.exitToken, windowKey: 'window-a', instanceId: 'instance-1' },
+      })
+      expect(stale.json()).toMatchObject({ released: false })
+
+      // 新实例的注销：仍是当前持有者 → 标记离开（不删除：继任文档仍能接管同一会话 ID）
+      const owned = await app.inject({
+        method: 'POST', url: '/api/lifecycle/unregister', headers: EXIT_HOST,
+        payload: { clientProtocol: 3, sessionId: second.sessionId, exitToken: second.exitToken, windowKey: 'window-a', instanceId: 'instance-2' },
+      })
+      expect(owned.json()).toMatchObject({ released: true })
+
+      // 标记离开后会话不再计入活跃成员：退出直接排空，不会等一个已离开的页面
+      const exit = await app.inject({
+        method: 'POST', url: '/api/lifecycle/exit', headers: EXIT_HOST,
+        payload: { sessionId: second.sessionId, exitToken: second.exitToken },
+      })
+      expect(exit.json()).toMatchObject({ phase: 'draining', remaining: 0 })
+    } finally { await app.close() }
+  })
+
+  it('EXIT-SESSION-RACE-01: an unregister arriving before the successor registration keeps the same session id', async () => {
+    const spy = makeControllerSpy()
+    const { app, createSession } = await createLifecycleApp(spy)
+    try {
+      // 同一窗口：先登记拿到会话，再由旧文档发出注销（早于继任文档的登记到达）
+      const first = await createSession({ windowKey: 'window-race', instanceId: 'instance-old' })
+      const unregister = await app.inject({
+        method: 'POST', url: '/api/lifecycle/unregister', headers: EXIT_HOST,
+        payload: { clientProtocol: 3, sessionId: first.sessionId, exitToken: first.exitToken, windowKey: 'window-race', instanceId: 'instance-old' },
+      })
+      expect(unregister.json()).toMatchObject({ released: true })
+
+      // 继任文档登记：必须接管同一个会话 ID，而不是另建一个
+      const successor = await app.inject({
+        method: 'POST', url: '/api/lifecycle/session', headers: EXIT_HOST,
+        payload: { clientProtocol: 3, windowKey: 'window-race', instanceId: 'instance-new', leaseHeld: true },
+      })
+      expect(successor.statusCode).toBe(200)
+      expect(successor.json().sessionId).toBe(first.sessionId)
+      // 令牌换发：旧文档的令牌随即失效
+      expect(successor.json().exitToken).not.toBe(first.exitToken)
+
+      // 只有一个成员 → 退出直接排空，不会等一个永远不会来的页面
+      const exit = await app.inject({
+        method: 'POST', url: '/api/lifecycle/exit', headers: EXIT_HOST,
+        payload: { sessionId: successor.json().sessionId, exitToken: successor.json().exitToken },
+      })
+      expect(exit.json()).toMatchObject({ phase: 'draining', remaining: 0 })
+    } finally { await app.close() }
+  })
+
+  it('EXIT-SESSION-RACE-01: a late unregister from the previous instance never removes the successor session', async () => {
+    const spy = makeControllerSpy()
+    const { app, createSession } = await createLifecycleApp(spy)
+    try {
+      const first = await createSession({ windowKey: 'window-race', instanceId: 'instance-old' })
+      // 继任文档先登记（接管同一会话），旧文档的注销随后才到
+      const successor = await app.inject({
+        method: 'POST', url: '/api/lifecycle/session', headers: EXIT_HOST,
+        payload: { clientProtocol: 3, windowKey: 'window-race', instanceId: 'instance-new', leaseHeld: true },
+      })
+      expect(successor.json().sessionId).toBe(first.sessionId)
+
+      // 迟到的旧注销：实例已不是持有者 → 不动会话
+      const late = await app.inject({
+        method: 'POST', url: '/api/lifecycle/unregister', headers: EXIT_HOST,
+        payload: { clientProtocol: 3, sessionId: first.sessionId, exitToken: first.exitToken, windowKey: 'window-race', instanceId: 'instance-old' },
+      })
+      expect(late.json()).toMatchObject({ released: false })
+
+      // 会话仍然可用：退出照常排空
+      const exit = await app.inject({
+        method: 'POST', url: '/api/lifecycle/exit', headers: EXIT_HOST,
+        payload: { sessionId: successor.json().sessionId, exitToken: successor.json().exitToken },
+      })
+      expect(exit.json()).toMatchObject({ phase: 'draining', remaining: 0 })
+    } finally { await app.close() }
+  })
+
+  it('EXIT-SESSION-RACE-01: an unregister without an instance id never removes the session', async () => {
+    const spy = makeControllerSpy()
+    const { app, createSession } = await createLifecycleApp(spy)
+    try {
+      const first = await createSession({ windowKey: 'window-race', instanceId: 'instance-old' })
+      // 缺 instanceId：不能凭令牌就删——旧文档的注销可能早于新文档的登记到达
+      const noInstance = await app.inject({
+        method: 'POST', url: '/api/lifecycle/unregister', headers: EXIT_HOST,
+        payload: { clientProtocol: 3, sessionId: first.sessionId, exitToken: first.exitToken, windowKey: 'window-race' },
+      })
+      expect(noInstance.json()).toMatchObject({ released: false })
+      // 会话仍在：退出可排空
+      const exit = await app.inject({
+        method: 'POST', url: '/api/lifecycle/exit', headers: EXIT_HOST,
+        payload: { sessionId: first.sessionId, exitToken: first.exitToken },
+      })
+      expect(exit.json()).toMatchObject({ phase: 'draining', remaining: 0 })
+    } finally { await app.close() }
+  })
+
+  it('EXIT-SESSION-RACE-01: the unregister endpoint shares the registration generation gate', async () => {
+    const spy = makeControllerSpy()
+    const { app, createSession } = await createLifecycleApp(spy)
+    try {
+      const first = await createSession({ windowKey: 'window-race', instanceId: 'instance-old' })
+      // 与登记端同一口径：旧代际页面（不带 clientProtocol）同样被拒
+      const stale = await app.inject({
+        method: 'POST', url: '/api/lifecycle/unregister', headers: EXIT_HOST,
+        payload: { sessionId: first.sessionId, exitToken: first.exitToken, windowKey: 'window-race', instanceId: 'instance-old' },
+      })
+      expect(stale.statusCode).toBe(426)
+      expect(stale.json().error).toBe('CLIENT_UPGRADE_REQUIRED')
+      // 旧代际页面被拒 → 它的会话不被注销删除
+      const exit = await app.inject({
+        method: 'POST', url: '/api/lifecycle/exit', headers: EXIT_HOST,
+        payload: { sessionId: first.sessionId, exitToken: first.exitToken },
+      })
+      expect(exit.json()).toMatchObject({ phase: 'draining', remaining: 0 })
+    } finally { await app.close() }
+  })
+
+  it('EXIT-SESSION-RACE-01: a registration that cannot hold the lease reclaims the stale session instead of leaving a ghost behind', async () => {
+    const spy = makeControllerSpy()
+    const { app, createSession } = await createLifecycleApp(spy)
+    try {
+      // 旧文档登记后没等到心跳就离开（回包前刷新）：会话未确认存活
+      const stale = await createSession({ windowKey: 'window-lease', instanceId: 'instance-old', leaseHeld: true })
+      // 新文档抢不到租约（另一个活窗口持有原键）：上报原键请求回收
+      const reclaimer = await app.inject({
+        method: 'POST', url: '/api/lifecycle/session', headers: EXIT_HOST,
+        payload: {
+          clientProtocol: 3,
+          windowKey: 'window-new',
+          instanceId: 'instance-new',
+          leaseHeld: false,
+          reclaimWindowKey: 'window-lease',
+        },
+      })
+      expect(reclaimer.statusCode).toBe(200)
+      const reclaimed = reclaimer.json() as { sessionId: string; exitToken: string; windowKey: string }
+      // 回收并复用原会话 ID：原键的会话只是残留，不该留下一个幽灵成员
+      expect(reclaimed.sessionId).toBe(stale.sessionId)
+      expect(reclaimed.windowKey).toBe('window-new')
+
+      // 关键：退出只看到一个成员 ⇒ 不存在幽灵会话把退出拖到超时
+      const exit = await app.inject({
+        method: 'POST', url: '/api/lifecycle/exit', headers: EXIT_HOST,
+        payload: { sessionId: reclaimed.sessionId, exitToken: reclaimed.exitToken },
+      })
+      expect(exit.json()).toMatchObject({ phase: 'draining', remaining: 0 })
+    } finally { await app.close() }
+  })
+
+  it('EXIT-SESSION-RACE-01: a contender gets its own key and confirms exit after the original window refreshes', async () => {
+    const spy = makeControllerSpy()
+    const { app, createSession } = await createLifecycleApp(spy)
+    try {
+      const windowKey = 'window-original'
+      const original = await createSession({ windowKey, instanceId: 'instance-original' })
+      const beat = await app.inject({
+        method: 'POST', url: '/api/lifecycle/heartbeat', headers: EXIT_HOST,
+        payload: { sessionId: original.sessionId, exitToken: original.exitToken },
+      })
+      expect(beat.statusCode).toBe(200)
+
+      const copy = await createSession({ windowKey, instanceId: 'instance-copy', leaseHeld: false, reclaimWindowKey: windowKey })
+      expect(copy.sessionId).not.toBe(original.sessionId)
+      expect(copy.windowKey).toBeTruthy()
+      expect.soft(copy.windowKey).not.toBe(windowKey)
+      const refreshed = await createSession({ windowKey, instanceId: 'instance-refresh', leaseHeld: true })
+      expect(refreshed).toMatchObject({ windowKey, sessionId: original.sessionId })
+
+      // 复制页刚登记、还没发心跳，也必须列为唯一待确认的页面。
+      const exit = await app.inject({
+        method: 'POST', url: '/api/lifecycle/exit', headers: EXIT_HOST,
+        payload: { sessionId: refreshed.sessionId, exitToken: refreshed.exitToken },
+      })
+      expect(exit.json()).toMatchObject({ phase: 'awaiting', remaining: 1 })
+      expect(spy.shutdownCalls).toBe(0)
+      const confirm = await app.inject({
+        method: 'POST', url: '/api/lifecycle/confirm', headers: EXIT_HOST,
+        payload: { sessionId: copy.sessionId, exitToken: copy.exitToken, requestId: exit.json().requestId },
+      })
+      expect(confirm.json().phase).toBe('draining')
+      await expect.poll(() => spy.shutdownCalls).toBe(1)
+    } finally { await app.close() }
+  })
+
+  it('EXIT-SESSION-RACE-01: reclaiming a session preserves another session indexed at the requested key', async () => {
+    const { app, createSession } = await createLifecycleApp(makeControllerSpy())
+    try {
+      const owner = await createSession({ windowKey: 'window-occupied' })
+      const stale = await createSession({ windowKey: 'window-stale' })
+      // 原地回收不换键；迁移到别人的键时才需要另发，即使对方也尚未心跳。
+      const inPlace = await createSession({ windowKey: 'window-stale', leaseHeld: false, reclaimWindowKey: 'window-stale' })
+      expect(inPlace).toMatchObject({ sessionId: stale.sessionId, windowKey: 'window-stale' })
+      const moved = await createSession({ windowKey: 'window-occupied', leaseHeld: false, reclaimWindowKey: 'window-stale' })
+      expect(moved.sessionId).toBe(stale.sessionId)
+      expect(moved.windowKey).toBeTruthy()
+      expect([owner.windowKey, stale.windowKey]).not.toContain(moved.windowKey)
+      expect((await createSession({ windowKey: 'window-occupied' })).sessionId).toBe(owner.sessionId)
+      expect((await createSession({ windowKey: moved.windowKey })).sessionId).toBe(stale.sessionId)
+      expect((await createSession({ windowKey: 'window-stale' })).sessionId).not.toBe(stale.sessionId)
     } finally { await app.close() }
   })
 
@@ -662,10 +926,10 @@ describe('lifecycle exit protocol (REL-LAUNCH-UX-01)', () => {
       const health = await fetch(`${origin}/api/health`)
       expect(health.status).toBe(200)
 
-      // PORT-GHOST-SESSION-QUIT：真实监听用例同样代表 v1.3.0 客户端（带代际标记注册）
+      // PORT-GHOST-SESSION-QUIT：真实监听用例同样代表当前代际客户端（带代际标记与窗口身份注册）
       const sessionResponse = await fetch(`${origin}/api/lifecycle/session`, {
         method: 'POST', headers: { origin, 'content-type': 'application/json' },
-        body: JSON.stringify({ clientProtocol: 2 }),
+        body: JSON.stringify({ clientProtocol: 3, windowKey: 'window-real-listener', instanceId: 'instance-real-listener' }),
       })
       expect(sessionResponse.status).toBe(200)
       const session = await sessionResponse.json() as { sessionId: string, exitToken: string }
@@ -829,7 +1093,7 @@ describe('PORT-GHOST-SESSION-QUIT: v1.2.7 stale-tab zombie sessions', () => {
     const exitStartedAt = Date.now()
     const marked = await fetch(`${origin}/api/lifecycle/session`, {
       method: 'POST', headers: { origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ clientProtocol: 2 }),
+      body: JSON.stringify({ clientProtocol: 3, windowKey: 'window-current-generation', instanceId: 'instance-current-generation' }),
     })
     expect(marked.status).toBe(200)
     const session = await marked.json() as { sessionId: string, exitToken: string }

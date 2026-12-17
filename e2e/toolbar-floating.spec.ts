@@ -1,3 +1,4 @@
+import { openDrawingPanel } from './training-flow'
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 
@@ -20,6 +21,7 @@ async function openTraining(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.locator('.training-current-date')).toBeVisible({ timeout: 120_000 })
   await expect(page.locator('.drawing-save-status')).toHaveText('已保存')
+  await openDrawingPanel(page)
 }
 
 const panel = (page: Page) => page.locator('.draw-toolbar')

@@ -27,6 +27,7 @@
 | overlay `createPointFigures` | 注册钩子名不可写成 `createFigures`，否则静默不渲染；检查 [overlays.ts](../../overlays.ts) 与 [drawingOverlays.ts](../../drawingOverlays.ts)。 |
 | overlay `createYAxisFigures` | 阶段价位线用公开回调单独绘制轴标签；线体和标签样式读取 `candle.priceMark.last.line/text`，不在绘图区重复写价格。有有效 `currentPrice` 时隐藏内置 last mark，避免收盘阶段重合绘制。核查 10.0.3 的 OverlayYAxisView、CandleLastPriceView 和默认 latest 样式（1px、dash[4,4]）；主轴位置由 `yAxis.isFromZero()` 决定标签方向。 |
 | `overrideYAxis({createRange})` | 正常主图轴的公开范围回调仅在可视范围包含末根时纳入有效阶段价，随后仍由库添加 gap padding；保证跳空开盘价可见，不伪造 K 线或注入未来 OHLC。10.0.3 的 overrideYAxis 重设自动范围标志，故回调仅在挂载时注册一次，以闭包读取阶段价，主题/订单刷新不重复注册。历史视窗返回原默认范围，手动纵轴和副图范围规则不变；当前仅 normal 单右轴，切换对数轴前须重新评估映射。 |
+| `getBarSpace().gapBar` / `halfGapBar` | 决定蜡烛实体宽和左缘（偶数宽补 1px）；新柱 ghost 同口径绘制，连推中的旧柱按披露日定位后用同一 `convertToPixel({dataIndex})` 重锚遮罩和轨道，不保留上一帧索引；升级复核[奇偶几何](../../../../server/test/kline-pop.test.ts)与[真柱像素边界](../../../../e2e/kline-pop.spec.ts)。 |
 | figure `attrs.width` | [indicators.ts](../../indicators.ts) 用它覆盖 MACD 柱宽为 2/5；覆盖主题前核对实际绘制键。 |
 | 数据 forward 前插自锚定 | `loadEarlierBars` 不作额外滚动补偿；验证补历史后时间锚点不漂移。 |
 | `drawText` 强制左上对齐 | bsMark 箭尖锚定成交价；字母通过 text figure 的 align/baseline 定位。按时间戳在当前周期数据二分核对，时间戳不相等不画；缩至多根共用一像素时不能从 x 反推所属 K 线；影线外标记使用 getDataList/getSize/convertToPixel；无常驻轨道。原生 Y 轴 auto 按真实刻度测宽，仅缩减 tickText 边距与 tickLine 长度。 |
@@ -35,6 +36,8 @@
 | `getYAxes({ paneId })[0]` | 当前单右轴。启用双轴前重查可见轴、命中与缩放目标，不得沿用首轴假设。 |
 | `setPaneOptions({id,height})` / `scrollToTimestamp` | 回放依赖公开API重排语义窗格并以右缘时间定位；10.0.3 scrollToTimestamp使用最近数据点。恢复必须在默认reset与布局后执行，数据版本变化重新应用。 |
 | `getDataList()`保留Bar附加字段 | 录制从完整已加载列表还原真实date/amount（含前插历史）；升级验证字段未被库丢弃。捕获不使用仅含最近批次的props.bars。 |
+| `IndicatorCreate.draw` / `createTooltipDataSource` / `overrideYAxis` | 10.0.3 的负 `zLevel` 使用 destination-over。灰带用空 figures、无图例的只读指标，仅消费显示序列。隐藏 MA 仍可能打印 shortName，切自定义时置空；训练自定义图例改由选择器同排承载。仅创建自定义副图时注册一次线性 createRange 与零 gap，避免重复重置手动缩放。 |
+| `indicator.tooltip.showRule`（`'always'\|'follow_cross'\|'none'`） | V14-PREVIEW-MERGE-01：独立预览实例用 `'none'` 关掉窗格左上角的内置图例块（指标名与参数值），图例改由窗体页脚固定高度条带承载；训练页保持 `'always'`。该键是 10.0.3 的公开样式项（见 dist/index.d.ts 的 `TooltipStyle`），不是内部结构依赖；复核点在「主题切换重涂 `chart.setStyles(chartStyles())` 之后仍要重新写一次」（`applyLegendVisibility`），否则会退回默认显示。cursor 悬停读数（hover-card）与坐标轴刻度不受影响。 |
 
 生命周期与释放登记见 [事件仲裁](./interaction.md)。样式语义、透明测量标签、成交标记和国内配色由 [显示规格](../../../../docs/specs/chart/display.md) 定义，默认虚线参数必须在主题和编辑应用间同源。
 

@@ -16,6 +16,9 @@ import {
   UnaryOperator,
   NodeType,
   DrawingStyle,
+  CrossSymbolReference,
+  isExpressionStatement, isVariableDeclaration, isOutputDeclaration,
+  isIdentifier, isBinaryExpression, isUnaryExpression,
 } from '../parser/ast/nodes';
 import { DrawingEvent } from '../types/FormulaResult';
 import { ExecutionContext } from './Context';
@@ -23,13 +26,30 @@ import * as functions from './functions';
 import * as marketDataFunctions from './functions/marketData';
 import * as datetimeFunctions from './functions/datetime';
 import * as periodFunctions from './functions/period';
-import { isPendingCapability, MissingFormulaDependency, readDependency } from '../capabilities';
+import { isPendingCapability, MissingFormulaDependency, pendingCapabilityReason, readDependency } from '../capabilities';
+import { attachStatementPosition, isBlankableStatementFailure, runtimeFailureReason } from '../runtimeFailures';
+import { BlankableStatementError } from '../statementFailures';
+import { activeProprietaryEntries } from '../proprietaryDataLists';
+
+/**
+ * V14-FORMULA-10：专有数据名单里本机取不到的函数名 → 一句话原因。
+ * 名单动态读引擎实现集（activeProprietaryEntries）：引擎实现某个名字后，它自动不再提示、也不再留空。
+ */
+let proprietaryReasons: Map<string, string> | null = null;
+function proprietaryReasonOf(name: string): string | undefined {
+  if (!proprietaryReasons) {
+    proprietaryReasons = new Map(activeProprietaryEntries().map(entry => [entry.name.toUpperCase(), entry.detail]));
+  }
+  return proprietaryReasons.get(name.toUpperCase());
+}
 import { tdxEMA, tdxMA } from './functions/math';
 import { referencedHistory } from './functions/reference';
+import { variableWindow } from './functions/variableWindow';
 import * as patternFunctions from './functions/pattern';
 import * as chipFunctions from './functions/chip';
 import * as technicalFunctions from './functions/technical';
 import * as statisticsFunctions from './functions/statistics';
+import * as tdxAligned from './functions/tdxAligned';
 import {
   MarketData,
 } from '../types/MarketData';
@@ -43,7 +63,7 @@ import {
 import {
   MARKET_CONTEXT_BARE_FUNCTIONS,
   StockContext,
-  alignIndexField, industryIndexFields,
+  alignIndexField, crossSymbolFields, industryIndexFields, localDateKey,
   finance3Type,
   constantSeries,
   evaluateBareMarketContext,
@@ -53,11 +73,38 @@ import {
 } from '../marketContext';
 
 import { builtinBareLine } from '../builtinIndicators';
+import { IMPLEMENTED_FINANCE_IDS } from '../financeIds';
 
 const marketFieldsWithReader = new Map(marketDataFunctions.getAllMarketDataFunctions().map(field => [field.name, field]));
 
+/** 语句起始位置（解析器记录；旧 AST 无位置时为 undefined）。 */
+function statementLocationOf(statement: Statement): { line: number; column: number } | undefined {
+  return (statement as { location?: { line: number; column: number } }).location;
+}
+
+/** 语句声明的名字（变量/输出行）；表达式语句没有声明名。 */
+function declaredNameOf(statement: Statement): string | null {
+  if (statement.type === NodeType.VariableDeclaration || statement.type === NodeType.OutputDeclaration) {
+    return (statement as VariableDeclaration | OutputDeclaration).name;
+  }
+  return null;
+}
+
+/** 诊断里指代这条语句的名字：声明名优先，其次是表达式语句的函数名。 */
+function statementLabelOf(statement: Statement): string {
+  const declared = declaredNameOf(statement);
+  if (declared) return declared;
+  if (statement.type === NodeType.ExpressionStatement) {
+    const expression = (statement as ExpressionStatement).expression;
+    if (expression.type === NodeType.FunctionCall) return (expression as FunctionCall).name;
+  }
+  return '语句';
+}
+
+interface PoisonedStatement { line: number | null; column: number | null; reason: string }
+
 // Explicit whitelist: each kernel depends only on its scalar operands (never bars, dates or warmup).
-const fixedPointwise = new Map<string, (...args: number[][]) => number[]>([
+export const fixedPointwise = new Map<string, (...args: number[][]) => number[]>([
   ['MAX', functions.MAX], ['MIN', functions.MIN], ['ABS', functions.ABS], ['ROUND', functions.ROUND],
   ['SQRT', functions.SQRT], ['POW', functions.POW], ['MOD', functions.MOD],
   ['CEILING', functions.CEILING], ['FLOOR', functions.FLOOR], ['INTPART', functions.INTPART],
@@ -71,18 +118,31 @@ const bareBarCounters = new Map<string,(length: number) => number[]>([
 ]);
 
 type DrawingEventList = DrawingEvent[] & { __formulaDrawingEvents: true };
-type EvaluatedValue = number[] | string | DrawingEventList;
+export type EvaluatedValue = number[] | string | string[] | DrawingEventList;
 
-/**
- * Interpreter executes formulas by traversing the AST
- * Uses visitor pattern to evaluate expressions and statements
- */
-export class Interpreter {
+type KernelCall<T> = Pick<FunctionCall, 'name' | 'location'> & { arguments: T[] };
+type NameOperand = Pick<Identifier, 'name' | 'location'>;
+export interface StatementAction {
+  name: string | null;
+  output: boolean;
+  location?: { line: number; column: number };
+  label: string;
+  references: () => Iterable<string>;
+  directNames: () => Iterable<NameOperand>;
+  execute: () => void;
+}
+
+/** Shared value kernels and per-statement rollback. An operand is an AST expression or an IR id.
+ * Keep resolution lazy: FINANCE, proprietary calls and fixed arguments must not read a series. */
+export abstract class FormulaKernels<T, FunctionCall extends KernelCall<T> = KernelCall<T>> {
+  protected abstract evaluateOperand(operand: T): EvaluatedValue;
+  protected abstract scalarOperand(operand: T, allowPointwise?: boolean): number | undefined;
   // FINANCE identifiers and explicit TDX EMA periods accept pure fixed expressions, never observed series.
-  private readonly pointwiseLocals = new Map<string, number>();
-  private readonly constantLocals = new Map<string, number>();
+  protected readonly pointwiseLocals = new Map<string, number>();
+  protected readonly constantLocals = new Map<string, number>();
   private readonly builtins: BuiltinIndicatorProvider;
-  private context: ExecutionContext;
+  protected context: ExecutionContext;
+  protected failedOperand?: Identifier['location'];
 
   /**
    * Create a new interpreter
@@ -93,43 +153,106 @@ export class Interpreter {
     this.builtins = context.getCrossPeriodResolver()?.builtinIndicators ?? createDefaultBuiltinIndicatorProvider();
   }
 
-  /**
-   * Execute a program (root AST node)
-   * @param program - Program AST node
-   */
-  visitProgram(program: Program): void {
-    for (const statement of program.body) {
-      this.visitStatement(statement);
+  protected runStatements(statements: Iterable<StatementAction>): void {
+    /** 名称 → 出错行信息；后续引用它的语句按「受上游影响」留空并标出。 */
+    const poisoned = new Map<string, PoisonedStatement>();
+    for (const statement of statements) {
+      const location = statement.location;
+      const upstream = this.findPoisonedReference(statement, poisoned);
+      if (upstream) {
+        const declared = this.leaveStatementBlank(statement, location, {
+          name: upstream.name,
+          reason: `受第 ${upstream.line ?? '?'} 行影响：${upstream.reason}`,
+          kind: 'downstream',
+          upstreamLine: upstream.line,
+        });
+        if (declared) poisoned.set(declared.toUpperCase(), { line: location?.line ?? null, column: location?.column ?? null, reason: upstream.reason });
+        continue;
+      }
+      const drawingsBefore = this.context.getDrawingCount();
+      const calls = this.context.getUnsupportedCalls();
+      const start = calls.length;
+      this.failedOperand = undefined;
+      let others: { line: number; column: number; reason: string }[] | undefined;
+      try {
+        statement.execute();
+      } catch (error) {
+        // 语法错、未知函数、参数个数错仍然整条报错：这类公式本来就不成立，出一张假图会误导用户。
+        if (!isBlankableStatementFailure(error)) {
+          attachStatementPosition(error, location);
+          throw error;
+        }
+        this.context.truncateDrawings(drawingsBefore);
+        const reason = runtimeFailureReason(error);
+        // Snapshot before writing a blank declaration. Only inspect direct arithmetic
+        // operands; a skipped call may take names as literals or ignore its arguments.
+        others = this.otherUnboundNames(statement);
+        const declared = this.leaveStatementBlank(statement, location, {
+          name: statement.label,
+          reason,
+          kind: 'runtime',
+        });
+        if (declared) poisoned.set(declared.toUpperCase(), { line: location?.line ?? null, column: location?.column ?? null, reason });
+      }
+      // An unavailable operand can occur in an unselected branch. Inspect the actual
+      // statement result once, before a later assignment can replace it. Never re-evaluate.
+      if (calls.length > start) {
+        const value = statement.name === null ? undefined : this.context.getVariable(statement.name);
+        const hasValue = this.context.getDrawingCount() > drawingsBefore || typeof value === 'string'
+          || !!value?.some(v => typeof v === 'string' || Number.isFinite(v));
+        for (let i = start; i < calls.length; i++) {
+          const call = calls[i];
+          this.context.callOutcomes.set(call, call.kind === 'runtime'
+            ? { location, hasValue, operand: this.failedOperand, others } : { location, hasValue });
+        }
+      }
     }
   }
 
+  private otherUnboundNames(statement: StatementAction) {
+    const first = this.failedOperand;
+    const others = [];
+    for (const node of statement.directNames()) {
+      const at = node.location;
+      if (!at || (at.line === first?.line && at.column === first.column) || this.nameReader(node)) continue;
+      others.push({ line: at.line, column: at.column, reason: runtimeFailureReason(`Undefined identifier: ${node.name}`) });
+    }
+    return others;
+  }
+
   /**
-   * Visit a statement node
-   * @param statement - Statement node
+   * V14-FORMULA-CTX-01：把一条失败的语句整段留空（NaN），记下行列与原因；
+   * 返回它声明的名字（没有声明名时为 null），供调用方把下游语句标成「受上游影响」。
    */
-  private visitStatement(statement: Statement): void {
-    switch (statement.type) {
-      case NodeType.VariableDeclaration:
-        this.visitVariableDeclaration(statement as VariableDeclaration);
-        break;
-      case NodeType.OutputDeclaration:
-        this.visitOutputDeclaration(statement as OutputDeclaration);
-        break;
-      case NodeType.ExpressionStatement: {
-        // M9-01 patch: attach statement-level style metadata to drawing events (display-only)
-        const stmt = statement as ExpressionStatement;
-        const result = this.visitExpression(stmt.expression);
-        if (Array.isArray(result) && !this.isNumberArray(result)) {
-          const drawings = result as DrawingEvent[];
-          if (stmt.style) {
-            this.applyStatementStyle(drawings, stmt.style);
-          }
-          this.context.addDrawings(drawings);
-        }
-        break;
-      }
-      default:
-        throw new Error(`Unknown statement type: ${statement.type}`);
+  private leaveStatementBlank(
+    statement: StatementAction,
+    location: { line: number; column: number } | undefined,
+    info: { name: string; reason: string; kind: 'runtime' | 'downstream'; upstreamLine?: number | null },
+  ): string | null {
+    this.context.addUnsupportedCall({
+      name: info.name,
+      line: location?.line ?? null,
+      column: location?.column ?? null,
+      reason: info.reason,
+      kind: info.kind,
+      ...(info.upstreamLine === undefined ? {} : { upstreamLine: info.upstreamLine }),
+    });
+    const declared = statement.name;
+    if (declared === null) return null;
+    const blank = new Array<number>(this.context.getDataLength()).fill(NaN);
+    this.pointwiseLocals.delete(declared);
+    this.constantLocals.delete(declared);
+    if (statement.output) this.context.setOutput(declared, blank);
+    this.context.setVariable(declared, blank);
+    return declared;
+  }
+
+  private findPoisonedReference(statement: StatementAction, poisoned: ReadonlyMap<string, PoisonedStatement>) {
+    if (!poisoned.size) return;
+    const declared = statement.name?.toUpperCase();
+    for (const name of statement.references()) {
+      const hit = poisoned.get(name.toUpperCase());
+      if (hit && name.toUpperCase() !== declared) return { name, line: hit.line, reason: hit.reason };
     }
   }
 
@@ -138,56 +261,33 @@ export class Interpreter {
    * @param drawings - Drawing events to decorate
    * @param style - Style parsed from the statement modifier
    */
-  private applyStatementStyle(drawings: DrawingEvent[], style: DrawingStyle): void {
+  protected applyStatementStyle(drawings: DrawingEvent[], style: DrawingStyle): void {
     for (const event of drawings) {
       event.style = { ...event.style, ...style };
     }
   }
 
-  /** No observed price is needed to bind a literal, declared parameter or expression of fixed locals. */
-  private scalarOperand(expr: Expression, allowPointwise = false): number | undefined {
-    switch (expr.type) {
-      case NodeType.NumberLiteral: return (expr as NumberLiteral).value;
-      case NodeType.Identifier: {
-        const name = (expr as Identifier).name;
-        if (this.priorityFieldReader(name)) return undefined;
-        return this.context.hasVariable(name) ? (allowPointwise ? this.pointwiseLocals : this.constantLocals).get(name) : this.context.getParameter(name);
-      }
-      case NodeType.UnaryExpression: {
-        const op = expr as UnaryExpression, value = this.scalarOperand(op.operand, allowPointwise);
-        return value === undefined ? undefined : this.evaluateUnaryOperation(op.operator, value);
-      }
-      case NodeType.BinaryExpression: {
-        const op = expr as BinaryExpression, left = this.scalarOperand(op.left, allowPointwise), right = this.scalarOperand(op.right, allowPointwise);
-        return left === undefined || right === undefined ? undefined : this.evaluateBinaryOperation(left, op.operator, right);
-      }
-      case NodeType.FunctionCall: {
-        if (!allowPointwise) return undefined;
-        const call = expr as FunctionCall, kernel = fixedPointwise.get(call.name.toUpperCase());
-        if (!kernel || kernel.length !== call.arguments.length) return undefined;
-        const args = call.arguments.map(arg => this.scalarOperand(arg, true));
-        if (args.some(n => n === undefined)) return undefined;
-        return kernel(...args.map(n => [n!]))[0]; // same kernel as series evaluation, no market input
-      }
-      default: return undefined;
-    }
-  }
-
-  private rememberConstant(name: string, expr: Expression): void {
+  private rememberConstant(name: string, expr: T): void {
     const value = this.scalarOperand(expr);
     const fixed = value ?? this.scalarOperand(expr, true);
     if (fixed === undefined) this.pointwiseLocals.delete(name); else this.pointwiseLocals.set(name,fixed);
     if (value === undefined) this.constantLocals.delete(name); else this.constantLocals.set(name, value);
   }
 
-  visitVariableDeclaration(node: VariableDeclaration): void {
-    const value = this.visitExpression(node.value);
+  protected assign(node: {name: string; value: T; style?: DrawingStyle}): void {
+    const value = this.evaluateOperand(node.value);
     if (this.isDrawingEventArray(value)) {
       // M9-01 patch: statement-level style also decorates drawings held in variables
       if (node.style) {
         this.applyStatementStyle(value, node.style);
       }
       this.context.addDrawings(value);
+      return;
+    }
+    // V14-FORMULA-09: 逐根文本序列（VAR2STR / VARCAT）同样可入变量
+    if (this.isTextSeries(value)) {
+      this.constantLocals.delete(node.name); this.pointwiseLocals.delete(node.name);
+      this.context.setVariable(node.name, value);
       return;
     }
     // M9-03 patch: string intermediates (STRCAT chains over HYBLOCK etc.) storable in variables
@@ -204,8 +304,8 @@ export class Interpreter {
    * Visit an output declaration
    * @param node - OutputDeclaration node
    */
-  visitOutputDeclaration(node: OutputDeclaration): void {
-    const value = this.visitExpression(node.value);
+  protected output(node: {name: string; value: T; style?: DrawingStyle}): void {
+    const value = this.evaluateOperand(node.value);
     if (this.isDrawingEventArray(value)) {
       if (node.style) this.applyStatementStyle(value, node.style);
       this.context.addDrawings(value);
@@ -218,40 +318,13 @@ export class Interpreter {
   }
 
   /**
-   * Visit an expression node
-   * @param expression - Expression node
-   * @returns Evaluated value as number array
-   */
-  private visitExpression(expression: Expression): EvaluatedValue {
-    switch (expression.type) {
-      case NodeType.BinaryExpression:
-        return this.visitBinaryExpression(expression as BinaryExpression);
-      case NodeType.UnaryExpression:
-        return this.visitUnaryExpression(expression as UnaryExpression);
-      case NodeType.FunctionCall:
-        return this.visitFunctionCall(expression as FunctionCall);
-      case NodeType.Identifier:
-        return this.visitIdentifier(expression as Identifier);
-      case NodeType.NumberLiteral:
-        return this.visitNumberLiteral(expression as NumberLiteral);
-      case NodeType.StringLiteral:
-        return this.visitStringLiteral(expression as StringLiteral);
-      case NodeType.PeriodReference:
-        // M9-02 patch: cross-period / cross-formula reference node
-        return this.visitPeriodReference(expression as PeriodReference);
-      default:
-        throw new Error(`Unknown expression type: ${expression.type}`);
-    }
-  }
-
-  /**
    * M9-02 patch: evaluate a cross-period / cross-formula reference node.
    * The referenced line is computed on the resampled higher-period series and
    * broadcast back onto the daily axis (trailing week/month aggregated as-of
    * each day). Builtin indicators use the TDX convention table; other names go
    * through the injected auxiliary formula registry.
    */
-  private visitPeriodReference(node: PeriodReference): number[] {
+  protected reference(node: Pick<PeriodReference, 'indicator' | 'line' | 'period'> & {arguments?: T[]}): number[] {
     const bars = this.context.getMarketData();
     const resolver = this.context.getCrossPeriodResolver();
     const period = node.period;
@@ -309,33 +382,13 @@ export class Interpreter {
   }
 
   /**
-   * Visit a binary expression
-   * @param node - BinaryExpression node
-   * @returns Evaluated value as number array
-   */
-  visitBinaryExpression(node: BinaryExpression): number[] {
-    const left = this.expectNumberArray(this.visitExpression(node.left), 'binary left operand');
-    const right = this.expectNumberArray(this.visitExpression(node.right), 'binary right operand');
-
-    // Ensure both arrays have the same length
-    const length = Math.min(left.length, right.length);
-    const result: number[] = new Array(length);
-
-    for (let i = 0; i < length; i++) {
-      result[i] = this.evaluateBinaryOperation(left[i], node.operator, right[i]);
-    }
-
-    return result;
-  }
-
-  /**
    * Evaluate a binary operation on two numbers
    * @param left - Left operand
    * @param operator - Binary operator
    * @param right - Right operand
    * @returns Result of the operation
    */
-  private evaluateBinaryOperation(left: number, operator: BinaryOperator, right: number): number {
+  protected evaluateBinaryOperation(left: number, operator: BinaryOperator, right: number): number {
     switch (operator) {
       // Arithmetic
       case BinaryOperator.Plus:
@@ -377,28 +430,12 @@ export class Interpreter {
   }
 
   /**
-   * Visit a unary expression
-   * @param node - UnaryExpression node
-   * @returns Evaluated value as number array
-   */
-  visitUnaryExpression(node: UnaryExpression): number[] {
-    const operand = this.expectNumberArray(this.visitExpression(node.operand), 'unary operand');
-    const result: number[] = new Array(operand.length);
-
-    for (let i = 0; i < operand.length; i++) {
-      result[i] = this.evaluateUnaryOperation(node.operator, operand[i]);
-    }
-
-    return result;
-  }
-
-  /**
    * Evaluate a unary operation on a number
    * @param operator - Unary operator
    * @param operand - Operand
    * @returns Result of the operation
    */
-  private evaluateUnaryOperation(operator: UnaryOperator, operand: number): number {
+  protected evaluateUnaryOperation(operator: UnaryOperator, operand: number): number {
     switch (operator) {
       case UnaryOperator.Minus:
         return -operand;
@@ -410,31 +447,69 @@ export class Interpreter {
   }
 
   /**
-   * Visit a function call
-   * @param node - FunctionCall node
-   * @returns Evaluated value as number array
+   * V14-FORMULA-10：本机取不到的专有数据调用——记下提示，该操作数返回 NaN，
+   * 其余语句照常求值。不返回假值，也不让整条公式失败（预览不再被这些行阻断）。
    */
+  private leaveUnsupported(name: string, location: { line: number; column: number } | undefined, reason: string): number[] {
+    this.context.addUnsupportedCall({
+      name,
+      line: location?.line ?? null,
+      column: location?.column ?? null,
+      reason,
+    });
+    return new Array<number>(this.context.getDataLength()).fill(NaN);
+  }
+
   visitFunctionCall(node: FunctionCall): EvaluatedValue {
     const functionName = node.name.toUpperCase();
+    // 专有数据名单里的函数（无论带不带括号）本机取不到：按行提示并留空，不整体报错。
+    const proprietaryReason = proprietaryReasonOf(functionName);
+    if (proprietaryReason !== undefined) {
+      return this.leaveUnsupported(node.name, node.location, `本机取不到：${proprietaryReason}`);
+    }
     if (functionName === 'FROMOPEN' && node.arguments.length !== 0) throw new Error(`FROMOPEN expects 0 arguments, got ${node.arguments.length}`);
     this.checkIntradayField(functionName);
     if (functionName === 'FINANCE') {
       if (node.arguments.length !== 1) throw new Error(`FINANCE expects 1 argument, got ${node.arguments.length}`);
       const id = this.scalarOperand(node.arguments[0], true);
-      if (id === undefined || !Number.isSafeInteger(id) || id < 0) throw new Error('FINANCE 的编号必须是固定的非负整数');
-      if (id !== 3) throw new MissingFormulaDependency(`FINANCE(${id})`,
-        `FINANCE(N) 仅实现 N=3（品种类型），收到 N=${id}——其余编号显式未实现，不返回假值`);
-      return constantSeries(this.context.getDataLength(), readDependency('FINANCE(3)', () => finance3Type(this.requireStockContext('FINANCE(3)'), this.context.dialect)));
+      if (id === undefined || !Number.isSafeInteger(id) || id < 0) {
+        return this.leaveUnsupported('FINANCE(表达式)', node.location,
+          'FINANCE 的编号不是固定的非负整数，本训练器无法判断它取哪项数据；请改成固定编号，或删掉这一行');
+      }
+      if (id === 3) return constantSeries(this.context.getDataLength(), readDependency('FINANCE(3)', () => finance3Type(this.requireStockContext('FINANCE(3)'), this.context.dialect)));
+      const financeLabel = `FINANCE(${id})`;
+      // 未实现的编号由引擎按已实现集直接判定：与是否注入数据源、是否允许现势数据无关，
+      // 也不得退化成「需要注入数据源」让用户以为配好数据源就能用。
+      if (!IMPLEMENTED_FINANCE_IDS.includes(id)) {
+        return this.leaveUnsupported(financeLabel, node.location,
+          `${financeLabel} 的编号未实现：本机财务数据没有这一项（不得改成别的编号或用现势报表代替）`);
+      }
+      // 以下三种都是「本次取不到」：按行提示并整行留空，不让整条公式失败（V14-FORMULA-10 不阻断预览）。
+      if (!this.context.allowsCurrentData()) {
+        return this.leaveUnsupported(financeLabel, node.location,
+          `${financeLabel} 取本机现势财务数据；本次求值不允许用现势数据补算历史时点（训练推进日、遮蔽与回放），该编号不生效`);
+      }
+      const financeProvider = this.context.getFinanceValue();
+      if (!financeProvider) {
+        return this.leaveUnsupported(financeLabel, node.location,
+          `${financeLabel} 需要注入本机财务数据源（evaluate 的 options.financeValue）；本次未注入，该编号不生效`);
+      }
+      const financeResult = readDependency(financeLabel, () => financeProvider(id));
+      if (financeResult === undefined || !Number.isFinite(financeResult)) {
+        return this.leaveUnsupported(financeLabel, node.location,
+          `${financeLabel} 未实现或本机财务数据缺该证券/字段（不得用其他编号或现势报表代替）`);
+      }
+      return constantSeries(this.context.getDataLength(), financeResult);
     }
 
     if (functionName === 'EMA' && this.context.dialect === 'tdx-a-share-v1') {
       if (node.arguments.length !== 2) throw new Error(`EMA expects 2 arguments, got ${node.arguments.length}`);
       const period = this.scalarOperand(node.arguments[1], true);
       if (period === undefined) throw new Error('EMA 周期必须是固定正整数');
-      return tdxEMA(this.expectNumberArray(this.visitExpression(node.arguments[0]), 'EMA argument 1'), period);
+      return tdxEMA(this.expectNumberArray(this.evaluateOperand(node.arguments[0]), 'EMA argument 1'), period);
     }
     // Evaluate all arguments
-    const args = node.arguments.map((arg) => this.visitExpression(arg));
+    const args = node.arguments.map((arg) => this.evaluateOperand(arg));
     const numericArgs = (): number[][] =>
       args.map((arg, index) => this.expectNumberArray(arg, `${functionName} argument ${index + 1}`));
 
@@ -442,6 +517,12 @@ export class Interpreter {
     if (countBars) {
       if (args.length) throw new Error(`${functionName} expects 0 arguments, got ${args.length}`);
       return countBars(this.context.getDataLength());
+    }
+
+    // V14-FORMULA-09：IF/IFF/IFN 的文本分支（通达信允许字符串作第二/三分支）必须在数值派发前拦截。
+    if ((functionName === 'IF' || functionName === 'IFF' || functionName === 'IFN') && args.length === 3 &&
+        (this.hasTextOperand(args[1]) || this.hasTextOperand(args[2]))) {
+      return this.textConditional(functionName, args, functionName === 'IFN');
     }
 
     // Handle built-in array functions directly
@@ -475,6 +556,7 @@ export class Interpreter {
           throw new Error(`SUM expects 2 arguments, got ${args.length}`);
         }
         const sumPeriod = this.getConstantValue(values[1]);
+        if (this.context.dialect === 'tdx-a-share-v1') return tdxAligned.tdxSUM(values[0], sumPeriod);
         return functions.SUM(values[0], sumPeriod);
         }
 
@@ -718,7 +800,7 @@ export class Interpreter {
         if (args.length !== 0) {
           throw new Error(`DRAWNULL expects 0 arguments, got ${args.length}`);
         }
-        return this.visitNumberLiteral({ type: NodeType.NumberLiteral, value: NaN });
+        return new Array(this.context.getDataLength()).fill(NaN);
 
       case 'EVERY':
         {
@@ -756,6 +838,16 @@ export class Interpreter {
         return functions.BARSLASTCOUNT(values[0]);
         }
 
+      case 'DYNCOUNT':
+      case 'DYNSUM':
+      case 'DYNHHV':
+      case 'DYNLLV':
+      case 'DYNREF': {
+        if (args.length !== 2) throw new Error(`${functionName} expects 2 arguments, got ${args.length}`);
+        const [series, periods] = numericArgs();
+        return variableWindow(functionName, series, periods, this.context.getDataLength());
+      }
+
       case 'COUNT':
         {
         const values = numericArgs();
@@ -772,6 +864,15 @@ export class Interpreter {
           throw new Error(`FILTER expects 2 arguments, got ${args.length}`);
         }
         return functions.FILTER(values[0], this.getConstantValue(values[1]));
+        }
+
+      case 'FILTERX':
+        {
+        const values = numericArgs();
+        if (args.length !== 2) {
+          throw new Error(`FILTERX expects 2 arguments, got ${args.length}`);
+        }
+        return functions.FILTERX(values[0], this.getConstantValue(values[1]));
         }
 
       case 'NOT':
@@ -1200,6 +1301,20 @@ export class Interpreter {
         return this.buildPointDrawings(functionName, args[0], args[1], args[2], undefined, decimalsArg);
       }
 
+      case 'DRAWTEXT_FIX':
+        // V14-FORMULA-04: 定点文字（官方五参：DRAWTEXT_FIX(COND,X,Y,TYPE,TEXT)）
+        if (args.length !== 5) {
+          throw new Error(`DRAWTEXT_FIX expects 5 arguments (COND, X, Y, TYPE, TEXT), got ${args.length}`);
+        }
+        return this.buildFixedDrawings(functionName, args[0], args[1], args[2], args[3], args[4], undefined);
+
+      case 'DRAWNUMBER_FIX':
+        // V14-FORMULA-04: 定点数字（官方五参：DRAWNUMBER_FIX(COND,X,Y,TYPE,NUMBER)）
+        if (args.length !== 5) {
+          throw new Error(`DRAWNUMBER_FIX expects 5 arguments (COND, X, Y, TYPE, NUMBER), got ${args.length}`);
+        }
+        return this.buildFixedDrawings(functionName, args[0], args[1], args[2], args[3], undefined, args[4]);
+
       case 'VARCAT':
       case 'STRCAT':
         {
@@ -1208,7 +1323,114 @@ export class Interpreter {
         if (args.length !== 2) {
           throw new Error(`${functionName} expects 2 arguments, got ${args.length}`);
         }
+        if (functionName === 'VARCAT' && (this.isTextSeries(args[0]) || this.isTextSeries(args[1]))) {
+          return this.textSeriesConcat(args[0], args[1]);
+        }
         return this.textOperand(args[0], functionName) + this.textOperand(args[1], functionName);
+        }
+
+      case 'CON2STR':
+      case 'VAR2STR':
+        {
+        // V14-FORMULA-05: 数值转字符串（通达信官方函数表：CON2STR(A,N) 取 A 最后的值（非序列值）
+        // 转为字符串，小数位数 N；VAR2STR(A,N) 取 A 的每一个值转为字符串）。
+        // 本引擎的字符串值模型是标量（与既有 STRCAT/VARCAT 一致），两者都取末值成串。
+        if (args.length !== 2) {
+          throw new Error(`${functionName} expects 2 arguments, got ${args.length}`);
+        }
+        const digits = this.scalarOperand(node.arguments[1]);
+        if (digits === undefined || !Number.isInteger(digits) || digits < 0 || digits > 100) {
+          throw new Error(`${functionName} 的小数位数必须是固定的 0~100 整数`);
+        }
+        if (functionName === 'VAR2STR') return this.numberSeriesToText(args[0], digits, functionName);
+        return this.numberToText(args[0], digits, functionName);
+        }
+
+      case 'SAR':
+        {
+        // V14-FORMULA-05: 抛物转向（通达信官方函数表：SAR(N,S,M)，N 为计算周期，S 为步长，
+        // M 为极值；SAR(10,2,20) 表示计算 10 日抛物转向、步长为 2%、极限值为 20%）。
+        // 递推沿用引擎既有 indicators.SAR 实现（首根取最低价、极点取最高价、加速因子自步长起、
+        // 创新高加步长、封顶极值）；本卡只做派发与百分比换算，不改写既有递推。
+        if (args.length !== 3) {
+          throw new Error(`SAR expects 3 arguments (N 计算周期, S 步长%, M 极值%), got ${args.length}`);
+        }
+        const period = this.scalarOperand(node.arguments[0]);
+        const stepPercent = this.scalarOperand(node.arguments[1]);
+        const extremePercent = this.scalarOperand(node.arguments[2]);
+        if (period === undefined || !Number.isInteger(period) || period < 1) {
+          throw new Error('SAR 的 N（计算周期）必须是固定的正整数');
+        }
+        if (stepPercent === undefined || !(stepPercent > 0)) {
+          throw new Error('SAR 的 S（步长，百分比）必须是固定的正数');
+        }
+        if (extremePercent === undefined || !(extremePercent > 0)) {
+          throw new Error('SAR 的 M（极值，百分比）必须是固定的正数');
+        }
+        const sarBars = this.context.getMarketData();
+        return tdxAligned.tdxSAR(
+          sarBars.map(bar => bar.high),
+          sarBars.map(bar => bar.low),
+          period,
+          stepPercent,
+          extremePercent,
+        );
+        }
+
+      case 'CCI':
+      case 'PSY':
+      case 'ROC':
+      case 'MTM':
+      case 'WR':
+        {
+        if (args.length !== 1) {
+          throw new Error(`${functionName} expects 1 argument, got ${args.length}`);
+        }
+        const indicatorPeriod = this.scalarOperand(node.arguments[0], true);
+        if (indicatorPeriod === undefined || !Number.isSafeInteger(indicatorPeriod) || indicatorPeriod <= 0) {
+          throw new Error(`${functionName} 的周期 N 必须是固定的正整数`);
+        }
+        const indicatorBars = this.context.getMarketData();
+        const highs = indicatorBars.map(bar => bar.high);
+        const lows = indicatorBars.map(bar => bar.low);
+        const closes = indicatorBars.map(bar => bar.close);
+        switch (functionName) {
+          case 'CCI': return functions.CCI(highs, lows, closes, indicatorPeriod);
+          case 'PSY': return functions.PSY(closes, indicatorPeriod);
+          case 'ROC': return functions.ROC(closes, indicatorPeriod);
+          case 'MTM': return functions.MTM(closes, indicatorPeriod);
+          default: return tdxAligned.tdxWR(highs, lows, closes, indicatorPeriod);
+        }
+        }
+
+      case 'OBV':
+        {
+        if (args.length !== 0) {
+          throw new Error(`OBV expects 0 arguments, got ${args.length}`);
+        }
+        return this.tdxObv();
+        }
+
+      case 'TR':
+        {
+        if (args.length !== 0) {
+          throw new Error(`TR expects 0 arguments, got ${args.length}`);
+        }
+        return this.trueRange();
+        }
+
+      case 'ZTPRICE':
+      case 'DTPRICE':
+        {
+        if (args.length !== 2) {
+          throw new Error(`${functionName} expects 2 arguments, got ${args.length}`);
+        }
+        const ratio = this.scalarOperand(node.arguments[1], true);
+        if (ratio === undefined || !Number.isFinite(ratio)) {
+          throw new Error(`${functionName} 的涨跌幅比例必须是固定的有限数值`);
+        }
+        const basePrice = this.expectNumberArray(args[0], `${functionName} argument 1`);
+        return tdxAligned.tdxPriceLimit(basePrice, ratio, functionName === 'ZTPRICE' ? 1 : -1);
         }
 
       case 'STICKLINE':
@@ -1288,8 +1510,31 @@ export class Interpreter {
         return alignIndexField(this.context.getMarketData(), indexBars, industryIndexFields[functionName]!);
         }
 
+      case 'INBLOCK':
+        {
+        if (args.length !== 1) {
+          throw new Error(`${functionName} expects 1 argument, got ${args.length}`);
+        }
+        if (typeof args[0] !== 'string') {
+          throw new Error(`INBLOCK 的参数须为板块名字符串字面量，如 INBLOCK('沪深300')`);
+        }
+        if (!this.context.allowsCurrentData()) {
+          return this.leaveUnsupported('INBLOCK', node.location,
+            'INBLOCK 需要板块成员表；本次求值不允许用现势成员表补算历史时点（训练推进日、遮蔽与回放），该行不生效');
+        }
+        const blockNames = this.context.getBlockNames();
+        if (!blockNames) {
+          return this.leaveUnsupported('INBLOCK', node.location,
+            'INBLOCK 需要注入本机板块成员表（evaluate 的 options.blockNames）；本次未注入，该行不生效');
+        }
+        return constantSeries(this.context.getDataLength(), blockNames.includes(args[0]) ? 1 : 0);
+        }
+
       default:
-        if (isPendingCapability(functionName)) throw new MissingFormulaDependency(functionName, `Unknown function: ${node.name}`);
+        if (isPendingCapability(functionName)) {
+          const pendingReason = pendingCapabilityReason(functionName);
+          throw new MissingFormulaDependency(functionName, `${node.name} 暂不支持：${pendingReason}`);
+        }
         throw new Error(`Unknown function: ${node.name}`);
     }
   }
@@ -1321,7 +1566,7 @@ export class Interpreter {
     return firstValue !== undefined ? firstValue : arr[0];
   }
 
-  private isNumberArray(value: EvaluatedValue): value is number[] {
+  protected isNumberArray(value: EvaluatedValue): value is number[] {
     return Array.isArray(value) && value.every((item) => typeof item === 'number');
   }
 
@@ -1336,15 +1581,11 @@ export class Interpreter {
     return Object.assign(drawings, { __formulaDrawingEvents: true as const });
   }
 
-  private expectNumberArray(value: EvaluatedValue, label: string): number[] {
+  protected expectNumberArray(value: EvaluatedValue, label: string): number[] {
     if (!this.isNumberArray(value)) {
       throw new Error(`${label} must be numeric`);
     }
     return value;
-  }
-
-  private visitStringLiteral(node: StringLiteral): string {
-    return node.value;
   }
 
   private isTruthy(value: number): boolean {
@@ -1361,6 +1602,9 @@ export class Interpreter {
     }
     if (this.isNumberArray(value)) {
       return String(this.scalarOrArrayAt(value, index));
+    }
+    if (this.isTextSeries(value)) {
+      return index < value.length ? value[index] : '';
     }
     throw new Error('drawing text argument must be text or numeric');
   }
@@ -1440,6 +1684,142 @@ export class Interpreter {
   }
 
   /**
+   * V14-FORMULA-05: stringify a numeric operand with a fixed number of decimals.
+   * 口径：官方函数表「小数位数 N」；舍入用 toFixed 语义（半数远离零，但受二进制表示误差影响，
+   * 并非对所有 double 成立）；负号保留；空值（NaN）沿用引擎既有的数值转文本口径渲染为 'NaN'；
+   * 行情为空（序列长度为 0）时报人话错，不抛裸 TypeError。
+   */
+  /** V14-FORMULA-09：逐根文本序列判定（长度 0 的数组按数值序列处理，保持既有口径）。 */
+  private isTextSeries(value: EvaluatedValue): value is string[] {
+    return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string');
+  }
+
+  private hasTextOperand(value: EvaluatedValue): boolean {
+    return typeof value === 'string' || this.isTextSeries(value);
+  }
+
+  /**
+   * V14-FORMULA-05/09：数值成串。空值渲染为单个减号 `-`（取样：CON2STR(REF(CLOSE,5000),2) → `-`）；
+   * 小数位固定补零到 N 位；按通达信单精度口径成串（取样：CON2STR(1234567.891,2) → `1234567.88`）。
+   */
+  private formatNumber(value: number, digits: number): string {
+    if (Number.isNaN(value)) return '-';
+    return Math.fround(value).toFixed(digits);
+  }
+
+  /** VAR2STR：取 A 的每一个值转为字符串（官方口径，逐根成串）。 */
+  private numberSeriesToText(value: EvaluatedValue, digits: number, functionName: string): string[] {
+    if (typeof value === 'string' || this.isTextSeries(value)) {
+      throw new Error(`${functionName} 的第一个参数须为数值（通达信语义：${functionName}(A,N) 把数值转成字符串）`);
+    }
+    if (!this.isNumberArray(value)) {
+      throw new Error(`${functionName} 的第一个参数须为数值序列（引擎语义：只接受数值，不接受文本或绘图事件）`);
+    }
+    if (value.length === 0) {
+      throw new Error(`${functionName} 没有可成串的数值（本次没有行情数据）`);
+    }
+    return value.map((item) => this.formatNumber(item, digits));
+  }
+
+  private textLength(value: EvaluatedValue): number {
+    return Array.isArray(value) ? value.length : this.context.getDataLength();
+  }
+
+  /** VARCAT 逐根拼接（官方口径：每个数据都进行序列运算）。 */
+  private textSeriesConcat(left: EvaluatedValue, right: EvaluatedValue): string[] {
+    const length = Math.max(this.textLength(left), this.textLength(right));
+    const out: string[] = [];
+    for (let i = 0; i < length; i++) out.push(this.textValueAt(left, i) + this.textValueAt(right, i));
+    return out;
+  }
+
+  /** IF/IFF/IFN 的文本分支：逐根按条件选串；数值分支按引擎既有数值转文本口径成串。 */
+  private textConditional(functionName: string, args: EvaluatedValue[], inverted: boolean): string[] {
+    const condition = this.expectNumberArray(args[0], `${functionName} argument 1`);
+    const whenTrue = inverted ? args[2] : args[1];
+    const whenFalse = inverted ? args[1] : args[2];
+    return condition.map((value, index) =>
+      this.isTruthy(value) ? this.textValueAt(whenTrue, index) : this.textValueAt(whenFalse, index));
+  }
+
+  /**
+   * V14-FORMULA-CTX-01：TR 真实波幅（TCalc.dll 官方文本）：
+   * 「求真实波幅, (最高-最低),(最高-昨收),(最低-昨收)三者绝对值中的最大值. 用法: TR,求真实波幅. 例如:ATR:=MA(TR,10);」
+   * 首根没有昨收 → 留空（与引擎 REF 口径一致，不伪造数值）。
+   */
+  private trueRange(): number[] {
+    const bars = this.context.getMarketData();
+    return bars.map((bar, index) => {
+      const previousClose = index > 0 ? bars[index - 1].close : NaN;
+      return Math.max(
+        Math.abs(bar.high - bar.low),
+        Math.abs(bar.high - previousClose),
+        Math.abs(bar.low - previousClose),
+      );
+    });
+  }
+
+  /** OBV：成交量取本次方言的 VOL 口径（tdx 方言已是「手」），单精度累加，首根不参与。 */
+  private tdxObv(): number[] {
+    const bars = this.context.getMarketData();
+    return tdxAligned.tdxOBV(bars.map(bar => bar.close), this.context.getMarketDataField('VOL'));
+  }
+
+  /**
+   * V14-FORMULA-07：跨品种引用 `"399005$CLOSE"`。
+   * 按日历日对齐到本次行情轴（缺失日期留空，与 HY_INDEX* 同口径）；字段未实现或本机无该品种日线时如实报缺。
+   */
+  protected crossSymbol(node: Pick<CrossSymbolReference, 'symbol' | 'market' | 'field' | 'location'>): number[] {
+    const field = crossSymbolFields[node.field.toUpperCase()];
+    const label = `"${node.market ? node.market.toUpperCase() : ''}${node.symbol}$${node.field}"`;
+    if (!field) {
+      return this.leaveUnsupported(label, node.location,
+        `跨品种引用 ${label} 的字段未实现：官方支持 OPEN/HIGH/LOW/CLOSE/VOL/AMOUNT/VOLINSTK 与指标输出线，本训练器只实现行情字段；「$字段#周期」组合官方未定义`);
+    }
+    const provider = this.context.getCrossSymbolBars();
+    if (!provider) {
+      return this.leaveUnsupported(label, node.location,
+        `跨品种引用 ${label} 需要注入跨品种日线数据源（evaluate 的 options.crossSymbolBars）；本次未注入，该行不生效`);
+    }
+    let otherBars: MarketData[] | undefined
+    try {
+      otherBars = provider(node.symbol, node.market)
+    } catch (error) {
+      // 数据源如实报错（例如市场不唯一：训练器不猜市场）——按行提示，不让整条公式失败。
+      return this.leaveUnsupported(label, node.location, error instanceof Error ? error.message : String(error))
+    }
+    if (!otherBars) {
+      return this.leaveUnsupported(label, node.location,
+        `跨品种引用 ${label} 失败：本机没有 ${node.symbol} 的日线数据（官方要求引用品种的对应周期数据必须先下载到本地）`);
+    }
+    const byDate = new Map<string, number>();
+    for (const bar of otherBars) {
+      const raw = field === 'amount' ? (bar.amount ?? NaN) : (bar[field] as number);
+      const value = field === 'volume' && this.context.dialect === 'tdx-a-share-v1'
+        ? Math.fround(Math.fround(raw) / 100)
+        : raw;
+      byDate.set(localDateKey(bar.timestamp), value);
+    }
+    return this.context.getMarketData().map((bar) => {
+      const value = byDate.get(localDateKey(bar.timestamp));
+      return value === undefined ? NaN : value;
+    });
+  }
+
+  private numberToText(value: EvaluatedValue, digits: number, functionName: string): string {
+    if (typeof value === 'string') {
+      throw new Error(`${functionName} 的第一个参数须为数值（通达信语义：${functionName}(A,N) 把数值转成字符串）`);
+    }
+    if (!this.isNumberArray(value)) {
+      throw new Error(`${functionName} 的第一个参数须为数值序列（引擎语义：只接受数值，不接受文本或绘图事件）`);
+    }
+    if (value.length === 0) {
+      throw new Error(`${functionName} 没有可成串的数值（本次没有行情数据）`);
+    }
+    return this.formatNumber(this.scalarOrArrayAt(value, value.length - 1), digits);
+  }
+
+  /**
    * M9-01 patch: stringify a VARCAT/STRCAT operand (string as-is; numeric series by latest bar value)
    */
   private textOperand(value: EvaluatedValue, functionName: string): string {
@@ -1449,7 +1829,63 @@ export class Interpreter {
     if (this.isNumberArray(value)) {
       return String(this.scalarOrArrayAt(value, value.length - 1));
     }
+    if (this.isTextSeries(value)) {
+      // 非序列化函数（STRCAT）取末根成串；逐根拼接走 textSeriesConcat。
+      return value[value.length - 1] ?? '';
+    }
     throw new Error(`${functionName} arguments must be text or numeric`);
+  }
+
+  /**
+   * V14-FORMULA-04: 固定位置绘图（DRAWTEXT_FIX / DRAWNUMBER_FIX）。
+   * 官方口径：X、Y 为书写点在当前指标窗口内相对左上角的百分比（0~1），TYPE 0 左对齐、1 右对齐；
+   * COND 不满足不绘制，ISLASTBAR 语义沿用既有实现。百分比越界、坐标无效、文本超限的可见告警与
+   * 截断由画布投影层（web/src/formulaPlot.ts）给出；解释器只负责派发与逐柱取值，
+   * 按价格定位的 DRAWTEXT/DRAWNUMBER/DRAWICON 语义一字不改。
+   */
+  private buildFixedDrawings(
+    functionName: string,
+    conditionValue: EvaluatedValue,
+    xValue: EvaluatedValue,
+    yValue: EvaluatedValue,
+    typeValue: EvaluatedValue,
+    textValue?: EvaluatedValue,
+    numberValue?: EvaluatedValue,
+  ): DrawingEventList {
+    const condition = this.expectNumberArray(conditionValue, `${functionName} first argument`);
+    const [x, y, type] = this.validateDrawingNumericArgs(
+      functionName,
+      condition.length,
+      [xValue, yValue, typeValue],
+    );
+    const number = numberValue === undefined
+      ? undefined
+      : this.expectNumberArray(numberValue, `${functionName} fifth argument`);
+    const drawings: DrawingEvent[] = [];
+
+    for (let i = 0; i < condition.length; i++) {
+      if (!this.isTruthy(condition[i])) {
+        continue;
+      }
+      const event: DrawingEvent = {
+        function: functionName,
+        barIndex: i,
+        values: {
+          x: this.scalarOrArrayAt(x, i),
+          y: this.scalarOrArrayAt(y, i),
+          type: this.scalarOrArrayAt(type, i),
+        },
+      };
+      if (number !== undefined) {
+        event.values.value = this.scalarOrArrayAt(number, i);
+      }
+      if (textValue !== undefined) {
+        event.text = this.textValueAt(textValue, i);
+      }
+      drawings.push(event);
+    }
+
+    return this.markDrawingEvents(drawings);
   }
 
   private buildStickLineDrawings(args: EvaluatedValue[]): DrawingEventList {
@@ -1578,7 +2014,7 @@ export class Interpreter {
   }
 
   /** Identify fields ahead of local names without reading any bars. Both evaluation and argument binding use this rule. */
-  private priorityFieldReader(name: string): (() => number[]) | undefined {
+  protected priorityFieldReader(name: string): (() => number[]) | undefined {
     const key = name.toUpperCase();
     if (key === 'DRAWNULL') return () => new Array(this.context.getDataLength()).fill(NaN);
     if (key === 'FROMOPEN' && this.context.dialect === 'tdx-a-share-v1') return () => this.missingClock();
@@ -1594,47 +2030,228 @@ export class Interpreter {
     return this.context.isMarketDataField(key) ? () => this.context.getMarketDataField(key) : undefined;
   }
 
-  visitIdentifier(node: Identifier): EvaluatedValue {
+  protected readName(node: NameOperand): EvaluatedValue {
+    const value = this.nameReader(node)?.();
+    if (value !== undefined) return value;
+    this.failedOperand = node.location;
+    throw new BlankableStatementError(`Undefined identifier: ${node.name}`);
+  }
+
+  // Resolution may be probed after a failed expression. Do not read a provider,
+  // compute a series or record a missing dependency until the reader is invoked.
+  private nameReader(node: NameOperand): (() => EvaluatedValue | undefined) | undefined {
     const name = node.name;
     const upperName = name.toUpperCase();
     const readField = this.priorityFieldReader(name);
-    if (readField) return readField();
-
-    // Check if it's a variable
-    if (this.context.hasVariable(name)) {
+    if (readField) return readField;
+    if (this.context.hasVariable(name)) return () => {
       const value = this.context.getVariable(name);
-      if (value === undefined) {
-        throw new Error(`Variable ${name} is undefined`);
-      }
+      if (value === undefined) throw new BlankableStatementError(`Variable ${name} is undefined`);
       return value;
-    }
-
+    };
     const parameter = this.context.getParameter(name);
-    if (parameter !== undefined) return new Array<number>(this.context.getDataLength()).fill(parameter);
-
+    if (parameter !== undefined) return () => new Array<number>(this.context.getDataLength()).fill(parameter);
     const countBars = bareBarCounters.get(upperName);
-    if (countBars) return countBars(this.context.getDataLength());
+    if (countBars) return () => countBars(this.context.getDataLength());
 
-    // M9-03 patch: market-context block/index functions used without parentheses
-    // (e.g. `CCC:=HY_INDEXC;`), resolved AFTER user variables — a formula-local
-    // definition takes precedence, same rule as the M9-02 bare builtin lines.
-    if ((MARKET_CONTEXT_BARE_FUNCTIONS as readonly string[]).includes(upperName)) {
+    // Formula-local definitions shadow bare market context functions and builtins.
+    if (MARKET_CONTEXT_BARE_FUNCTIONS.includes(upperName)) return () => {
       const stockContext = this.requireStockContext(upperName);
-      const bareValue = readDependency(upperName, () => evaluateBareMarketContext(upperName, stockContext, this.context.getMarketData(), this.context.seriesTimeframe));
-      if (bareValue !== undefined) {
-        return bareValue;
+      return readDependency(upperName, () => evaluateBareMarketContext(upperName, stockContext, this.context.getMarketData(), this.context.seriesTimeframe));
+    };
+    const builtinLine = builtinBareLine(upperName);
+    if (builtinLine) return () => this.resolveIndicatorLine(builtinLine[0], builtinLine[1], this.context.getMarketData(),
+      'DAY', this.context.getCrossPeriodResolver());
+    if (upperName === 'OBV') return () => this.tdxObv();
+    if (upperName === 'TR') return () => this.trueRange();
+    const proprietaryReason = proprietaryReasonOf(upperName);
+    if (proprietaryReason !== undefined) return () => this.leaveUnsupported(name, node.location, `本机取不到：${proprietaryReason}`);
+    const pendingReason = pendingCapabilityReason(upperName);
+    if (pendingReason) return () => { throw new MissingFormulaDependency(upperName, `${name} 暂不支持：${pendingReason}`); };
+  }
+
+  /**
+   * Get the execution context
+   * @returns Execution context
+   */
+  getContext(): ExecutionContext {
+    return this.context;
+  }
+}
+
+/** Compatibility visitor. Only this path walks the legacy expression tree. */
+export class Interpreter extends FormulaKernels<Expression, FunctionCall> {
+  visitProgram(program: Program): void {
+    this.runStatements(program.body.map(statement => ({
+      name: declaredNameOf(statement), output: statement.type === NodeType.OutputDeclaration,
+      location: statementLocationOf(statement), label: statementLabelOf(statement),
+      references: () => this.identifiers(statement), directNames: () => this.directNames(statement),
+      execute: () => this.visitStatement(statement),
+    })));
+  }
+
+  private *directNames(statement: Statement) {
+    const stack: Expression[] = [];
+    if (isExpressionStatement(statement)) stack.push(statement.expression);
+    if (isOutputDeclaration(statement) || isVariableDeclaration(statement)) stack.push(statement.value);
+    while (stack.length) {
+      const node = stack.pop()!;
+      if (isIdentifier(node)) yield node;
+      if (isBinaryExpression(node)) stack.push(node.right, node.left);
+      if (isUnaryExpression(node)) stack.push(node.operand);
+    }
+  }
+
+  private *identifiers(statement: Statement) {
+    const stack: unknown[] = [statement];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      const record = node as Record<string, unknown>;
+      if (record.type === NodeType.Identifier) yield String(record.name);
+      for (const value of Object.values(record)) if (value && typeof value === 'object') stack.push(value);
+    }
+  }
+
+  visitVariableDeclaration(node: VariableDeclaration) { this.assign(node); }
+  visitOutputDeclaration(node: OutputDeclaration) { this.output(node); }
+  visitIdentifier(node: Identifier) { return this.readName(node); }
+
+  /**
+   * Visit a statement node
+   * @param statement - Statement node
+   */
+  private visitStatement(statement: Statement): void {
+    switch (statement.type) {
+      case NodeType.VariableDeclaration:
+        this.visitVariableDeclaration(statement as VariableDeclaration);
+        break;
+      case NodeType.OutputDeclaration:
+        this.visitOutputDeclaration(statement as OutputDeclaration);
+        break;
+      case NodeType.ExpressionStatement: {
+        // M9-01 patch: attach statement-level style metadata to drawing events (display-only)
+        const stmt = statement as ExpressionStatement;
+        const result = this.evaluateOperand(stmt.expression);
+        if (Array.isArray(result) && !this.isNumberArray(result)) {
+          const drawings = result as DrawingEvent[];
+          if (stmt.style) {
+            this.applyStatementStyle(drawings, stmt.style);
+          }
+          this.context.addDrawings(drawings);
+        }
+        break;
       }
+      default:
+        throw new Error(`Unknown statement type: ${statement.type}`);
+    }
+  }
+
+  /** No observed price is needed to bind a literal, declared parameter or expression of fixed locals. */
+  protected scalarOperand(expr: Expression, allowPointwise = false): number | undefined {
+    switch (expr.type) {
+      case NodeType.NumberLiteral: return (expr as NumberLiteral).value;
+      case NodeType.Identifier: {
+        const name = (expr as Identifier).name;
+        if (this.priorityFieldReader(name)) return undefined;
+        return this.context.hasVariable(name) ? (allowPointwise ? this.pointwiseLocals : this.constantLocals).get(name) : this.context.getParameter(name);
+      }
+      case NodeType.UnaryExpression: {
+        const op = expr as UnaryExpression, value = this.scalarOperand(op.operand, allowPointwise);
+        return value === undefined ? undefined : this.evaluateUnaryOperation(op.operator, value);
+      }
+      case NodeType.BinaryExpression: {
+        const op = expr as BinaryExpression, left = this.scalarOperand(op.left, allowPointwise), right = this.scalarOperand(op.right, allowPointwise);
+        return left === undefined || right === undefined ? undefined : this.evaluateBinaryOperation(left, op.operator, right);
+      }
+      case NodeType.FunctionCall: {
+        if (!allowPointwise) return undefined;
+        const call = expr as FunctionCall, kernel = fixedPointwise.get(call.name.toUpperCase());
+        if (!kernel || kernel.length !== call.arguments.length) return undefined;
+        const args = call.arguments.map(arg => this.scalarOperand(arg, true));
+        if (args.some(n => n === undefined)) return undefined;
+        return kernel(...args.map(n => [n!]))[0]; // same kernel as series evaluation, no market input
+      }
+      default: return undefined;
+    }
+  }
+
+  /**
+   * Visit an expression node
+   * @param expression - Expression node
+   * @returns Evaluated value as number array
+   */
+  protected evaluateOperand(expression: Expression): EvaluatedValue {
+    try {
+      return this.visitOperand(expression);
+    } catch (error) {
+      this.failedOperand ??= (expression as { location?: Identifier['location'] }).location;
+      throw error;
+    }
+  }
+
+  private visitOperand(expression: Expression): EvaluatedValue {
+    switch (expression.type) {
+      case NodeType.BinaryExpression:
+        return this.visitBinaryExpression(expression as BinaryExpression);
+      case NodeType.UnaryExpression:
+        return this.visitUnaryExpression(expression as UnaryExpression);
+      case NodeType.FunctionCall:
+        return this.visitFunctionCall(expression as FunctionCall);
+      case NodeType.Identifier:
+        return this.visitIdentifier(expression as Identifier);
+      case NodeType.NumberLiteral:
+        return this.visitNumberLiteral(expression as NumberLiteral);
+      case NodeType.StringLiteral:
+        return this.visitStringLiteral(expression as StringLiteral);
+      case NodeType.PeriodReference:
+        // M9-02 patch: cross-period / cross-formula reference node
+        return this.reference(expression as PeriodReference);
+      case NodeType.CrossSymbolReference:
+        return this.crossSymbol(expression as CrossSymbolReference);
+      default:
+        throw new Error(`Unknown expression type: ${expression.type}`);
+    }
+  }
+
+  /**
+   * Visit a binary expression
+   * @param node - BinaryExpression node
+   * @returns Evaluated value as number array
+   */
+  visitBinaryExpression(node: BinaryExpression): number[] {
+    const left = this.expectNumberArray(this.evaluateOperand(node.left), 'binary left operand');
+    const right = this.expectNumberArray(this.evaluateOperand(node.right), 'binary right operand');
+
+    // Ensure both arrays have the same length
+    const length = Math.min(left.length, right.length);
+    const result: number[] = new Array(length);
+
+    for (let i = 0; i < length; i++) {
+      result[i] = this.evaluateBinaryOperation(left[i], node.operator, right[i]);
     }
 
-    // M9-02 patch: bare builtin indicator identifiers (current period, TDX
-    // convention) — resolved AFTER user variables so a formula-local
-    // `MACD := ...` definition takes precedence (本机公式D full formula shape).
-    const builtinLine = builtinBareLine(upperName);
-    if (builtinLine) return this.resolveIndicatorLine(builtinLine[0], builtinLine[1], this.context.getMarketData(),
-      'DAY', this.context.getCrossPeriodResolver());
+    return result;
+  }
 
-    if (['FROMOPEN','TOTALFZNUM','ZSBLOCK'].includes(upperName)) throw new MissingFormulaDependency(upperName, `Undefined identifier: ${name}`);
-    throw new Error(`Undefined identifier: ${name}`);
+  /**
+   * Visit a unary expression
+   * @param node - UnaryExpression node
+   * @returns Evaluated value as number array
+   */
+  visitUnaryExpression(node: UnaryExpression): number[] {
+    const operand = this.expectNumberArray(this.evaluateOperand(node.operand), 'unary operand');
+    const result: number[] = new Array(operand.length);
+
+    for (let i = 0; i < operand.length; i++) {
+      result[i] = this.evaluateUnaryOperation(node.operator, operand[i]);
+    }
+
+    return result;
+  }
+
+  private visitStringLiteral(node: StringLiteral): string {
+    return node.value;
   }
 
   /**
@@ -1646,13 +2263,5 @@ export class Interpreter {
     // Create an array with the same length as market data, all values are the literal
     const length = this.context.getDataLength();
     return new Array(length).fill(node.value);
-  }
-
-  /**
-   * Get the execution context
-   * @returns Execution context
-   */
-  getContext(): ExecutionContext {
-    return this.context;
   }
 }

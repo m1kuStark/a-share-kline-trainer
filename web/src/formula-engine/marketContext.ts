@@ -6,7 +6,7 @@
  *   (constant series): 60/00 → 1 沪深主板 (frozen workspace convention);
  *   688/689 → 科创板; 300/301 → 创业板; 4/8/92 prefixes → 北交所. The non-main
  *   board values are proposed defaults (speed-reference table has no FINANCE(3)
- *   entry; distinct values enable `<>1` exclusion). Any other FINANCE argument
+ *   entry; distinct values enable `<>1` exclusion). FINANCE numbers verified against the local finance snapshot (financeIds.ts) read the injected source; any other FINANCE argument
  *   number raises a human-readable "not implemented" error — no fake values.
  * - `NAMELIKE(s)` / `CODELIKE(s)` = name / code prefix match (boolean constant
  *   series, TDX convention).
@@ -23,6 +23,7 @@
  * injects the StockContext via evaluate options (M9-02 provider precedent).
  */
 import type { FormulaDialect, FormulaTimeframe, MarketData } from './types/MarketData';
+import { FormulaUsageError } from './statementFailures';
 
 /** Industry attribution of the evaluated stock. */
 export interface StockIndustryContext {
@@ -150,6 +151,16 @@ export function alignIndexField(stockBars: MarketData[], indexBars: MarketData[]
   });
 }
 
+/**
+ * V14-FORMULA-07：跨品种引用 `"399005$CLOSE"` 的字段表。
+ * 官方文本（TCalc.dll）：$ 后支持 OPEN,HIGH,LOW,CLOSE,VOL,AMOUNT,VOLINSTK 等，也支持引用指标输出线。
+ * 本训练器只实现行情字段；简称别名（O/H/L/C/V）官方文本未列，按用户公式实际用法支持，登记为训练器扩展。
+ */
+export const crossSymbolFields: Readonly<Record<string, IndexField | undefined>> = Object.freeze({
+  OPEN: 'open', HIGH: 'high', LOW: 'low', CLOSE: 'close', VOL: 'volume', AMOUNT: 'amount',
+  O: 'open', H: 'high', L: 'low', C: 'close', V: 'volume',
+});
+
 /** Market-context function names usable without parentheses (identifier form). */
 export const MARKET_CONTEXT_BARE_FUNCTIONS: readonly string[] = [
   'HYBLOCK',
@@ -217,7 +228,7 @@ export function marketBlockName(fnName: string, context: StockContext): string {
 /** Industry index bars with a human-readable error when the context lacks them. */
 export function requireIndexBars(fnName: string, context: StockContext, timeframe: FormulaTimeframe = '1D'): MarketData[] {
   if (timeframe !== '1D') {
-    throw new Error(`${fnName}：行业指数仅支持日线，周线/月线暂不计算`);
+    throw new FormulaUsageError(`${fnName}：行业指数仅支持日线，周线/月线暂不计算`);
   }
   if (!context.industryIndexBars) {
     throw new Error(

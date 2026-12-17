@@ -1,3 +1,4 @@
+import { openDrawingPanel } from './training-flow'
 import { expect, test } from '@playwright/test'
 import { evidencePath } from './runtime'
 
@@ -13,6 +14,7 @@ test('跨除权日后价位线跟随同一历史K线，缩放和刷新不漂移'
   const bar = await page.evaluate(() => (window as any).__trainerChart.bars().at(-1))
   const position = await page.evaluate(({ timestamp, high }) => (window as any).__trainerChart.pointToPixel(timestamp, high), bar)
   const host = await page.locator('.chart-host').boundingBox()
+  await openDrawingPanel(page)
   await page.getByRole('combobox', { name: '吸附', exact: true }).selectOption('strong_magnet')
   await page.locator('.draw-toolbar').getByRole('button', { name: '价位线', exact: true }).click()
   await page.mouse.click(host!.x + position.x, host!.y + position.y)
@@ -79,6 +81,7 @@ test('跨除权日切周K只恢复周线画线，不回写日线或覆盖周线'
   }
   await page.goto('/')
   await expect(page.locator('.drawing-save-status')).toHaveText('已保存')
+  await openDrawingPanel(page)
   await page.getByRole('combobox', { name: '吸附', exact: true }).selectOption('strong_magnet')
   await drawAtLastHigh()
   await page.getByRole('tab', { name: '周K', exact: true }).click()
@@ -145,6 +148,7 @@ test('空画线跨除权日后新画价位线，普通刷新不会再次复权',
   const bar = await page.evaluate(() => (window as any).__trainerChart.bars().at(-1))
   const point = await page.evaluate(({ timestamp, high }) => (window as any).__trainerChart.pointToPixel(timestamp, high), bar)
   const host = await page.locator('.chart-host').boundingBox()
+  await openDrawingPanel(page)
   await page.getByRole('combobox', { name: '吸附', exact: true }).selectOption('strong_magnet')
   await page.locator('.draw-toolbar').getByRole('button', { name: '价位线', exact: true }).click()
   await page.mouse.click(host!.x + point.x, host!.y + point.y)

@@ -406,8 +406,8 @@ test('compact history exposes first and last row facts and linked actions in bot
   const exported = JSON.parse(gunzipSync(await readFile(exportPath)).toString('utf8'))
   expect(exported.trainingKey).toBe('9201.2026-10-03T00:00:00.000Z')
   await wheelHistory(page, 'last')
-  page.once('dialog', dialog => dialog.accept())
   await clickAtCenter(page, page.locator('.history-row').last().locator('.history-row-delete'))
+  await page.getByRole('alertdialog', { name: '删除训练记录' }).getByRole('button', { name: '删除', exact: true }).click()
   await expect.poll(() => deletedId).toBe(9206)
   await expect(page.locator('.history-row')).toHaveCount(5)
   // The delete endpoint is a presentation stub; this does not assert backend deletion integrity.

@@ -97,9 +97,16 @@ describe('Interpreter', () => {
       expect(result).toEqual([1000, 1200, 1100, 1300, 1400]);
     });
 
-    test('should throw error for undefined identifier', () => {
+    test('should blank the output and record a runtime note for an undefined identifier', () => {
+      // V14-FORMULA-CTX-01：未定义标识符按行留空，不再整条抛错；诊断要点名未定义的名字。
       const program = parse('X: UNKNOWN;');
-      expect(() => interpreter.visitProgram(program)).toThrow('Undefined identifier: UNKNOWN');
+      expect(() => interpreter.visitProgram(program)).not.toThrow();
+      expect(context.getOutput('X')).toEqual([NaN, NaN, NaN, NaN, NaN]);
+      const notes = context.getUnsupportedCalls();
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toMatchObject({ name: 'X', kind: 'runtime' });
+      expect(notes[0].reason).toMatch(/未定义/);
+      expect(notes[0].reason).toMatch(/\bUNKNOWN\b/);
     });
   });
 

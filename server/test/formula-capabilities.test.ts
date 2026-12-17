@@ -14,14 +14,29 @@ const preview=(source:string,stockContext: Record<string,unknown>|null=null,extr
 const record=(r:any)=>{expect(r.dependencies,'dependency report absent').toBeDefined();return r.dependencies as {items:{field:string;state:string;axis:string;source:string;reason:string}[];firstMissing:string|null;complete:boolean}}
 it('DATA-GRAPH expands actual helper lines without scanning strings or shadowed names',()=>{
  const src=`HYBLOCK:=3; A:HYBLOCK; {DYBLOCK} DRAWTEXT(1,C,'FROMOPEN'); M:"MACD.DIF#DAY"; X:"MIDPROBE.Z#DAY"; Y:"INNERPROBE.X#DAY";`
- expect(validateSource(mod,src)).not.toHaveProperty('dependencies'); const r=record(preview(src)); expect(r.complete).toBe(true); expect(r.items.map(i=>i.field).sort()).toEqual(['FINANCE(41)','NAMELIKE']); expect(r.firstMissing).toBe('NAMELIKE');
+ expect(validateSource(mod,src)).not.toHaveProperty('dependencies'); const g=preview(src); const r=record(g); expect(r.complete).toBe(true); expect(r.items.map(i=>i.field).sort()).toEqual(['FINANCE(41)','NAMELIKE']);
+ // V14-FORMULA-CTX-01：取不到数据与缺上下文改为按行留空：求值成功 → 没有首缺；受影响的行整段留空，其余语句照常出值。
+ expect((g as any).ok).toBe(true); expect(r.firstMissing).toBe(null);
+ const gouts=(g as any).outputs as any[]; const gline=(n:string)=>gouts.find(o=>o.name===n)?.data;
+ expect(gline('A')).toEqual([3]); expect(gline('X')).toEqual([null]); expect(gline('Y')).toEqual([null]);
+ expect((g as any).unsupported.some((u:any)=>u.kind==='runtime'&&/上下文/.test(u.reason))).toBe(true);
  const loop=record(preview('X:"LOOP.X#DAY";',null,{auxiliaryFormulas:{LOOP:'X:"LOOP.X#DAY"; Y:GNBLOCK;'}}));expect(loop.complete).toBe(false);expect(loop.firstMissing).toBe(null)
- const two=record(preview('A:"IDX.X#DAY"; B:"IDX.X#WEEK";', {code:'600519',name:'A',industry:null,industryIndexBars:toMarketData(rows)},{auxiliaryFormulas:{IDX:'X:HY_INDEXC;'}}));expect(two.items.map(i=>[i.axis,i.state]).sort()).toEqual([['1D','available'],['1W','unavailable']]);expect(two.firstMissing).toBe('HY_INDEXC')
+ const twoRes=preview('A:"IDX.X#DAY"; B:"IDX.X#WEEK";', {code:'600519',name:'A',industry:null,industryIndexBars:toMarketData(rows)},{auxiliaryFormulas:{IDX:'X:HY_INDEXC;'}});const two=record(twoRes);expect(two.items.map(i=>[i.axis,i.state]).sort()).toEqual([['1D','available'],['1W','unavailable']]);
+ // V14-FORMULA-CTX-01：行业指数用在周线轴属用法错（FormulaUsageError）→ 仍整条报错，不得按行留空；它不是数据缺项 → 没有首缺。
+ expect((twoRes as any).ok).toBe(false);expect((twoRes as any).error.message).toMatch(/行业指数仅支持日线/);expect(two.firstMissing).toBe(null)
 })
 it('DATA-FIRST attributes only the actual runtime blocker including a resolved finance argument',()=>{
- const s='P0:=41; A:FINANCE(P0); B:FROMOPEN;';const r=record(preview(s));expect(r.items.map(i=>i.field)).toContain('FINANCE(表达式)');expect(r.firstMissing).toBe('FINANCE(41)');
- const clock=record(preview('A:IF(0,FROMOPEN,1); B:DYNAINFO(5);'));expect(clock.firstMissing).toBe('FROMOPEN');expect(clock.items.map(i=>i.field)).toContain('DYNAINFO');
- const unsupported=record(preview('X:ZTPRICE(C,0.1); DRAWTEXT_FIX(1,0,0,0,\'TEST\');'));expect(unsupported.firstMissing).toBe('ZTPRICE');expect(unsupported.items.find(i=>i.field==='DRAWTEXT_FIX')?.state).toBe('unsupported');
+ const s='P0:=41; A:FINANCE(P0); B:FROMOPEN;';const res=preview(s);const r=record(res);expect(r.items.map(i=>i.field)).toContain('FINANCE(表达式)');
+ // V14-FORMULA-CTX-01：FINANCE(41) 本机取不到、FROMOPEN 是 pending 能力 → 两者都按行留空，求值成功 → 没有首缺。
+ expect(r.firstMissing).toBe(null);expect((res as any).warnings.join('；')).toMatch(/FINANCE\(41\) 不支持/);
+ expect((res as any).outputs.map((o:any)=>[o.name,o.data])).toEqual([['A',[null]],['B',[null]]]);
+ expect((res as any).unsupported.some((u:any)=>u.kind==='runtime'&&/FROMOPEN/.test(u.reason))).toBe(true);
+ const clock=record(preview('A:IF(0,FROMOPEN,1); B:DYNAINFO(5);'));expect(clock.firstMissing).toBe(null);expect(clock.items.map(i=>i.field)).toContain('DYNAINFO');
+ // V14-FORMULA-06：ZTPRICE/DTPRICE 已由引擎派发，不再是 pending 的 unsupported 缺项，也不占 firstMissing。
+ const unsupported=record(preview('X:ZTPRICE(C,0.1); Y:DTPRICE(C,0.1); DRAWTEXT_FIX(1,0,0,0,\'TEST\');'));expect(unsupported.firstMissing).toBe(null);
+ expect(unsupported.items.map(i=>i.field)).not.toContain('ZTPRICE');expect(unsupported.items.map(i=>i.field)).not.toContain('DTPRICE');
+ // V14-FORMULA-04：DRAWTEXT_FIX 已由引擎派发，不再是依赖报告里的 unsupported 绘图缺项，也不占 firstMissing。
+ expect(unsupported.items.map(i=>i.field)).not.toContain('DRAWTEXT_FIX');expect(unsupported.items.find(i=>i.field==='DRAWTEXT_FIX')).toBeUndefined();
  for(const bad of ['X:UNKNOWN_FN(1); B:FROMOPEN;','X:NAMELIKE(1); B:FROMOPEN;']) expect(record(preview(bad)).firstMissing).toBe(null)
 })
 it('DATA-TIME separates observed identity from undated membership across A and B',()=>{
@@ -29,16 +44,27 @@ it('DATA-TIME separates observed identity from undated membership across A and B
  expect(values(preview(src,a,{contextMode:'training'}))).toEqual([0]);expect(values(preview(src,b,{contextMode:'training'}))).toEqual([1]);expect(record(preview(src,b,{contextMode:'training'})).items[0].state).toBe('available');
  // GET /context may expose a display fallback. It is not a security name for calculation.
  const display={...b,name:b.code};const byName="X:NAMELIKE('60');";
- expect.soft(record(preview(byName,display,{contextMode:'training'}))).toMatchObject({firstMissing:'NAMELIKE',items:[{state:'unavailable'}]});
+ const byNameRes=preview(byName,display,{contextMode:'training'});
+ // V14-FORMULA-CTX-01：身份字段为空改为按行留空：不再整条失败，但不得把代码占位当名称（必须留空，不得出 0/1）。
+ expect.soft(record(byNameRes)).toMatchObject({firstMissing:null,items:[{state:'unavailable'}]});
+ expect.soft((byNameRes as any).outputs[0].data).toEqual([null]);
  const mounted=evaluateFormulaChart({bars:rows,timeframe:'1D',formulas:[make(15,'DISPLAY',byName,true)],contextMode:'training',stockContext:display});
- expect.soft(record(mounted[0]).firstMissing).toBe('NAMELIKE');
- const sector="S:=HYBLOCK; X:1;"; const historic=preview(sector,b,{contextMode:'training'});expect(historic.ok).toBe(false);expect(record(historic).items[0]).toMatchObject({field:'HYBLOCK',state:'unavailable',reason:expect.stringMatching(/历史|生效/)});
+ expect.soft(record(mounted[0]).firstMissing).toBe(null);
+ expect.soft(mounted[0].error).toBeNull();
+ expect.soft(mounted[0].lines[0].points.map(p=>p.value)).toEqual([null]);
+ const sector="S:=HYBLOCK; X:1;"; const historic=preview(sector,b,{contextMode:'training'});
+ // V14-FORMULA-CTX-01：训练推进日不得用现势目录补算历史归属 → 该行留空，其余语句照常出值。
+ expect(historic.ok).toBe(true);expect(record(historic).items[0]).toMatchObject({field:'HYBLOCK',state:'unavailable',reason:expect.stringMatching(/历史|生效/)});
+ expect((historic as any).outputs.map((o:any)=>[o.name,o.data])).toEqual([['X',[1]]]);
+ expect((historic as any).unsupported.some((u:any)=>u.kind==='runtime'&&/HYBLOCK/.test(u.reason))).toBe(true);
+ expect(JSON.stringify(historic)).not.toMatch(/TODAY_ONLY/);
  const allowed=preview(sector,b,{contextMode:'standalone'});expect(allowed.ok).toBe(true); const current=record(allowed);expect(current.firstMissing).toBe(null);expect(current.items[0].source).toMatch(/目录|上下文/);
- for(const mode of ['masked','replay']) {const r=record(preview(src,b,{contextMode:mode}));expect(r.firstMissing).toBe('NAMELIKE');expect(r.items[0]).toMatchObject({state:'unavailable',reason:expect.stringMatching(mode==='replay'?/录像|回放/:/盲训|遮蔽/)});expect(JSON.stringify(r)).not.toMatch(/600519|TODAY_ONLY/)}
+ for(const mode of ['masked','replay']) {const res=preview(src,b,{contextMode:mode});const r=record(res);expect(r.firstMissing).toBe(null);expect(r.items[0]).toMatchObject({state:'unavailable',reason:expect.stringMatching(mode==='replay'?/录像|回放/:/盲训|遮蔽/)});expect(JSON.stringify(r)).not.toMatch(/600519|TODAY_ONLY/);expect(JSON.stringify(res)).not.toMatch(/600519|TODAY_ONLY/);expect((res as any).outputs[0].data).toEqual([null])}
 })
 it('DATA-PATH shares preview chart and replay results without poisoning a sibling',()=>{
  const src='X:"MIDPROBE.Z#DAY"; Y:FROMOPEN;'; const stock={code:'600519',name:'B',industry:null};const run=(mode:'training'|'replay')=>evaluateFormulaChart({bars:rows,timeframe:'1D',formulas:[make(1,'ROOT',src,true),...helpers,make(6,'OTHER','V:C;',true)],stockContext:stock,contextMode:mode});
- for(const mode of ['training','replay'] as const){const [root,sibling]=run(mode);const r=record(root);expect(r).toEqual(record(preview(src,stock,{contextMode:mode})));expect(r.firstMissing).toBe(mode==='training'?'FINANCE(41)':'NAMELIKE');expect(sibling.error).toBeNull();expect(sibling.lines[0].points[0].value).toBe(9)}
+ for(const mode of ['training','replay'] as const){const [root,sibling]=run(mode);const r=record(root);expect(r).toEqual(record(preview(src,stock,{contextMode:mode})));// V14-FORMULA-CTX-01：训练下 FINANCE(41)/FROMOPEN、回放下 NAMELIKE 都按行留空 → 求值成功，没有首缺。
+ expect(r.firstMissing).toBe(null);expect(root.error).toBeNull();expect(root.lines.map(l=>l.name)).toEqual(['X','Y']);expect(root.lines[1].points.map(p=>p.value)).toEqual([null]);expect(root.lines[0].points.map(p=>p.value)).toEqual(mode==='training'?[1]:[null]);expect(sibling.error).toBeNull();expect(sibling.lines[0].points[0].value).toBe(9)}
 })
 
 it('DATA-ROUTE does not invent an auxiliary route for refused or undeclared provider lines',()=>{
@@ -59,13 +85,19 @@ it('DATA-ROUTE does not invent an auxiliary route for refused or undeclared prov
  for(const [route,line] of [['owned',undefined],['rejected',undefined],['defer',[1]]] as const) {
    expect.soft(()=>e.evaluate(helper,data,{...opt,builtinIndicators:{routeLine:()=>route,getLine:()=>line ? [...line]:undefined},auxiliaryFormulas:{HLP:'X:42;'}})).toThrow(/提供器/);
  }
- expect(record(preview(helper,null,{auxiliaryFormulas:aux}))).toMatchObject({complete:true,firstMissing:'FROMOPEN',items:[{field:'FROMOPEN'}]});
+ // V14-FORMULA-CTX-01：FROMOPEN 属 pending 能力 → 按行留空，求值成功 → 没有首缺；依赖报告仍如实列出该缺项。
+ const helperRes=preview(helper,null,{auxiliaryFormulas:aux});
+ expect(record(helperRes)).toMatchObject({complete:true,firstMissing:null,items:[{field:'FROMOPEN'}]});
+ expect((helperRes as any).ok).toBe(true);
+ expect((helperRes as any).outputs.map((o:any)=>[o.name,o.data])).toEqual([['X',[null]]]);
+ expect((helperRes as any).unsupported.some((u:any)=>u.kind==='runtime'&&/FROMOPEN/.test(u.reason))).toBe(true);
 })
 it('DATA-VALUE distinguishes an unusable argument and an unobserved dated index field',()=>{
- for(const src of ['X:FINANCE(REF(C,1));','X:MACD.DIF(FROMOPEN,26,9);']){
-   const res=preview(src);expect(res.ok).toBe(false);expect.soft(record(res).firstMissing,src).toBeNull();if(!res.ok)expect.soft(res.error.message).toMatch(/固定|编号|有限/)
- }
- expect(record(preview('P0:=41; X:FINANCE(P0);')).firstMissing).toBe('FINANCE(41)');
+ // V14-FORMULA-10：FINANCE 的编号不是固定数字 → 按行提示并留空，不再整体报错。
+ const dynamic=preview('X:FINANCE(REF(C,1));');expect(dynamic.ok).toBe(true);expect((dynamic as any).outputs[0].data).toEqual([null]);expect((dynamic as any).warnings.join('；')).toMatch(/FINANCE\(表达式\) 不支持/)
+ // FROMOPEN 仍按既有口径报错（它不是专有数据名单里的项）。
+ const blocked=preview('X:MACD.DIF(FROMOPEN,26,9);');expect(blocked.ok).toBe(false);expect.soft(record(blocked).firstMissing).toBeNull();if(!blocked.ok)expect.soft(blocked.error.message).toMatch(/固定|编号|有限/)
+ const resolved=preview('P0:=41; X:FINANCE(P0);');expect(resolved.ok).toBe(true);expect(record(resolved).firstMissing).toBeNull();expect((resolved as any).warnings.join('；')).toMatch(/FINANCE\(41\) 不支持/);
  const [current]=toMarketData(rows), other={...current,timestamp:current.timestamp-86400000,amount:18};
  for(const [list,state,value] of [[[other],'unavailable',null],[[other,current],'unavailable',null],[[other,{...current,amount:0}],'available',0]] as const){
   const res=preview('X:HY_INDEXA;',{code:'600000',name:'A',industry:null,industryIndexBars:list});expect(res).toMatchObject({ok:true,outputs:[{data:[value]}]});expect.soft(record(res)).toMatchObject({firstMissing:null,items:[{field:'HY_INDEXA',state}]})
@@ -86,7 +118,9 @@ it('DATA-HTTP uses the draft root and does not promote a code placeholder to a k
  const post=(url:string,payload:Record<string,unknown>)=>app.inject({method:'POST',url:'/api/formulas'+url,payload});
  const evalReq=(body:Record<string,unknown>)=>post('/evaluate',{code,...body});const run=async(source:string,extras:Record<string,unknown>={})=>{const r=await evalReq({source,dialect,...extras});expect(r.statusCode,r.body).toBe(200);return r.json()};
  for(const name of [null,code,'浦发银行']){if(name!==null)db.prepare("INSERT OR REPLACE INTO stocks(code,market,name,type,bars,mtime,last_date) VALUES (?,'sh',?,'stock',1,0,'2025-01-02')").run(code,name);
-  const res=await run("X:NAMELIKE('60');",{contextMode:'provided',stockContext:{name:'60伪造'}});expect.soft(res).toMatchObject(name==='浦发银行'?{ok:true,outputs:[{data:[0]}],dependencies:{items:[{state:'available'}]}}:{ok:false,dependencies:{firstMissing:'NAMELIKE',items:[{state:'unavailable'}]}});
+  const res=await run("X:NAMELIKE('60');",{contextMode:'provided',stockContext:{name:'60伪造'}});
+  // V14-FORMULA-CTX-01：名称取不到（只剩代码占位）→ 按行留空：不再整条失败，但不得出 0/1 把代码占位当名称。
+  expect.soft(res).toMatchObject(name==='浦发银行'?{ok:true,outputs:[{data:[0]}],dependencies:{items:[{state:'available'}]}}:{ok:true,outputs:[{data:[null]}],dependencies:{firstMissing:null,items:[{state:'unavailable'}]}});
   expect(await run("X:CODELIKE('60');")).toMatchObject({ok:true,outputs:[{data:[1]}]});}
  const create=await post('',{name:'SELF',source:'X:C;',placement:'sub',enabled:true,dialect});expect(create.statusCode,create.body).toBe(201);const id=create.json().id;
  const source='X:"SELF.X#DAY";'; const chart=evaluateFormulaChart({bars:rows,timeframe:'1D',formulas:[make(id,'SELF',source,true)]})[0];expect(chart.error).toMatch(/环/);
@@ -104,19 +138,26 @@ it('DATA-CODE never promotes a varying financial identifier to a window constant
  const ctx={code:'600000',name:'A',industry:null};for(const closes of [[3],[3,41],[41,3],[3,3]])for(const arg of ['C','REF(C,1)','IF(C,3,3)']){
   const input=closes.map((close,i)=>({...rows[0],close,date:`2025-01-0${i+2}`})),source=`X:FINANCE(${arg});`;
   for(const d of ['trainer-legacy','tdx-a-share-v1'] as const){const res=preview(source,ctx,{dialect:d,bars:toMarketData(input),dates:input.map(b=>b.date),limit:closes.length});const chart=evaluateFormulaChart({bars:input,timeframe:'1D',stockContext:ctx,formulas:[{...make(1,'CHECK',source,true),dialect:d}]})[0];
-   expect.soft(res).toMatchObject({ok:false,error:{message:expect.stringMatching(/固定/)},dependencies:{firstMissing:null}});expect.soft(chart.error).toMatch(/固定/);expect.soft(chart.dependencies?.firstMissing).toBeNull();}
+   // V14-FORMULA-10：编号不是固定数字 → 整行留空并按行提示；仍不得把逐根变化的编号提升成窗口常数。
+   expect.soft(res).toMatchObject({ok:true});expect.soft((res as any).outputs[0].data,d).toEqual(closes.map(()=>null));expect.soft((res as any).warnings.join('；'),d).toMatch(/FINANCE\(表达式\) 不支持/)
+   expect.soft(chart.error,d).toBeNull();expect.soft(chart.lines[0].points.map(p=>p.value),d).toEqual(closes.map(()=>null));expect.soft(chart.dependencies?.firstMissing,d).toBeNull();}
  }
- expect(preview('N0:=IF(1,3,4); X:FINANCE(N0);',ctx)).toMatchObject({ok:true,outputs:[{data:[1]}]});expect(record(preview('N0:=41; X:FINANCE(N0);')).firstMissing).toBe('FINANCE(41)')
+ expect(preview('N0:=IF(1,3,4); X:FINANCE(N0);',ctx)).toMatchObject({ok:true,outputs:[{data:[1]}]})
+ const resolvedId=preview('N0:=41; X:FINANCE(N0);');expect(resolvedId.ok).toBe(true);expect(record(resolvedId).firstMissing).toBeNull();expect((resolvedId as any).warnings.join('；')).toMatch(/FINANCE\(41\) 不支持/)
 })
 it('DATA-ARITY rejects malformed clock calls without a data blocker',()=>{
  for(const src of ['X:FROMOPEN(1);','X:FROMOPEN(FROMOPEN);'])expect(preview(src)).toMatchObject({ok:false,error:{message:expect.stringMatching(/0 个参数|0 arguments/)},dependencies:{firstMissing:null}});
- for(const src of ['X:FROMOPEN;','X:FROMOPEN();'])expect(record(preview(src)).firstMissing).toBe('FROMOPEN');
+ // V14-FORMULA-CTX-01：pending 能力（FROMOPEN）可留空 → 求值成功，没有首缺；该行整段留空并按行说明。
+ for(const src of ['X:FROMOPEN;','X:FROMOPEN();']){const res=preview(src);expect(record(res).firstMissing).toBe(null);expect((res as any).ok).toBe(true);expect((res as any).outputs.map((o:any)=>[o.name,o.data])).toEqual([['X',[null]]]);expect((res as any).unsupported.some((u:any)=>u.kind==='runtime'&&/FROMOPEN/.test(u.reason))).toBe(true)}
 })
 it('DATA-BARE follows provider fallback for unshadowed bare aliases on the right axis',()=>{
  const e=new FormulaEngine(), b=toMarketData(rows), provider={getLine:()=>undefined,routeLine:()=> 'defer' as const};
  for(const alias of ['DIF','DEA','MACD']){
-  const opt={builtinIndicators:provider,auxiliaryFormulas:{MACD:{source:`${alias}:FROMOPEN;`,dialect}}}, src=`X:${alias};`;let error:unknown;try{e.evaluate(src,b,opt)}catch(e){error=e}
-  expect.soft(e.inspectDependencies(src,opt,error)).toMatchObject({complete:true,items:[{origin:'helper',field:'FROMOPEN'}],firstMissing:'FROMOPEN'});
+  const opt={builtinIndicators:provider,auxiliaryFormulas:{MACD:{source:`${alias}:FROMOPEN;`,dialect}}}, src=`X:${alias};`;let error:unknown;let lines:any;try{lines=e.evaluate(src,b,opt).outputs}catch(e){error=e}
+  // V14-FORMULA-CTX-01：辅助式里的 FROMOPEN 按行留空 → 不再整条报错；依赖报告仍如实列出 helper 归属的缺项，但没有首缺。
+  expect.soft(error).toBeUndefined();
+  expect.soft(e.inspectDependencies(src,opt,error)).toMatchObject({complete:true,items:[{origin:'helper',field:'FROMOPEN'}],firstMissing:null});
+  expect.soft(lines.map((o:any)=>[o.name,o.data])).toEqual([['X',[NaN]]]);
   const safe=`${alias}:=3; X:${alias};`;expect(e.evaluate(safe,b,opt).outputs[0].data).toEqual([3]);expect(e.inspectDependencies(safe,opt)).toMatchObject({items:[],complete:true});
  }
  const opts={seriesTimeframe:'1W' as const,builtinIndicators:provider,auxiliaryFormulas:{MACD:{source:'DIF:PERIOD;',dialect},WRAP:'V:DIF;'}};
@@ -138,13 +179,22 @@ it('DATA-BIND-SCOPE never expands a helper used only inside a fixed argument',()
    expect(chart.dependencies).toEqual(p.dependencies);return {preview:p,chart};
  };
  for(const has of [false,true])for(const tf of ['1D','1W'] as const)for(const src of ['V:FINANCE(HLP.X());','V:MACD.DIF(HLP.X(),26,9);']){
-   const {preview:p,chart}=both(src,tf,has); expect.soft(chart.error).toMatch(/固定/);expect.soft(p).toMatchObject({ok:false,error:{message:expect.stringMatching(/固定/)},dependencies:{firstMissing:null,complete:true}});
+   const {preview:p,chart}=both(src,tf,has);
+   if(src.startsWith('V:FINANCE(')){
+     // V14-FORMULA-10：FINANCE 的编号不是固定数值 → 按行提示并留空，不再整体报错；固定实参里的辅助公式仍不被展开。
+     expect.soft(p.ok,src).toBe(true);expect.soft((p as any).warnings.join('；'),src).toMatch(/FINANCE\(表达式\) 不支持/);expect.soft(chart.error,src).toBeNull();
+   } else {
+     expect.soft(chart.error).toMatch(/固定/);expect.soft(p).toMatchObject({ok:false,error:{message:expect.stringMatching(/固定/)},dependencies:{firstMissing:null,complete:true}});
+   }
    expect.soft(record(p).items.filter(i=>i.field==='FROMOPEN')).toEqual([]);
  }
  for(const src of ['V:EMA(C,HLP.X());','V:FROMOPEN(HLP.X());']){
    const {preview:p}=both(src,'1D',true,'tdx-a-share-v1');expect.soft(record(p).items.filter(i=>i.field==='FROMOPEN' && (i as any).origin==='helper').length).toBe(src.startsWith('V:FROMOPEN')?1:0);
    expect.soft(record(p).firstMissing).toBeNull();
  }
- const executed=both('N0:=HLP.X(); V:FINANCE(N0);','1D',true).preview;expect(record(executed)).toMatchObject({firstMissing:'FROMOPEN',items:expect.arrayContaining([expect.objectContaining({field:'FROMOPEN',origin:'helper'})])});
+ const executed=both('N0:=HLP.X(); V:FINANCE(N0);','1D',true).preview;
+ // V14-FORMULA-CTX-01：FROMOPEN 与 FINANCE(表达式) 都按行留空 → 求值成功，没有首缺；缺项仍如实列出（含 helper 归属）。
+ expect(record(executed)).toMatchObject({firstMissing:null,items:expect.arrayContaining([expect.objectContaining({field:'FROMOPEN',origin:'helper'})])});
+ expect((executed as any).ok).toBe(true);
  expect(both('N0:=HLP.X(); V:FINANCE(N0);','1W',true).chart.error).toMatch(/已聚合.*#DAY/);
 })

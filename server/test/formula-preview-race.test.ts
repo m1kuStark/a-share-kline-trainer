@@ -5,6 +5,7 @@ import * as Vue from 'vue'
 import { expect, it, vi } from 'vitest'
 import * as api from '../../web/src/api'
 import * as library from '../../web/src/formulaLibraryChanges'
+import * as errorText from '../../web/src/errorText'
 
 // Run the editor's actual SFC setup, Vue lifecycle/watches, API and shared publication.
 // Only the transport is delayed and the DOM renderer omitted (Edge covers the rendered panel).
@@ -12,7 +13,7 @@ function mountEditor() {
   const filename='FormulaSettings.vue'; const src=readFileSync(new URL('../../web/src/components/'+filename,import.meta.url),'utf8')
   const {descriptor}=parse(src,{filename}); const script=compileScript(descriptor,{id:'dep-race'}).content
   const js=transformSync(script,{loader:'ts',format:'cjs',platform:'node'}).code; const module={exports:{} as any}
-  const deps:Record<string,unknown>={vue:Vue,'../api':api,'../formulaLibraryChanges':library,'./FormulaPlotPreview.vue':{}}
+  const deps:Record<string,unknown>={vue:Vue,'../api':api,'../formulaLibraryChanges':library,'../errorText':errorText,'./FormulaPlotPreview.vue':{}}
   Function('require','module','exports',js)((id:string)=>{if(!(id in deps))throw Error('unexpected editor dependency '+id);return deps[id]},module,module.exports)
   const renderer=Vue.createRenderer<any,any>({createElement:()=>({}),createText:()=>({}),createComment:()=>({}),insert(){},remove(){},setText(){},setElementText(){},parentNode:()=>null,nextSibling:()=>null,patchProp(){}})
   const app=renderer.createApp({...module.exports.default,render:()=>null});const view=app.mount({})

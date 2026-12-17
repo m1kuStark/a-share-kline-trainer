@@ -1068,6 +1068,51 @@ describe('random session reveal and classic compatibility', () => {
     })
   })
 
+  it('abandon 返回完整快照：random_both 下 meta 与成交同属真实日，不再混入平移日', async () => {
+    await withFixture(async ({ app, database, config }) => {
+      vi.setSystemTime(FIXED_NOW)
+      const { createRandomTraining } = await import('../src/train/random-mode.js')
+      // rng 恒 0.9：偏移正负号位是 rng() < 0.5，故偏移恒为正（1..3650 天），两套日历必然错开
+      const created = await createRandomTraining(database, config, {
+        dimension: 'random_both', window_bars: 10, random: () => 0.9,
+      })
+      const row = singleTraining(database)
+      expect(row.id).toBe(created.id)
+      const offset = row.random_time_offset_days as number
+      expect(offset).toBeGreaterThan(0)
+      const realCurrentDate = row.current_date as string
+
+      const traded = await app.inject({
+        method: 'POST', url: `/api/trainings/${row.id}/trade`, payload: { side: 'buy', weightPct: 50 },
+      })
+      expect(traded.statusCode).toBe(200)
+      const realTradeDate = (database
+        .prepare('SELECT trade_date FROM trades WHERE training_id = ? ORDER BY seq DESC LIMIT 1')
+        .get(row.id) as { trade_date: string }).trade_date
+
+      // 运行中：当前日与成交都在平移空间，且确实比真实日晚——这就是「两套日历」的现场
+      const running = await app.inject({ method: 'GET', url: `/api/trainings/${row.id}/bars?tf=1D` })
+      expect(running.statusCode).toBe(200)
+      const runningBody = running.json()
+      expect(runningBody.training.currentDate).toBe(addDays(realCurrentDate, offset))
+      expect(runningBody.trades.at(-1).date).toBe(addDays(realTradeDate, offset))
+
+      const abandoned = await app.inject({ method: 'POST', url: `/api/trainings/${row.id}/abandon` })
+      expect(abandoned.statusCode).toBe(200)
+      const body = abandoned.json()
+      // 与结算同形的完整快照：不再只回 training
+      expect(body.training.status).toBe('abandoned')
+      expect(body.account.equity).toBeGreaterThan(0)
+      expect(Array.isArray(body.orders)).toBe(true)
+      expect(body.equityCurve.length).toBeGreaterThan(0)
+      // 成交量纲与 meta 一致：都是真实日。旧实现的「只换 training」合并会让这两者差 offset 天，
+      // 录制的终末检查点随即被导出校验判「成交事实晚于当前检查点」。
+      expect(body.trades).toHaveLength(1)
+      expect(body.trades[0].date).toBe(realTradeDate)
+      for (const trade of body.trades) expect(trade.date <= body.training.currentDate).toBe(true)
+    })
+  })
+
   it('keeps classic tier creation fully unmasked with no random field', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)

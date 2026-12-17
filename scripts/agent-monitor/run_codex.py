@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """run_codex.py — 会话中枢桥：向 pinned 的 Codex 会话注入 prompt 并收回结构化结果。
 
-所有强模型调用续接同一会话（上下文继承、缓存命中）；默认 read-only 沙箱，
-执行类派发显式提权 workspace-write。与 run_glm.py 同构：注册表归 `--home`，
+所有强模型调用续接同一会话（上下文继承、缓存命中）。沙箱档位必须显式传入
+（--sandbox read-only|workspace-write|danger-full-access），缺参按用法错误拒绝、
+不再静默回退 read-only。跑完自动扫事件流：出现 Git 写命令即判该轮无效并记录
+（Windows 沙箱对工作树 Git 元数据显式 Deny，workspace-write 下 git add/commit
+按设计必然失败），不自动重跑。与 run_glm.py 同构：注册表归 `--home`，
 jobs/<batch>.json 与 controller_runner 的归属校验（id/worktree/logPath）兼容。
 
 实测契约（2026-09-25，codex-cli 0.157.0，Desktop 写入 0.155.0-alpha.16.4）：
@@ -25,6 +28,8 @@ import hashlib
 import json
 import os
 import pathlib
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -38,11 +43,67 @@ EXIT_NO_PIN = 5
 EXIT_EXEC_FAILED = 6
 EXIT_USAGE = 7
 EXIT_BATCH_EXISTS = 8
+# 事件流里出现 Git 写命令：该轮无效（不自动重跑，交人工核对）。
+EXIT_INVALID = 9
 # 超时杀树后验证整棵进程树消亡的有界等待（秒）。
 KILL_WAIT_SECONDS = 10.0
 TREE_POLL_SECONDS = 0.5
 
 SANDBOX_CHOICES = ("read-only", "workspace-write", "danger-full-access")
+
+# 事件流里的 Git 写子命令。Windows 沙箱先给 -C 目录授可写 ACE，随后对工作树
+# Git 元数据（.git 指针、主仓 .git/worktrees/<名>、gitdir）显式 Deny，所以
+# workspace-write 档下这些命令按设计不可能成功；出现即说明派发口径不对。
+GIT_WRITE_SUBCOMMANDS = frozenset((
+    "add", "am", "apply", "branch", "checkout", "cherry-pick", "clean",
+    "commit", "config", "fetch", "filter-branch", "gc", "merge", "mv",
+    "notes", "pack-refs", "prune", "pull", "push", "rebase", "reflog",
+    "remote", "repack", "replace", "reset", "restore", "revert", "rm",
+    "stash", "submodule", "switch", "symbolic-ref", "tag", "update-ref",
+    "worktree",
+))
+# 这些全局选项自带一个值，跳过值才能读到真正的子命令（如 git -C <dir> add）。
+GIT_GLOBAL_OPTS_WITH_VALUE = frozenset((
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
+    "--config-env", "--super-prefix", "--attr-source",
+))
+GIT_TOKEN_RE = re.compile(r"(?<![\w.-])git(?:\.exe)?(?![\w.-])", re.IGNORECASE)
+
+# 强制安全口径：每轮必须带齐，缺一项即拒绝启动（不再依赖 config.toml 兜底）。
+# 11 个 --disable 经 `codex features list` 确认真实存在（2026-12-09）。
+DEFAULT_MODEL = "gpt-6.2-astra"
+DEFAULT_REASONING_EFFORT = "max"
+DISABLED_FEATURES = (
+    "plugins", "hooks", "computer_use", "browser_use",
+    "browser_use_external", "browser_use_full_cdp_access",
+    "in_app_browser", "apps", "daemon_auto_start", "memories",
+    "local_thread_store_compression",
+)
+FORCED_CODEX_CONFIG = (
+    ("notify", "[]"),
+    ("mcp_servers.node_repl.enabled", "false"),
+)
+FORBIDDEN_CODEX_ARGS = (
+    "--dangerously-bypass-approvals-and-sandbox",
+    "--dangerously-bypass-hook-trust",
+    "--approve-for-me",
+    "--ignore-user-config",
+    "--yolo",
+)
+SAFE_VALUE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+# 风险功能痕迹：事件项类型、命令/输出文本与 stderr 的判定标记。
+RISK_ITEM_TYPE_MARKERS = (
+    "mcp_tool_call", "computer_use", "computer-use", "browser",
+    "hook", "daemon", "notify",
+)
+RISK_TEXT_MARKERS = (
+    "node_repl", "codex-computer-use", "computer_use", "computer-use",
+    "browser_use", "browser-use", "in_app_browser", "app-server daemon",
+    "daemon_auto_start", "ralph-loop",
+)
+UNDER_DEVELOPMENT_RE = re.compile(
+    r"Under-development features enabled:\s*([A-Za-z0-9_,\s]+)",
+    re.IGNORECASE)
 
 
 def default_home():
@@ -166,10 +227,12 @@ class SessionLock:
             "pid": os.getpid(), "acquiredAt": _now_iso()}).encode())
         return True
 
-    def release(self):
+    def release(self, keep=False):
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
+            if keep:
+                return
             try:
                 os.unlink(str(self.path))
             except FileNotFoundError:
@@ -249,7 +312,7 @@ def parse_events(events_path):
     """返回 (completed, answer, usage, thread_id)。stdout 块缓冲，退出后解析。"""
     completed, answer, usage, thread_id = False, None, None, None
     try:
-        with open(events_path, "r", encoding="utf-8") as handle:
+        with open(events_path, "r", encoding="utf-8-sig") as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -273,8 +336,341 @@ def parse_events(events_path):
     return completed, answer, usage, thread_id
 
 
-def build_argv(cli, sandbox, session_id, out_dir, add_dirs=()):
-    argv = [cli, "exec", "-s", sandbox, "--skip-git-repo-check"]
+def _command_text(item):
+    if not isinstance(item, dict):
+        return None
+    command = item.get("command")
+    if isinstance(command, str):
+        return command
+    if isinstance(command, (list, tuple)):
+        return " ".join(str(part) for part in command)
+    return None
+
+
+def find_git_writes(command):
+    """返回 command 里出现的 Git 写子命令（按出现顺序去重）。
+
+    保守判定：只取 `git` 之后第一个非选项 token 作为子命令，命令包装
+    （powershell -Command "git add -A"）与 `git -C <dir> add` 都能识别；
+    git branch/tag/remote 这类可读可写子命令一律按写处理。误判方向是
+    「判无效」而不是放行，交人工核对。
+    """
+    if not command:
+        return []
+    found = []
+    for match in GIT_TOKEN_RE.finditer(command):
+        segment = command[match.end():]
+        segment = re.split(r"[;&|\n]", segment, maxsplit=1)[0].strip(" \t\"'`")
+        if not segment:
+            continue
+        try:
+            tokens = shlex.split(segment, posix=False)
+        except ValueError:
+            tokens = segment.split()
+        index, subcommand = 0, None
+        while index < len(tokens):
+            token = tokens[index]
+            if token in GIT_GLOBAL_OPTS_WITH_VALUE:
+                index += 2
+                continue
+            if token.startswith("-"):
+                index += 1
+                continue
+            subcommand = token
+            break
+        if subcommand in GIT_WRITE_SUBCOMMANDS and subcommand not in found:
+            found.append(subcommand)
+    return found
+
+
+def scan_git_writes(events_path):
+    """扫描 codex --json 事件流的 command_execution，返回 (违规, 坏行数)。
+
+    同一 item id 的 started/updated/completed 只记一条；事件没有时间戳时
+    用 observedAt 记录扫描时刻，并附事件行号。文件缺失视为无违规。
+    """
+    violations, parse_errors, seen = [], 0, set()
+    try:
+        handle = open(events_path, "r", encoding="utf-8-sig")
+    except OSError:
+        return violations, parse_errors
+    with handle:
+        for line_number, line in enumerate(handle, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                parse_errors += 1
+                continue
+            if event.get("type") not in ("item.started", "item.updated",
+                                          "item.completed"):
+                continue
+            item = event.get("item")
+            command = _command_text(item)
+            if not command:
+                continue
+            item_id = item.get("id") if isinstance(item, dict) else None
+            for subcommand in find_git_writes(command):
+                key = (item_id, command, subcommand) if item_id else (
+                    line_number, command, subcommand)
+                if key in seen:
+                    continue
+                seen.add(key)
+                violations.append({
+                    "subcommand": subcommand,
+                    "command": command,
+                    "eventLine": line_number,
+                    "eventTime": (event.get("ts") or event.get("timestamp")
+                                  or event.get("at")),
+                    "observedAt": _now_iso(),
+                })
+    return violations, parse_errors
+
+
+def security_plan(model, reasoning_effort, ephemeral, allowed_features):
+    allowed = set(allowed_features or ())
+    return {
+        "model": model,
+        "reasoning_effort": reasoning_effort,
+        "ephemeral": bool(ephemeral),
+        "disabled_features": [feature for feature in DISABLED_FEATURES
+                              if feature not in allowed],
+        "allowed_features": [feature for feature in DISABLED_FEATURES
+                             if feature in allowed],
+    }
+
+
+def required_codex_args(plan):
+    args = ["-a", "never", "exec"]
+    if plan["ephemeral"]:
+        args.append("--ephemeral")
+    for key, value in FORCED_CODEX_CONFIG:
+        args += ["-c", "%s=%s" % (key, value)]
+    args += ["-m", plan["model"]]
+    args += ["-c", 'model_reasoning_effort="%s"' % plan["reasoning_effort"]]
+    for feature in plan["disabled_features"]:
+        args += ["--disable", feature]
+    return args
+
+
+def validate_codex_argv(argv, plan):
+    """强制口径自检；返回错误文本或 None。缺项/越权开关一律拒绝启动。"""
+    expected = required_codex_args(plan)
+    cursor = 0
+    for token in expected:
+        try:
+            cursor = argv.index(token, cursor) + 1
+        except ValueError:
+            return "missing required security argument: %s" % token
+    if argv.index("-a") > argv.index("exec"):
+        return "-a never must precede exec"
+    if "resume" not in argv:
+        return "missing required security argument: resume"
+    if "-C" not in argv:
+        return "missing required security argument: -C"
+    position = argv.index("-C")
+    if position + 1 >= len(argv) or argv[position + 1].startswith("-"):
+        return "-C requires a worktree directory"
+    if position > argv.index("resume"):
+        return "-C must precede resume"
+    for forbidden in FORBIDDEN_CODEX_ARGS:
+        if forbidden in argv:
+            return "forbidden argument present: %s" % forbidden
+    return None
+
+
+def _event_payload(event):
+    if not isinstance(event, dict):
+        return None
+    payload = event.get("payload")
+    return payload if isinstance(payload, dict) else event
+
+
+def _extract_effective(payload):
+    """从 rollout turn_context / thread_settings_applied 提取生效值。"""
+    values = {}
+    if not isinstance(payload, dict):
+        return values
+    settings = payload.get("thread_settings")
+    if isinstance(settings, dict):
+        payload = settings
+    if payload.get("model"):
+        values["model"] = payload["model"]
+    effort = payload.get("effort")
+    if effort is None:
+        effort = payload.get("reasoning_effort")
+    if effort is not None:
+        values["reasoning_effort"] = effort
+    if payload.get("approval_policy") is not None:
+        values["approval_policy"] = payload["approval_policy"]
+    sandbox = payload.get("sandbox_policy")
+    if isinstance(sandbox, dict):
+        sandbox = sandbox.get("type")
+    if sandbox is not None:
+        values["sandbox_policy"] = sandbox
+    if "disabled_plugin_ids" in payload:
+        values["disabled_plugin_ids"] = payload.get("disabled_plugin_ids") or []
+    return values
+
+
+def read_effective_from_events(events_path):
+    values, observed = {}, []
+    try:
+        handle = open(events_path, "r", encoding="utf-8-sig")
+    except OSError:
+        return values, observed
+    with handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            found = _extract_effective(_event_payload(event))
+            if found:
+                values.update(found)
+                kind = event.get("type")
+                payload = event.get("payload")
+                if isinstance(payload, dict) and payload.get("type"):
+                    kind = "%s:%s" % (kind, payload.get("type"))
+                if kind not in observed:
+                    observed.append(kind)
+    return values, observed
+
+
+def read_effective_from_rollout(codex_home, session_id, not_before=None):
+    path = find_newest_turn_file(codex_home, session_id)
+    if path is None:
+        return {}, None, "no rollout file for this session"
+    try:
+        if not_before is not None and path.stat().st_mtime < not_before - 5:
+            return {}, None, "newest rollout predates this dispatch"
+    except OSError:
+        return {}, str(path), "rollout stat failed"
+    values, seen_context = {}, False
+    try:
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            for index, line in enumerate(handle):
+                if index > 600:
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                kind = event.get("type")
+                payload = event.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                if kind == "turn_context":
+                    values.update(_extract_effective(payload))
+                    seen_context = True
+                elif (kind == "event_msg"
+                      and payload.get("type") == "thread_settings_applied"):
+                    values.update(_extract_effective(payload))
+                    seen_context = True
+                if seen_context and index > 40:
+                    break
+    except OSError:
+        return {}, str(path), "rollout unreadable"
+    return values, str(path), None if values else "rollout had no turn_context"
+
+
+def scan_risk_activity(events_path, stderr_path=None):
+    """扫描风险功能痕迹：MCP 工具、computer use、browser、hooks、daemon、notify。"""
+    findings, seen = [], set()
+    try:
+        handle = open(events_path, "r", encoding="utf-8-sig")
+    except OSError:
+        handle = None
+    if handle is not None:
+        with handle:
+            for line_number, line in enumerate(handle, 1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                item = event.get("item")
+                if not isinstance(item, dict):
+                    continue
+                item_type = str(item.get("type") or "")
+                lowered_type = item_type.lower()
+                if any(marker in lowered_type
+                       for marker in RISK_ITEM_TYPE_MARKERS):
+                    key = ("item", line_number, item_type,
+                           item.get("server"), item.get("tool"))
+                    if key not in seen:
+                        seen.add(key)
+                        findings.append({
+                            "kind": "item:%s" % item_type,
+                            "server": item.get("server"),
+                            "tool": item.get("tool"),
+                            "eventLine": line_number,
+                            "observedAt": _now_iso(),
+                        })
+                message = str(item.get("message") or "")
+                match = UNDER_DEVELOPMENT_RE.search(message)
+                if match:
+                    for feature in re.split(r"[,\s]+", match.group(1).strip()):
+                        key = ("feature", feature)
+                        if feature and key not in seen:
+                            seen.add(key)
+                            findings.append({
+                                "kind": "feature_enabled",
+                                "feature": feature,
+                                "eventLine": line_number,
+                                "observedAt": _now_iso(),
+                            })
+                command = _command_text(item)
+                if command:
+                    lowered = command.lower()
+                    marker = next((candidate for candidate in RISK_TEXT_MARKERS
+                                   if candidate in lowered), None)
+                    if marker:
+                        key = ("command", marker, command)
+                        if key not in seen:
+                            seen.add(key)
+                            findings.append({
+                                "kind": "command",
+                                "marker": marker,
+                                "command": command,
+                                "eventLine": line_number,
+                                "observedAt": _now_iso(),
+                            })
+    if stderr_path:
+        try:
+            with open(stderr_path, "r", encoding="utf-8",
+                      errors="replace") as handle:
+                text = handle.read()
+        except OSError:
+            text = ""
+        lowered = text.lower()
+        marker = next((candidate for candidate in RISK_TEXT_MARKERS
+                       if candidate in lowered), None)
+        if marker:
+            findings.append({"kind": "stderr", "marker": marker,
+                             "observedAt": _now_iso()})
+    return findings
+
+
+def build_argv(cli, sandbox, session_id, out_dir, add_dirs=(), plan=None,
+               cwd=None):
+    plan = plan or security_plan(DEFAULT_MODEL, DEFAULT_REASONING_EFFORT,
+                                 True, ())
+    argv = [cli] + required_codex_args(plan)
+    argv += ["-s", sandbox]
+    if cwd:
+        argv += ["-C", str(cwd)]
+    argv += ["--skip-git-repo-check"]
     for extra in add_dirs:
         argv += ["--add-dir", str(extra)]
     argv += ["resume", session_id, "-", "--json",
@@ -430,10 +826,28 @@ def cmd_wake(args):
             events_path = out_dir / "events.jsonl"
         err_path = pathlib.Path(str(events_path) + ".err")
         prompt = read_prompt(args)
+        plan = security_plan(args.model, args.reasoning_effort,
+                             not args.no_ephemeral, args.allow_feature)
+        overrides = {}
+        if plan["model"] != DEFAULT_MODEL:
+            overrides["model"] = plan["model"]
+        if plan["reasoning_effort"] != DEFAULT_REASONING_EFFORT:
+            overrides["reasoning_effort"] = plan["reasoning_effort"]
+        if not plan["ephemeral"]:
+            overrides["ephemeral"] = False
+        if plan["allowed_features"]:
+            overrides["allowed_features"] = plan["allowed_features"]
         argv = build_argv(args.cli, args.sandbox, session_id, out_dir,
                           add_dirs=[pathlib.Path(p).resolve()
-                                    for p in (args.add_dirs or [])])
+                                    for p in (args.add_dirs or [])],
+                          plan=plan, cwd=args.cwd)
+        argv_error = validate_codex_argv(argv, plan)
+        if argv_error:
+            print(json.dumps({"ok": False, "error": argv_error},
+                             ensure_ascii=False), file=sys.stderr)
+            return EXIT_USAGE
 
+        started_epoch = time.time()
         duration = 0.0
         exit_code, state = None, "failed"
         cleanup_confirmed = True
@@ -465,6 +879,19 @@ def cmd_wake(args):
             break
 
         completed, answer, usage, reported_id = parse_events(events_path)
+        git_writes, event_parse_errors = scan_git_writes(events_path)
+        risk_activity = scan_risk_activity(events_path, err_path)
+        effective_events, effective_event_sources = read_effective_from_events(
+            events_path)
+        effective_rollout, session_file, rollout_note = (
+            read_effective_from_rollout(args.codex_home, session_id,
+                                        started_epoch))
+        if plan["ephemeral"]:
+            if session_file:
+                rollout_note = ("ephemeral requested but a new rollout "
+                                "appeared: %s" % session_file)
+            else:
+                rollout_note = "ephemeral session: no rollout is persisted"
         if state == "timeout" and not cleanup_confirmed:
             cleanup_uncertain = True
         if state != "timeout":
@@ -481,6 +908,82 @@ def cmd_wake(args):
                 identity_error = ("session identity mismatch: requested %s, "
                                   "thread.started returned %s"
                                   % (session_id, reported_id))
+        argv_effective = {
+            "model": plan["model"],
+            "reasoning_effort": plan["reasoning_effort"],
+            "approval_policy": "never",
+            "sandbox_policy": args.sandbox,
+            "ephemeral": plan["ephemeral"],
+            "disabled_plugin_ids": None,
+            "disabled_features": plan["disabled_features"],
+            "session_file": session_file,
+            "session_persisted": bool(session_file),
+        }
+        observed = {}
+        sources = {key: "argv" for key in (
+            "model", "reasoning_effort", "approval_policy", "sandbox_policy",
+            "ephemeral", "disabled_features", "session_file")}
+        for key in ("model", "reasoning_effort", "approval_policy",
+                    "sandbox_policy", "disabled_plugin_ids"):
+            if key in effective_rollout:
+                observed[key] = effective_rollout[key]
+                sources[key] = "rollout"
+            elif key in effective_events:
+                observed[key] = effective_events[key]
+                sources[key] = "events"
+        effective = dict(argv_effective)
+        effective.update(observed)
+        feature_state = {}
+        for feature in ("memories", "local_thread_store_compression"):
+            feature_state[feature] = (
+                "disabled" if feature in plan["disabled_features"]
+                else "allowed_by_override")
+            sources["feature:" + feature] = "argv"
+        for finding in risk_activity:
+            if finding["kind"] == "feature_enabled":
+                feature_state[finding["feature"]] = "enabled"
+                sources["feature:" + finding["feature"]] = "events"
+        effective["feature_state"] = feature_state
+        effective["sources"] = sources
+        if session_file:
+            sources["session_file"] = "rollout"
+            effective["session_dir"] = str(pathlib.Path(session_file).parent)
+        effective["rollout_note"] = rollout_note
+        if effective_event_sources:
+            effective["observed_event_types"] = effective_event_sources
+        mismatches = []
+        for key, expected_value in (
+                ("model", plan["model"]),
+                ("reasoning_effort", plan["reasoning_effort"]),
+                ("approval_policy", "never"),
+                ("sandbox_policy", args.sandbox)):
+            if key in observed and observed[key] != expected_value:
+                mismatches.append("%s requested=%r effective=%r"
+                                  % (key, expected_value, observed[key]))
+        if plan["ephemeral"] and session_file:
+            mismatches.append("ephemeral requested but rollout written: %s"
+                              % session_file)
+        invalid_reasons = []
+        if git_writes:
+            invalid_reasons.append(
+                "git write command detected in the event stream: %s"
+                % "; ".join(entry["command"] for entry in git_writes[:3]))
+        if risk_activity:
+            invalid_reasons.append(
+                "risk feature activity detected: %s"
+                % "; ".join(
+                    entry["kind"] + ("=" + entry["feature"]
+                                     if entry.get("feature") else "")
+                    for entry in risk_activity[:3]))
+        if mismatches:
+            invalid_reasons.append("effective config mismatch: %s"
+                                   % "; ".join(mismatches))
+        security_error = None
+        if invalid_reasons:
+            state = "invalid"
+            security_error = ("security policy violation; round is void and "
+                              "must not be re-run automatically: %s"
+                              % " | ".join(invalid_reasons))
         record = {
             "id": args.batch, "title": args.title, "worktree": args.cwd,
             "state": state, "runner": "run_codex", "sandbox": args.sandbox,
@@ -491,7 +994,20 @@ def cmd_wake(args):
             "exitCode": exit_code, "durationSeconds": duration,
             "cleanupUncertain": cleanup_uncertain,
             "logPath": str(events_path), "stderrPath": str(err_path),
-            "error": identity_error if identity_error else
+            "gitWriteViolations": git_writes,
+            "riskActivity": risk_activity,
+            "effectiveConfig": effective,
+            "security": {
+                "model": plan["model"],
+                "reasoning_effort": plan["reasoning_effort"],
+                "ephemeral": plan["ephemeral"],
+                "disabled_features": plan["disabled_features"],
+                "overrides": overrides,
+            },
+            "codexArgv": argv,
+            "eventParseErrors": event_parse_errors,
+            "error": security_error if security_error else
+            identity_error if identity_error else
             None if state == "completed" else
             "turn did not complete before timeout" +
             ("" if cleanup_confirmed else "; process cleanup unconfirmed, "
@@ -505,11 +1021,18 @@ def cmd_wake(args):
             if state == "completed":
                 preview = (answer or "").strip().replace("\n", " ")[:80]
                 _notify("GPT 已应答（%ds）" % round(duration), preview or "无文本答复")
+            elif state == "invalid":
+                _notify("Codex 派发无效", "安全口径校验未通过；该轮作废，不自动重跑")
             elif state == "timeout":
                 _notify("Codex 唤醒超时", "已达 --timeout-minutes 上限，进程树已终止")
             else:
                 _notify("Codex 唤醒失败", "writer busy" if writer_busy else "退出码 %s" % exit_code)
         result = {"ok": state == "completed", "state": state,
+                  "sandbox": args.sandbox,
+                  "securityOverrides": overrides,
+                  "effectiveConfig": effective,
+                  "riskActivity": risk_activity,
+                  "gitWriteViolations": git_writes,
                   "writerBusy": writer_busy, "sessionId": session_id,
                   "returnedSessionId": reported_id,
                   "cleanupUncertain": cleanup_uncertain,
@@ -521,13 +1044,15 @@ def cmd_wake(args):
         print(json.dumps(result, ensure_ascii=False))
         if state == "completed":
             return EXIT_OK
+        if state == "invalid":
+            return EXIT_INVALID
         if writer_busy:
             return EXIT_THREAD_BUSY
         return EXIT_TIMEOUT if state == "timeout" else EXIT_EXEC_FAILED
     finally:
-        # P2-5: 超时杀树后仍无法确认进程消亡时保留会话锁，不盲放行下一次唤醒。
-        if not cleanup_uncertain:
-            lock.release()
+        # P2-5: 超时杀树后仍无法确认进程消亡时保留会话锁文件，不盲放行
+        # 下一次唤醒；只保留文件、不保留句柄，否则临时目录与凭据清理会被占用。
+        lock.release(keep=cleanup_uncertain)
 
 
 def cmd_pin(args):
@@ -670,10 +1195,24 @@ def build_parser():
                         help="override the pinned session id")
     p_wake.add_argument("--prompt-file", required=True,
                         help="prompt text file, or '-' for stdin")
-    p_wake.add_argument("--sandbox", choices=SANDBOX_CHOICES,
-                        default="read-only",
-                        help="default read-only; execution dispatches pass "
-                             "workspace-write explicitly")
+    p_wake.add_argument("--sandbox", choices=SANDBOX_CHOICES, default=None,
+                        help="REQUIRED (read-only|workspace-write|"
+                             "danger-full-access); a missing value is a usage "
+                             "error (exit 7), never a silent default")
+    p_wake.add_argument("--model", default=DEFAULT_MODEL,
+                        help="forced model (default gpt-6.2-astra); changing "
+                             "it is recorded as a security override")
+    p_wake.add_argument("--reasoning-effort", default=DEFAULT_REASONING_EFFORT,
+                        help="forced reasoning effort (default max); changing "
+                             "it is recorded as a security override")
+    p_wake.add_argument("--no-ephemeral", action="store_true",
+                        help="explicit override: persist the session to "
+                             "$CODEX_HOME/sessions (recorded); default keeps "
+                             "--ephemeral")
+    p_wake.add_argument("--allow-feature", action="append", default=[],
+                        choices=DISABLED_FEATURES, dest="allow_feature",
+                        help="explicit override: leave one --disable off "
+                             "(recorded); repeatable")
     p_wake.add_argument("--batch", default=None,
                         help="registry record id (default wake-<pid>-<ts>)")
     p_wake.add_argument("--title", default="codex wake")
@@ -712,6 +1251,22 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.cli is None:
         args.cli = default_cli()
+    if args.command == "wake" and not args.sandbox:
+        print(json.dumps({
+            "ok": False,
+            "error": "--sandbox is required (read-only|workspace-write|"
+                     "danger-full-access); refusing to guess a sandbox tier"},
+            ensure_ascii=False), file=sys.stderr)
+        return EXIT_USAGE
+    if args.command == "wake":
+        for name, value in (("--model", args.model),
+                            ("--reasoning-effort", args.reasoning_effort)):
+            if not SAFE_VALUE_RE.match(value or ""):
+                print(json.dumps({"ok": False,
+                                  "error": "%s has unsafe characters: %r"
+                                           % (name, value)},
+                                 ensure_ascii=False), file=sys.stderr)
+                return EXIT_USAGE
     if args.command == "wake" and not args.batch:
         args.batch = "wake-%d-%s" % (
             os.getpid(),

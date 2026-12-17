@@ -19,6 +19,7 @@ import { visitFormulaNodes } from './parameters';
 export const FUTURE_FUNCTIONS: readonly string[] = [
   'BACKSET',
   'FILTER',
+  'FILTERX',
   'REFX',
   'REFXV',
   'ZIG',

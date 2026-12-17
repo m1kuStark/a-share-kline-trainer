@@ -1,11 +1,15 @@
-import { collectDependencies, MissingFormulaDependency, observationContext, visitScopedIndicatorNodes } from './capabilities';
+import { compile, type Compilation } from './native/compile';
+import { diagnoseSource, draftDiagnostics, RunDiagnostics, type EngineRun } from './native/diagnostics';
+import { NativeEvaluator } from './native/evaluator';
+import { nativeEngineEnabled, observeParse, withNativeShadow } from './native/shadow';
+import { allowsCurrentData, collectDependencies, MissingFormulaDependency, observationContext, visitScopedIndicatorNodes } from './capabilities';
 import { projectPlot } from '../formulaPlot';
 import { evaluationBuiltins } from './builtinIndicators';
 import { ParserError } from './errors';
 import { Lexer } from './lexer/Lexer';
 import { Parser } from './parser/Parser';
 import { Interpreter } from './interpreter/Interpreter';
-import { ExecutionContext } from './interpreter/Context';
+import { ExecutionContext, type UnsupportedCallDiagnostic } from './interpreter/Context';
 import { IncrementalContext } from './interpreter/IncrementalContext';
 import { FunctionRegistry } from './interpreter/FunctionRegistry';
 import { Program, isOutputDeclaration, isPeriodReference } from './parser/ast/nodes';
@@ -24,15 +28,43 @@ import {
   normalizeAuxiliaryFormulas,
 } from './crossPeriod';
 
+/** 变量表里只有纯数值序列进 FormulaResult；标量文本与逐根文本序列都留在上下文里。 */
+function isNumericSeries(value: number[] | string | string[]): value is number[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'number');
+}
+
+/**
+ * V14-FORMULA-CTX-01：按行诊断按内容去重。
+ * 跨周期引用会把辅助公式按广播分组重算多次（每组一次），同一条失败语句因此会被记多遍；
+ * 界面把条数当作出错行数，重复条目会把一行报成多行。位置与原因都相同的条目只保留第一条。
+ */
+function diagnosticKey(item: UnsupportedCallDiagnostic): string {
+  return JSON.stringify([item.name, item.line, item.column, item.kind ?? 'unsupported', item.upstreamLine ?? null, item.reason]);
+}
+
+function appendUniqueDiagnostics(target: UnsupportedCallDiagnostic[], items: readonly UnsupportedCallDiagnostic[]): void {
+  const seen = new Set(target.map(diagnosticKey));
+  for (const item of items) {
+    const key = diagnosticKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    target.push(item);
+  }
+}
+
 type EvaluationReferences = AuxiliaryReferenceState & {
+  run: RunDiagnostics;
+  programs: Map<string, Compilation>;
   helpers?: AuxiliaryFormulaRegistry;
   builtins: BuiltinIndicatorProvider;
   usesTdx: (name: string, line: string) => boolean;
+  /** V14-FORMULA-10：整次求值（含辅助公式）累积的「本机取不到」按行提示。 */
+  unsupported: UnsupportedCallDiagnostic[];
 };
 
 // Per call, and per reachable branch: an unrelated TDX definition in the library
 // must not change legacy formulas. Parse only referenced legacy wrappers on demand.
-function referenceGraph(helpers: AuxiliaryFormulaRegistry | undefined, builtins: BuiltinIndicatorProvider,
+function referenceGraph(run: RunDiagnostics, helpers: AuxiliaryFormulaRegistry | undefined, builtins: BuiltinIndicatorProvider,
   parse: (source: string) => Program): EvaluationReferences {
   const dependencies = new Map<string, string[]>(), decisions = new Map<string, boolean>();
   const hasTdx = helpers && [...helpers.values()].some(h => typeof h !== 'string' && h.dialect === 'tdx-a-share-v1');
@@ -69,7 +101,7 @@ function referenceGraph(helpers: AuxiliaryFormulaRegistry | undefined, builtins:
     }
     decisions.set(name, false); return false;
   }
-  return { stack: [], helpers, builtins, usesTdx };
+  return { run, programs: new Map(), stack: [], helpers, builtins, usesTdx, unsupported: [] };
 }
 
 /**
@@ -80,6 +112,9 @@ export class FormulaEngine {
   private registry: FunctionRegistry;
 
   projectPlot = projectPlot;
+  static draftDiagnostics = draftDiagnostics;
+  diagnoseSource = diagnoseSource;
+  lastRun?: EngineRun;
 
   /** Diagnostics must not turn a syntax error into an apparent missing data field. */
   inspectDependencies(source: string, options: FormulaEvaluationOptions = {}, failure?: unknown, observedBar?: MarketData) {
@@ -105,6 +140,7 @@ export class FormulaEngine {
    * @throws {ParserError} If parsing fails
    */
   parse(formula: string, parameters?: unknown, previousParameters?: readonly FormulaParameterDefinition[], builtins = createDefaultBuiltinIndicatorProvider()): Program {
+    observeParse(this, formula, parameters);
     const lexer = new Lexer(formula);
     const tokens = lexer.tokenize();
     const parser = new Parser(tokens);
@@ -134,9 +170,18 @@ export class FormulaEngine {
    * @throws {RuntimeError} If execution fails
    */
   evaluate(formula: string, marketData: MarketData[], options?: FormulaEvaluationOptions): FormulaResult {
-    const builtins = evaluationBuiltins(options?.builtinIndicators);
-    const refs = referenceGraph(normalizeAuxiliaryFormulas(options?.auxiliaryFormulas), builtins, source => this.parse(source, undefined, undefined, builtins));
-    return this.evaluateWithReferenceState(formula, marketData, options, refs);
+    return withNativeShadow(this, formula, options, () => {
+      const run = new RunDiagnostics(formula, nativeEngineEnabled());
+      this.lastRun = run.report;
+      const builtins = evaluationBuiltins(options?.builtinIndicators);
+      const refs = referenceGraph(run, normalizeAuxiliaryFormulas(options?.auxiliaryFormulas), builtins, source => this.parse(source, undefined, undefined, builtins));
+      try {
+        return this.evaluateWithReferenceState(formula, marketData, options, refs);
+      } catch (error) {
+        if (!run.report.diagnostics.some(d => d.severity === 'error')) run.append(diagnoseSource(formula, error));
+        throw error;
+      }
+    });
   }
 
   /**
@@ -150,11 +195,17 @@ export class FormulaEngine {
     referenceState: EvaluationReferences,
     inheritedExactAxis = false,
   ): FormulaResult {
-    // Parse the formula
-    const ast = this.parse(formula, undefined, undefined, referenceState.builtins);
-
-    // Create execution context
-    const parameters = resolveFormulaParameters(ast, options?.parameters, options?.parameterOverrides, name => this.registry.has(name));
+    const { run, stack, programs } = referenceState;
+    const origin = stack.at(-1) ?? 'main';
+    let ast: Program;
+    let parameters: ReadonlyMap<string, number> | undefined;
+    try {
+      ast = this.parse(formula, undefined, undefined, referenceState.builtins);
+      parameters = resolveFormulaParameters(ast, options?.parameters, options?.parameterOverrides, name => this.registry.has(name));
+    } catch (error) {
+      run.append(diagnoseSource(formula, error, origin));
+      throw error;
+    }
     const context = new ExecutionContext(marketData, this.registry, options?.seriesTimeframe, parameters, options?.dialect);
 
     // M9-02 patch: wire the cross-period resolver (registry + builtin table)
@@ -165,9 +216,45 @@ export class FormulaEngine {
     // M9-03 patch: wire the market context of the evaluated stock (provider-style injection)
     context.setStockContext(observationContext(options?.stockContext, options?.contextMode, inheritedExactAxis || options?.dialect === 'tdx-a-share-v1'));
 
-    // Create interpreter and execute
-    const interpreter = new Interpreter(context);
-    interpreter.visitProgram(ast);
+    // V14-FORMULA-07: wire the cross-symbol daily bars provider (provider-style injection)
+    context.setCrossSymbolBars(options?.crossSymbolBars);
+
+    // V14-FORMULA-02/03：注入本机财务与板块数据源；现势数据不得用于历史时点（训练推进日/遮蔽/回放）。
+    context.setFinanceValue(options?.financeValue);
+    context.setBlockNames(options?.blockNames);
+    context.setAllowsCurrentData(allowsCurrentData(options ?? {}, options?.dialect === 'tdx-a-share-v1'));
+
+    if (!stack.length && /\bDATE\b/i.test(formula) && context.dialect === 'trainer-legacy') {
+      run.append(diagnoseSource(formula).filter(d => d.code === 'DATE004'));
+    }
+    let compiled: Compilation | undefined;
+    if (run.report.path === 'native') {
+      const axis = ({ '1D': 'DAY', '1W': 'WEEK', '1M': 'MONTH' } as const)[context.seriesTimeframe];
+      // Cache only structure. Actual values (including negative zero) belong to this frame.
+      const key = JSON.stringify([origin, formula, axis, parameters && [...parameters.keys()]]);
+      compiled = programs.get(key) ?? compile(formula, origin, ast, axis, parameters ?? new Map());
+      programs.set(key, compiled);
+      if ('reason' in compiled) run.fallback(compiled.reason, compiled.span, compiled.fix, formula);
+    }
+    const ir = compiled && 'ir' in compiled ? compiled.ir : undefined;
+    const frame = ir && new NativeEvaluator(context, ir);
+    try {
+      if (frame) frame.execute();
+      else new Interpreter(context).visitProgram(ast);
+    } catch (error) {
+      run.collect(formula, origin, context, ir, frame, error);
+      // V14-FORMULA-10：即使整条公式因别的原因失败，已按行记下的「本机取不到」提示也不能丢
+      // （含已成功的辅助公式与本层，合并后挂到错误对象上）。
+      const unsupported: UnsupportedCallDiagnostic[] = [...referenceState.unsupported];
+      appendUniqueDiagnostics(unsupported, context.getUnsupportedCalls());
+      if (unsupported.length > 0 && error !== null && typeof error === 'object') {
+        (error as { unsupported?: unknown }).unsupported = unsupported;
+      }
+      throw error;
+    }
+    run.collect(formula, origin, context, ir, frame);
+    // 辅助公式与本层都按出现顺序累积；子层成功时其提示随共享的 referenceState 上浮。
+    appendUniqueDiagnostics(referenceState.unsupported, context.getUnsupportedCalls());
 
     // Collect results
     const outputs: OutputLine[] = [];
@@ -187,19 +274,22 @@ export class FormulaEngine {
     // Convert variables Map to Record
     // M9-03 patch: string-valued intermediates (STRCAT chains over HYBLOCK etc.)
     // stay context-internal; FormulaResult.variables keeps its numeric shape.
+    // V14-FORMULA-09: 逐根文本序列（VAR2STR / VARCAT）同样不进结果。
     const variables: Record<string, number[]> = {};
     const variablesMap = context.getVariables();
     for (const [name, value] of variablesMap) {
-      if (typeof value !== 'string') {
+      if (isNumericSeries(value)) {
         variables[name] = value;
       }
     }
 
+    const unsupported = referenceState.unsupported;
     return {
       outputs,
       variables,
       drawings: context.getDrawings(),
       ...(context.dialect === 'trainer-legacy' ? {} : { dialect: context.dialect }),
+      ...(unsupported.length > 0 ? { unsupported: [...unsupported] } : {}),
     };
   }
 
@@ -296,10 +386,11 @@ export class FormulaEngine {
 
     // Convert variables Map to Record
     // M9-03 patch: string-valued intermediates stay context-internal (numeric shape preserved)
+    // V14-FORMULA-09: 逐根文本序列同样不进结果。
     const variables: Record<string, number[]> = {};
     const variablesMap = context.getVariables();
     for (const [name, value] of variablesMap) {
-      if (typeof value !== 'string') {
+      if (isNumericSeries(value)) {
         variables[name] = value;
       }
     }

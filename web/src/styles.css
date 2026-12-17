@@ -27,7 +27,51 @@ button { cursor: pointer; }
 .rail-item.active { background: rgba(255, 255, 255, .13); color: #fff; }
 .rail-item.active::before { content: none; }
 .rail-item:hover { color: #fff; background: rgba(255, 255, 255, .07); }
-.rail-bottom { margin-top: auto; }
+
+/* 反馈常驻；领养后在信封和设置之间增加一个独立的陪伴位。 */
+.rail-footer { display: grid; justify-items: center; gap: 4px; margin-top: auto; }
+.rail-tip { display: grid; place-items: center; gap: 4px; }
+@media (max-height: 600px) {
+  .rail { padding-block: 5px; overflow-y: auto; scrollbar-width: none; }
+  .rail nav, .rail-footer { gap: 2px; }
+  .rail .rail-item:not(.rail-tip-button) { height: 39px; flex-shrink: 0; }
+  .rail .brand-mark { margin-bottom: 5px; flex-shrink: 0; }
+}
+.rail-tip-button { isolation: isolate; height: 56px; cursor: grab; user-select: none; touch-action: none; }
+.rail-tip-button.petting { cursor: grabbing; }
+.rail-tip-button:focus-visible, .tip-close:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: 2px; }
+@property --kitten-x { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --kitten-y { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --kitten-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --kitten-fade { syntax: '<number>'; inherits: false; initial-value: 1; }
+.rail-tip-face :is([data-kitten-body], [data-kitten-eyes]) { transform: translate(var(--kitten-x), var(--kitten-y)); opacity: var(--kitten-fade); }
+.rail-tip-face [data-kitten-head] { transform-origin: 72px 80px; transform: translate(var(--kitten-x), var(--kitten-y)) rotate(var(--kitten-angle)); }
+/* 56px 按钮上下各留 4px，放大后不挤更新和设置；左边缘对齐像素，保持高光清晰。 */
+.rail-tip-face { position: absolute; left: calc(50% - 25.5px); top: calc(50% - 26px); width: 52px; height: 52px; pointer-events: none; }
+.rail-tip-face.is-presented { left: calc(50% - 27.5px); top: calc(50% - 32px); width: 64px; height: 64px; }
+.rail-item .rail-tip-face > svg { display: block; width: 100%; height: 100%; }
+.tip-bubble { position: fixed; z-index: calc(var(--z-modal) - 1); pointer-events: none; width: max-content; max-width: calc(100vw - 16px); padding: 8px 12px; border: 1px solid #37261938; border-radius: 14px 14px 14px 5px; background: #ffedbd; color: #302621; box-shadow: 0 4px 16px #17100b30; font-size: 14px; line-height: 1.5; font-weight: 500; overflow-wrap: anywhere; animation: tip-bubble-enter var(--motion-ui-enter) var(--motion-ui-ease); }
+.tip-bubble[data-pet="half"] { background: #ffe6d3; font-size: 15px; }
+.tip-bubble[data-pet="peek"] { background: #e6e6ff; color: #292540; }
+.tip-bubble::before { content: ''; position: absolute; left: -5px; top: calc(50% - 4px); width: 7px; height: 7px; border: solid #37261938; border-width: 0 0 1px 1px; background: inherit; transform: rotate(45deg); }
+@keyframes tip-bubble-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.tip-overlay { position: fixed; inset: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center; padding: 8px; background: rgb(0 0 0 / .42); }
+.tip-dialog { position: relative; width: min(502px, 100%); max-height: 100%; overflow: auto; padding: 24px; border: 1px solid var(--surface-border); border-radius: 14px; background: var(--surface-background); color: var(--text-primary); box-shadow: var(--shadow-float-strong); }
+.tip-dialog h2 { margin: 0 36px 0 0; font-size: var(--font-size-2xl); line-height: 1.35; }
+.tip-description { margin: 8px 0 18px; color: var(--text-secondary); font-size: var(--font-size-md); line-height: 1.6; }
+.tip-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--surface-border); border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); }
+.tip-close:hover { color: var(--text-primary); background: var(--surface-hover); }
+.tip-qr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.tip-qr-card { display: grid; justify-items: center; gap: 8px; margin: 0; padding: 9px; border: 1px solid var(--surface-border); border-radius: var(--radius-lg); background: var(--control-background); }
+.tip-qr-card img { display: block; width: min(200px, 40vw); max-width: 100%; height: auto; }
+.tip-qr-card figcaption { color: var(--text-primary); font-size: var(--font-size-md); font-weight: 600; }
+.tip-note { margin: 16px 0 0; color: var(--text-secondary); font-size: var(--font-size-xs); line-height: 1.55; overflow-wrap: anywhere; }
+@media (max-width: 430px) {
+  .tip-dialog { padding: 18px 14px; }
+  .tip-qr-grid { gap: 8px; }
+  .tip-qr-card { padding: 6px; }
+}
+
 .workspace { flex: 1; min-width: 0; }
 .topbar { height: var(--topbar-h); background: var(--material-bar-bg); border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 12px; }
 .product-heading { display: flex; align-items: center; gap: 14px; min-width: 0; }
@@ -258,6 +302,8 @@ body.dark .tool-list.accepting-drop { outline-color: #b8b8b8; }
    UIUX-B3：条栏/卡片/画布表面已收敛为 token（--surface-background/card/canvas），
    本块仅保留图表族（chart-panel 浅色底＝图表表面）与输入族两组浅色特例。 */
 body:not(.dark) .chart-panel { background: #f7f9f8; border-color: #d5dfdc; }
+/* THEME-CUSTOM-01：非经典预设或存在自定义时，图表表面改由 --chart-background 驱动（经典预设不带 theme-custom，零漂移） */
+body.theme-custom .chart-panel, body.theme-custom:not(.dark) .chart-panel, body.theme-custom .chart-wrap, body.theme-custom .chart-host, body.theme-custom .chart-footer { background: var(--chart-background); }
 body:not(.dark) .stock-search input,
 body:not(.dark) .form-field input,
 body:not(.dark) .weight-grid input,
@@ -269,7 +315,7 @@ body:not(.dark) .shares-row input { background: #f8faf9; border-color: #d1dcda; 
 .settle-grid span { display: block; color: var(--text-secondary); font-size: var(--font-size-xs); margin-bottom: 4px; }
 .settle-grid strong { font-size: 15px; }
 .settle-actions { display: grid; gap: 9px; margin-top: 16px; }
-.settle-actions .trade-action, .settle-actions .ghost-button { margin-top: 0; min-height: 36px; }
+.settle-actions .trade-action, .settle-actions .primary-action, .settle-actions .ghost-button { margin-top: 0; }
 /* UIUX-B2：涨跌文字色走 token（暗色经 token 翻转，原 body.dark 成对补写退役） */
 .up { color: var(--color-up-panel); }
 .down { color: var(--color-down-panel); }
@@ -316,8 +362,30 @@ body:not(.dark) .shares-row input { background: #f8faf9; border-color: #d1dcda; 
 .data-confirm-text { margin: 0 0 18px; color: #51637a; font-size: var(--font-size-md); line-height: 1.7; }
 .data-confirm-text strong { color: #245a72; }
 .data-confirm-actions { display: flex; gap: 10px; }
-.data-confirm-actions .trade-action { flex: 1; margin-top: 0; }
-.data-confirm-actions .ghost-button { flex: 1; height: 37px; font-size: var(--font-size-md); }
+.data-confirm-actions .trade-action, .data-confirm-actions .primary-action { flex: 1; margin-top: 0; }
+.data-confirm-actions .ghost-button { flex: 1; }
+/* ===== V14-BTN-01 按钮体系统一（中性主操作与次按钮） =====
+   用户 2026-12-06 反馈：确认弹窗同一行主按钮 26px/字重600、次按钮 37px/字重400；主按钮还借用了交易面板
+   买键的涨红语义。按 TrainingSettings.vue:1277 的 UIUX-B2 既有口径拆成两类：
+   (1) .primary-action —— 确认/保存/更新类中性主操作：底色走 accent 填充 token（暗色经 token 自动翻转），
+       不再借用 --color-up-fill（涨红）语义；
+   (2) 动作行几何统一 —— 同一行内主操作与次按钮的高度、字号、字重一致，只用填充色区分主次。
+       统一只在容器级完成：.trade-action/.ghost-button 的 26px 基础高度不动
+       （server/test/ui-scale-contract.test.ts 锁定该基线），交易面板买卖键（.trade-actions 内的
+       buy/sell）与 --color-up-fill/--color-down-fill 语义亦不动。 */
+.primary-action { width: 100%; border: 0; height: 26px; border-radius: var(--radius-md); color: #fff; margin-top: 6px; font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); background: var(--color-accent-fill); }
+.primary-action:hover { filter: brightness(1.06); }
+.primary-action:disabled { opacity: .45; cursor: not-allowed; }
+.primary-action:disabled:hover { filter: none; }
+/* 动作行（弹窗）：高度取 --control-h-lg（36px，与 .settle-actions 既值一致） */
+.settle-actions .trade-action, .settle-actions .primary-action, .settle-actions .ghost-button,
+.data-confirm-actions .trade-action, .data-confirm-actions .primary-action, .data-confirm-actions .ghost-button {
+  height: var(--control-h-lg); min-height: var(--control-h-lg); font-size: var(--font-size-md); font-weight: var(--font-weight-semibold);
+}
+/* 动作行（面板）：高度取 --control-h-sm（26px 基线，与工具栏/面板按钮同档） */
+.training-settings-panel .settings-actions .trade-action, .training-settings-panel .settings-actions .primary-action, .training-settings-panel .settings-actions .ghost-button {
+  height: var(--control-h-sm); min-height: var(--control-h-sm); margin-top: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-semibold);
+}
 /* 深色主题（默认）：与浅色各一份配色 */
 body.dark .data-status-ok { color: #52b394; }
 body.dark .data-status-note { color: var(--text-muted); }
@@ -494,13 +562,15 @@ body.dark .random-mode-badge { border-color: #2b5c49; background: #14271f; color
 .chart-quote-field, .chart-quote-date { white-space: nowrap; }
 .chart-quote b { font-weight: 500; }
 .chart-quote .pct-up { color: #ef4444; } .chart-quote .pct-down { color: #16a34a; } .chart-quote .pct-flat { color: var(--text-secondary, #64748b); }
+/* THEME-CUSTOM-01：上一行是冻结默认字面量（经典预设零漂移）；主题令牌经 CSS 变量在其后覆盖 */
+.chart-quote .pct-up { color: var(--color-up-chart, #ef4444); } .chart-quote .pct-down { color: var(--color-down-chart, #16a34a); } .chart-quote .pct-flat { color: var(--color-flat-chart, var(--text-secondary, #64748b)); }
 .chart-quote-source { font-size: 11px; opacity: .8; }
 .status-strip .chart-quote { display: flex; flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 0; border: 0; background: transparent; gap: 8px; font-size: var(--font-size-xs); line-height: 18px; color: inherit; }
 .status-strip .chart-quote b { font-weight: 600; }
 .status-strip .chart-quote-source { font-size: 11px; }
 
 /* ===== UI-TOOLBAR-01：顶栏「划线」开关＋可拖拽图形化悬浮工具面板（Issue #8） ===== */
-.draw-toolbar.is-floating { position: fixed; z-index: 60; width: 320px; height: auto; max-height: min(84vh, 600px); min-height: 0; display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 7px 8px 8px; border: 1px solid var(--surface-border, #d8e0e8); border-radius: 10px; background: var(--surface-background, #fff); box-shadow: 0 18px 44px rgba(15, 23, 42, .28); overflow: hidden; }
+.draw-toolbar.is-floating { position: fixed; z-index: 66; width: 284px; height: auto; max-height: min(84vh, 600px); min-height: 0; display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 7px 8px 8px; border: 1px solid var(--surface-border, #d8e0e8); border-radius: 10px; background: var(--surface-background, #fff); box-shadow: 0 18px 44px rgba(15, 23, 42, .28); overflow: hidden; }
 .draw-toolbar.is-floating.is-collapsed { height: auto; min-height: 0; }
 .draw-toolbar.is-floating .drawing-toolbar-heading { cursor: grab; user-select: none; }
 .draw-toolbar.is-floating .drawing-toolbar-heading:active { cursor: grabbing; }
@@ -528,6 +598,7 @@ body.dark .random-mode-badge { border-color: #2b5c49; background: #14271f; color
 .draw-toolbar.is-floating .tool-pin.active { color: #1c6076; background: rgba(43, 139, 153, .14); }
 .draw-toolbar.is-floating.is-pinned .drawing-toolbar-heading { cursor: default; }
 .draw-toolbar.is-floating.is-pinned .toolbar-drag-handle { cursor: default; opacity: .5; }
+.draw-toolbar.is-floating .toolbar-resize-handle > svg { pointer-events: none; }
 .draw-toolbar.is-floating .toolbar-resize-handle { position: absolute; right: 1px; bottom: 1px; z-index: 3; width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-muted, #7b8794); cursor: nwse-resize; border-radius: 0 0 10px 0; user-select: none; touch-action: none; }
 .draw-toolbar.is-floating .toolbar-resize-handle:hover { color: #2a7381; background: rgba(43, 139, 153, .14); }
 .draw-toolbar-toggle.active { border-color: #2b8b99; color: #1c6076; background: rgba(43, 139, 153, .08); }
@@ -641,13 +712,13 @@ body.dark {
 }
 
 /* 范围内按钮的四态补齐：统一过渡、键盘焦点环与按下反馈 */
-.ghost-button, .advance-button, .icon-button, .draw-toolbar button, .weight-grid button, .trade-action {
+.ghost-button, .advance-button, .icon-button, .draw-toolbar button, .weight-grid button, .trade-action, .primary-action {
   transition: background-color var(--motion-ui-fast) var(--motion-ui-ease), border-color var(--motion-ui-fast) var(--motion-ui-ease), color var(--motion-ui-fast) var(--motion-ui-ease);
 }
-.ghost-button:focus-visible, .advance-button:focus-visible, .icon-button:focus-visible, .trade-action:focus-visible, .weight-grid button:focus-visible, .theme-toggle:focus-visible {
+.ghost-button:focus-visible, .advance-button:focus-visible, .icon-button:focus-visible, .trade-action:focus-visible, .primary-action:focus-visible, .weight-grid button:focus-visible, .theme-toggle:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: 1px;
 }
-.ghost-button:active:not(:disabled), .advance-button:active:not(:disabled), .icon-button:active:not(:disabled), .draw-toolbar button:active:not(:disabled), .weight-grid button:active:not(:disabled) {
+.ghost-button:active:not(:disabled), .advance-button:active:not(:disabled), .icon-button:active:not(:disabled), .primary-action:active:not(:disabled), .draw-toolbar button:active:not(:disabled), .weight-grid button:active:not(:disabled) {
   transform: translateY(.5px);
 }

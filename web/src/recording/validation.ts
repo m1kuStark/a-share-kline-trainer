@@ -297,8 +297,11 @@ function assertChartCapture(raw: unknown, field: string): string[] {
   return barDates
 }
 
+/** 观测到的成交的最小形状：历史录像可能缺 tradePhase（只有日期与开盘/收盘阶段都已知时才判冲突） */
+export type ObservedTradeInput = Pick<TrainingSnapshot['trades'][number], 'date'> & { tradePhase?: unknown }
+
 /** Legacy recordings may omit phase or the masked date. Reject only known contradictions. */
-export function assertObservedTrade(trade: Pick<TrainingSnapshot['trades'][number], 'date' | 'tradePhase'>, meta: { currentDate: string | null; currentPhase?: unknown }, field: string): void {
+export function assertObservedTrade(trade: ObservedTradeInput, meta: { currentDate: string | null; currentPhase?: unknown }, field: string): void {
   if (meta.currentDate != null && (trade.date > meta.currentDate ||
       (trade.date === meta.currentDate && meta.currentPhase === 'open' && trade.tradePhase === 'close'))) {
     fail(field, '成交事实晚于当前检查点')

@@ -2,7 +2,7 @@
 // 发布 tag 守卫：校验 main/干净树/版本/CHANGELOG/CI/tag 不存在后，创建签名 annotated tag；可选 push / GitHub Release。
 // 默认 dry-run（只打印计划，不加 --execute 不会写入任何东西）。
 import { execFileSync, execSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -13,6 +13,20 @@ export function parseVersion(raw) {
 }
 
 export function buildTagName(version) { return 'v' + parseVersion(version) }
+
+export function whatsNewFilePath(root, version) {
+  return join(root, 'web', 'src', 'whats-new', parseVersion(version) + '.json')
+}
+
+export function whatsNewFileExists(root, version) {
+  const file = whatsNewFilePath(root, version)
+  return existsSync(file) && statSync(file).isFile()
+}
+
+export function assertWhatsNewFile(root, version) {
+  const file = whatsNewFilePath(root, version)
+  if (!whatsNewFileExists(root, version)) throw new Error('缺少应用内更新日志文件：' + file.replace(/\\/g, '/'))
+}
 
 export function changelogHasVersion(markdown, version) {
   const normalized = String(version || '').trim().replace(/^v/, '')
@@ -64,6 +78,7 @@ function main() {
   const tag = buildTagName(version)
   const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
   if (!changelogHasVersion(changelog, version)) throw new Error('CHANGELOG.md 缺少版本小节：' + version)
+  assertWhatsNewFile(root, version)
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'])
   if (branch !== 'main') throw new Error('只允许从 main 打 tag（当前：' + branch + '）')
   if (git(['status', '--porcelain'])) throw new Error('工作树不干净：先提交或清理')

@@ -1,7 +1,12 @@
 import { readFile } from 'node:fs/promises'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { Page } from '@playwright/test'
+import { waitForAbandonHome } from '../../e2e/training-flow'
 import ts from 'typescript'
 import { exerciseChartZoom } from './helpers/chart-zoom'
+
+// 单测只替换 Playwright 的可见性观察；等待逻辑直接复用 journey helper。
+vi.mock('@playwright/test', () => ({ expect: (visible: Promise<void>) => ({ toBeVisible: () => visible }) }))
 
 const chartPath = new URL('../../web/src/components/KlineChart.vue', import.meta.url)
 const trainingPath = new URL('../../web/src/views/Training.vue', import.meta.url)
@@ -22,6 +27,28 @@ describe('M2 chart interaction contract', () => {
     // REC-BULK-01 起列表数据源为 displayItems（props.items + 批量导入补充行），分列过滤语义不变
     expect(library).toMatch(/displayItems\.value\.filter\(item => item\.source === 'local'\)/)
     expect(library).toMatch(/displayItems\.value\.filter\(item => item\.source === 'imported'\)/)
+  })
+  it('放弃后刷新须等首页：常驻录像入口不能放行尚未定案的当前文档', async () => {
+    const launcher = Promise.withResolvers<void>()
+    const page = { getByRole: (role: string, { name, exact }: { name: string; exact?: boolean }) => {
+      if (role === 'button' && name === '训练录像' && exact) return Promise.resolve() // 训练中就可见
+      if (role === 'heading' && name === '创建训练' && exact) return launcher.promise
+      throw new Error(`未知控件：${role}/${name}`)
+    } } as unknown as Page
+    const reload = vi.fn()
+    const finished = waitForAbandonHome(page).then(reload)
+    await new Promise<void>(resolve => setImmediate(resolve)) // 让已就绪的微任务跑完，不猜耗时
+    try { expect(reload, '首页尚未挂载，不能刷新').not.toHaveBeenCalled() }
+    finally { launcher.resolve(); await finished }
+    expect(reload).toHaveBeenCalledTimes(1)
+
+    // 不能只测 helper 自身：主链路必须在确认放弃与刷新之间使用它。
+    const journey = await readFile(new URL('../../e2e/acceptance-feedback.spec.ts', import.meta.url), 'utf8')
+    const confirm = journey.indexOf("await end.getByRole('button', { name: '确认放弃', exact: true }).click()")
+    const refresh = journey.indexOf('await page.reload()', confirm)
+    expect(confirm).toBeGreaterThan(-1)
+    expect(refresh).toBeGreaterThan(confirm)
+    expect(journey.slice(confirm, refresh)).toContain('await waitForAbandonHome(page)')
   })
   it('keeps exact stock matches in the clickable suggestion list and exposes search progress', async () => {
     const source = await readFile(launcherPath, 'utf8')
@@ -663,7 +690,8 @@ describe('M4 history/report interaction contract', () => {
     const report = await readFile(reportPath, 'utf8')
     expect(history).toMatch(/selectedIds/)
     expect(history).toMatch(/deleteTrainingHistory/)
-    expect(history).toMatch(/window\.confirm\(/)
+    expect(history).toMatch(/confirmAction\(/)
+    expect(history).not.toMatch(/window\.confirm/)
     expect(api).toMatch(/export function deleteTrainingHistory\(/)
     expect(report).not.toMatch(/class="report-drawings"/)
   })

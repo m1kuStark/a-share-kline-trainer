@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  alignPeriodBarsByDate,
   classifyPeriodStatus,
   compareTdxExportBars,
   derivePeriodBars,
@@ -7,9 +8,12 @@ import {
   extraExportSymbol,
   describePeriodAmountVerification,
   formatVerificationNumber,
+  judgePeriodCoverage,
   normalizeTdxPeriodDate,
   parseTdxExportBars,
   periodAmountTolerance,
+  periodCoverageBlocksGate,
+  periodDateRanges,
   resolveM1VerificationStatus,
   summarizeDifferences,
 } from '../src/verification.js'
@@ -252,5 +256,303 @@ describe('M1 verification helpers', () => {
     expect(summary.displayMismatchCount).toBe(1)
     expect(summary.nonPositiveOhlcCompared).toBe(4)
     expect(summary.nonPositiveDisplayMismatchCount).toBe(1)
+  })
+})
+
+describe('周/月对拍：按日期对齐与覆盖缺口判定（2026-12-09 口径）', () => {
+  interface PeriodFixtureBar {
+    date: string
+    open: number
+    high: number
+    low: number
+    close: number
+    volume: number
+  }
+
+  const periodBar = (
+    date: string,
+    overrides: Partial<PeriodFixtureBar> = {},
+  ): PeriodFixtureBar => ({
+    date,
+    open: 10,
+    high: 12,
+    low: 9,
+    close: 11,
+    volume: 1000,
+    ...overrides,
+  })
+
+  // 2026-08-24 周、2026-08-31 周（本机到 09-04）、2026-09-07 周（未收盘，本机截至于 09-08）
+  const dailyDates = [
+    '2026-08-24', '2026-08-25', '2026-08-26', '2026-08-27', '2026-08-28',
+    '2026-08-31', '2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04',
+    '2026-09-07', '2026-09-08',
+  ]
+  const actualWeekly = [periodBar('2026-08-24'), periodBar('2026-08-31'), periodBar('2026-09-07')]
+  const dataCutoff = '2026-09-08'
+  const base = { timeframe: '1W' as const, dailyDates, dataCutoff }
+
+  it('groups daily dates into weekly and monthly coverage ranges', () => {
+    const weekly = periodDateRanges(dailyDates, '1W')
+    expect([...weekly.keys()]).toEqual(['2026-08-24', '2026-08-31', '2026-09-07'])
+    expect(weekly.get('2026-08-31')).toEqual({
+      firstDate: '2026-08-31',
+      lastDate: '2026-09-04',
+      bars: 5,
+    })
+
+    const monthly = periodDateRanges(dailyDates, '1M')
+    expect([...monthly.keys()]).toEqual(['2026-08', '2026-09'])
+    expect(monthly.get('2026-09')).toEqual({
+      firstDate: '2026-09-01',
+      lastDate: '2026-09-08',
+      bars: 6,
+    })
+  })
+
+  it('rejects daily dates that are not strictly increasing', () => {
+    expect(() => periodDateRanges(['2026-09-01', '2026-09-01'], '1W'))
+      .toThrow(/strictly increasing at 2026-09-01/)
+    expect(() => periodDateRanges(['2026-09-02', '2026-09-01'], '1M'))
+      .toThrow(/strictly increasing at 2026-09-01/)
+  })
+
+  it('excludes the forming period with an explicit reason', () => {
+    const alignment = alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [periodBar('2026-08-24'), periodBar('2026-08-31'), periodBar('2026-09-07')],
+      exportLastDate: '2026-09-08',
+    })
+
+    expect(alignment.compared.map(item => item.key)).toEqual(['2026-08-24', '2026-08-31'])
+    expect(alignment.excluded.map(item => [item.key, item.reason]))
+      .toEqual([['2026-09-07', 'forming-period']])
+    expect(alignment.excluded[0].detail).toContain('未收盘')
+    expect(alignment.exportOnlyKeys).toEqual([])
+    expect(alignment.localOnlyKeys).toEqual([])
+  })
+
+  it('excludes a period the frozen export stops inside of, and reports the coverage gap', () => {
+    const alignment = alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [periodBar('2026-08-24'), periodBar('2026-08-31')],
+      exportLastDate: '2026-09-02',
+    })
+
+    expect(alignment.compared.map(item => item.key)).toEqual(['2026-08-24'])
+    expect(alignment.excluded.map(item => [item.key, item.reason]))
+      .toEqual([['2026-08-31', 'export-truncated']])
+    expect(alignment.excluded[0].detail).toContain('2026-09-04')
+    expect(alignment.localOnlyKeys).toEqual(['2026-09-07'])
+  })
+
+  it('excludes periods where the screen export contradicts the derived baseline', () => {
+    const alignment = alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [periodBar('2026-08-24'), periodBar('2026-08-31'), periodBar('2026-09-07')],
+      exportLastDate: '2026-09-08',
+      baseline: [
+        periodBar('2026-08-24'),
+        periodBar('2026-08-31', { close: 11.01 }),
+        periodBar('2026-09-07', { volume: 1100 }),
+      ],
+      ohlcTolerance: 0.0051,
+      volumeTolerance: 99,
+    })
+
+    expect(alignment.compared.map(item => item.key)).toEqual(['2026-08-24'])
+    expect(alignment.excluded.map(item => [item.key, item.reason])).toEqual([
+      ['2026-08-31', 'baseline-inconsistent'],
+      ['2026-09-07', 'forming-period'],
+    ])
+    expect(alignment.excluded[0].detail).toContain('0.01')
+    expect(alignment.excluded[0].detail).toContain('派生全序列对拍')
+  })
+
+  it('excludes a period whose volume contradicts the derived baseline', () => {
+    const alignment = alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [periodBar('2026-08-24'), periodBar('2026-08-31')],
+      exportLastDate: '2026-09-04',
+      baseline: [
+        periodBar('2026-08-24'),
+        periodBar('2026-08-31', { volume: 1100 }),
+        periodBar('2026-09-07'),
+      ],
+      ohlcTolerance: 0.0051,
+      volumeTolerance: 99,
+    })
+
+    expect(alignment.compared.map(item => item.key)).toEqual(['2026-08-24'])
+    expect(alignment.excluded.map(item => [item.key, item.reason]))
+      .toEqual([['2026-08-31', 'baseline-inconsistent']])
+    expect(alignment.excluded[0].detail).toContain('100')
+  })
+
+  it('never excludes a period because the aggregated bars deviate from the export', () => {
+    const alignment = alignPeriodBarsByDate({
+      ...base,
+      actual: [periodBar('2026-08-24', { close: 99 }), periodBar('2026-08-31'), periodBar('2026-09-07')],
+      tdx: [periodBar('2026-08-24'), periodBar('2026-08-31')],
+      exportLastDate: '2026-09-04',
+      baseline: [periodBar('2026-08-24'), periodBar('2026-08-31'), periodBar('2026-09-07')],
+    })
+
+    // 屏幕导出件与派生基准自洽 → 不排除；本工程聚合与导出件不符必须留给数值比较去失败。
+    expect(alignment.excluded).toEqual([])
+    expect(alignment.compared.map(item => item.key)).toEqual(['2026-08-24', '2026-08-31'])
+    const summary = compareTdxExportBars(
+      alignment.compared.map(item => item.actual),
+      alignment.compared.map(item => item.tdx),
+      99,
+    )
+    expect(summary.ohlc.mismatchCount).toBeGreaterThan(0)
+  })
+
+  it('rejects duplicate period keys and missing counterpart periods instead of overwriting them', () => {
+    expect(() => alignPeriodBarsByDate({
+      ...base,
+      actual: [periodBar('2026-08-24'), periodBar('2026-08-24')],
+      tdx: [],
+      exportLastDate: '2026-09-08',
+    })).toThrow(/Duplicate period key in aggregated bars: 2026-08-24/)
+
+    expect(() => alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [periodBar('2026-08-24'), periodBar('2026-08-24')],
+      exportLastDate: '2026-09-08',
+    })).toThrow(/Duplicate period key in the TDX period export: 2026-08-24/)
+
+    expect(() => alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [],
+      exportLastDate: '2026-09-08',
+      baseline: [periodBar('2026-08-24'), periodBar('2026-08-24')],
+    })).toThrow(/Duplicate period key in the derived baseline: 2026-08-24/)
+
+    expect(() => alignPeriodBarsByDate({
+      ...base,
+      actual: [periodBar('2026-08-31'), periodBar('2026-09-07')],
+      tdx: [periodBar('2026-08-24')],
+      exportLastDate: '2026-09-08',
+    })).toThrow(/Aggregated bars are missing period 2026-08-24/)
+
+    expect(() => alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [periodBar('2026-08-24')],
+      exportLastDate: '2026-09-08',
+      baseline: [periodBar('2026-08-31')],
+    })).toThrow(/Derived baseline is missing period 2026-08-24/)
+  })
+
+  const derivedAllKeys = ['2026-08-24', '2026-08-31', '2026-09-07']
+
+  it('judges a fully covered export as complete', () => {
+    const alignment = alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [periodBar('2026-08-24'), periodBar('2026-08-31'), periodBar('2026-09-07')],
+      exportLastDate: '2026-09-08',
+    })
+    const coverage = judgePeriodCoverage({
+      alignment,
+      dailyDates,
+      exportLastDate: '2026-09-08',
+      dataCutoff,
+      derivedPeriodKeys: derivedAllKeys,
+    })
+
+    expect(coverage.verdict).toBe('complete')
+    expect(coverage.uncoveredDailyBars).toBe(0)
+    expect(coverage.uncoveredPeriodKeys).toEqual([])
+    expect(periodCoverageBlocksGate(coverage.verdict)).toBe(false)
+  })
+
+  it('accepts a coverage gap only when every gap period has derived-baseline coverage', () => {
+    const alignment = alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [periodBar('2026-08-24'), periodBar('2026-08-31')],
+      exportLastDate: '2026-09-02',
+    })
+
+    const covered = judgePeriodCoverage({
+      alignment,
+      dailyDates,
+      exportLastDate: '2026-09-02',
+      dataCutoff,
+      derivedPeriodKeys: derivedAllKeys,
+    })
+    expect(covered.verdict).toBe('gap-covered-by-derived-baseline')
+    expect(covered.uncoveredDailyBars).toBe(4)
+    expect(covered.uncoveredPeriodKeys).toEqual(['2026-09-07'])
+    expect(covered.uncoveredPeriodsCoveredByDerived).toBe(1)
+    expect(periodCoverageBlocksGate(covered.verdict)).toBe(false)
+
+    const uncovered = judgePeriodCoverage({
+      alignment,
+      dailyDates,
+      exportLastDate: '2026-09-02',
+      dataCutoff,
+      derivedPeriodKeys: ['2026-08-24', '2026-08-31'],
+    })
+    expect(uncovered.verdict).toBe('gap-uncovered')
+    expect(uncovered.uncoveredPeriodsCoveredByDerived).toBe(0)
+    expect(periodCoverageBlocksGate(uncovered.verdict)).toBe(true)
+  })
+
+  it('blocks when the export holds periods the local daily bars do not', () => {
+    const alignment = alignPeriodBarsByDate({
+      ...base,
+      actual: [...actualWeekly, periodBar('2026-09-14')],
+      tdx: [periodBar('2026-08-24'), periodBar('2026-09-14')],
+      exportLastDate: '2026-09-18',
+    })
+    const coverage = judgePeriodCoverage({
+      alignment,
+      dailyDates,
+      exportLastDate: '2026-09-18',
+      dataCutoff,
+      derivedPeriodKeys: derivedAllKeys,
+    })
+
+    expect(alignment.exportOnlyKeys).toEqual(['2026-09-14'])
+    expect(coverage.verdict).toBe('export-only-periods')
+    expect(periodCoverageBlocksGate(coverage.verdict)).toBe(true)
+  })
+
+  it('blocks when no period is comparable at all', () => {
+    const alignment = alignPeriodBarsByDate({
+      ...base,
+      actual: actualWeekly,
+      tdx: [periodBar('2026-09-07')],
+      exportLastDate: '2026-09-08',
+    })
+    const coverage = judgePeriodCoverage({
+      alignment,
+      dailyDates,
+      exportLastDate: '2026-09-08',
+      dataCutoff,
+      derivedPeriodKeys: derivedAllKeys,
+    })
+
+    expect(alignment.compared).toEqual([])
+    expect(coverage.verdict).toBe('no-comparable-periods')
+    expect(periodCoverageBlocksGate(coverage.verdict)).toBe(true)
+  })
+
+  it('only lets complete or derived-covered coverage through the gate', () => {
+    expect(periodCoverageBlocksGate('complete')).toBe(false)
+    expect(periodCoverageBlocksGate('gap-covered-by-derived-baseline')).toBe(false)
+    expect(periodCoverageBlocksGate('gap-uncovered')).toBe(true)
+    expect(periodCoverageBlocksGate('export-only-periods')).toBe(true)
+    expect(periodCoverageBlocksGate('no-comparable-periods')).toBe(true)
   })
 })

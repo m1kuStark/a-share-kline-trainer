@@ -3,3 +3,10 @@
 set -e
 git diff --cached --check
 node scripts/git/check-staged-secrets.mjs
+# 本地提交流程检查（任务卡存在、状态页已更新、过程文件不入暂存区）。
+# 脚本已入库：scripts/git/check-process-flow.mjs 相对仓库根，任务工作树与其他克隆同样生效。
+if [ -f scripts/git/check-process-flow.mjs ]; then
+  node scripts/git/check-process-flow.mjs || exit 1
+else
+  echo "[flow-check] 本检出没有 scripts/git/check-process-flow.mjs（提交早于该脚本入库），本次跳过流程检查。"
+fi

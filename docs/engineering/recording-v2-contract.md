@@ -33,7 +33,7 @@
 
 ## 校验、文件封装
 
-`compactValidation.ts`提供`validateCompactRecording(unknown):CompactRecordingFile`。复用v1校验逻辑时只能逐检查点/资源做有界校验，不能构造全部展开v1文件。检查JSON安全、事件配对、gap与segment、资源ID与引用、无环且基础较早、链深、日期排序、有限数值、工具白名单、未来行情与异常引用，输入无效必须显式拒绝。
+`compactValidation.ts`提供`validateCompactRecording(unknown):CompactRecordingFile`。复用v1校验逻辑时只能逐检查点/资源做有界校验，不能构造全部展开v1文件。采集期（`CompactRecorder.capture`/`finish` 落检查点前）即按同一口径拒绝已知矛盾（成交晚于检查点、同日开盘检查点含收盘成交），错误位置用输入路径`checkpoint.training.trades[n]`；导出校验不因此放宽，坏件走[repair](../../web/src/recording/repair.ts)裁剪末尾坐标冲突检查点后再复核。检查JSON安全、事件配对、gap与segment、资源ID与引用、无环且基础较早、链深、日期排序、有限数值、工具白名单、未来行情与异常引用，输入无效必须显式拒绝。
 
 `recordingFile.ts`提供`readRecordingFile(blob:Blob):Promise<CompactRecordingFile>`、`writeRecordingFile(file:CompactRecordingFile,compressed=true):Promise<Blob>`；默认gzip(JSON v2)，扩展名`.trainer-session.json.gz`，可读JSON选项保留。按magic识别gzip，支持旧JSON v1并转换；未知schema拒绝。
 

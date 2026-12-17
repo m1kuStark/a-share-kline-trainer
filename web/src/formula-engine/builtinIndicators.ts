@@ -35,6 +35,11 @@ const bareLines = new Map<string, [string,string]>();
 for (const [name,def] of indicators) for (const [alias,line] of Object.entries(def.bareAliases ?? {})) bareLines.set(alias,[name,line]);
 export function builtinBareLine(name: string) { return bareLines.get(name.toUpperCase()); }
 
+/** 内置指标名（MACD/KDJ…）：公式参数名不得与系统指标同名（通达信口径）。 */
+export function builtinIndicatorNames(): string[] {
+  return [...indicators.keys()];
+}
+
 function checkCall(def: IndicatorDefinition, name: string, line: string, count: number) {
   if (!def.lines.includes(line.toUpperCase())) throw new Error(`内置指标 ${name} 没有输出线 ${line}（可用 ${def.lines.join('/')}）`);
   if (count !== def.parameters.length) throw new Error(`${name} 需要 ${def.parameters.length} 个参数（${def.parameters.join('、')}），收到 ${count} 个`);

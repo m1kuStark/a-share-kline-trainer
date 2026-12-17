@@ -2,17 +2,19 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ArrowUp } from 'lucide-vue-next'
 import { ApiError, createRandomTraining, createTraining, fetchTrainingSettings, previewTrainingRange, searchStocks, type RandomDimension, type RandomTrainingRequest, type Stock, type Tier, type TrainingRangePreview, type TrainingRangeRequest, type TrainingSettingsView } from '../api'
+import { displayError } from '../errorText'
 import { minusMonthsShanghai, shanghaiToday } from '../rangeDate'
-import { dataStatus, dataUpdating, refreshDataNow } from '../dataStatus'
+import { dataOutcomeSeq, dataRefreshOutcome, dataSourceRevision, dataStatus, dataUpdating, refreshDataNow } from '../dataStatus'
 import { lastSavedSettings, settingsSavedVersion } from '../settingsPanel'
 
 // UPD-NOTIFY-01（v1.3.0）：主进程 boot 自动检查发现新版时 App 传入的通知（null＝无新版/
 // 已处理——按钮不渲染，零打扰）；点击上抛 openUpdateSettings 由 App 打开设置并直入
 // 「关于与更新」分栏。
-defineProps<{ updateNotice?: { latestVersion: string; releaseNotes: string | null } | null }>()
+const props = defineProps<{ guideDates?: boolean; updateNotice?: { latestVersion: string; releaseNotes: string | null } | null }>()
 const emit = defineEmits<{
   created: [options: { enabled: boolean; params: Record<string, string | number | boolean | TrainingRangeRequest> }]
   openUpdateSettings: []
+  ready: []
 }>()
 const recordingEnabled = ref(true)
 const clockMode = ref<'close_only' | 'open_close'>('close_only')
@@ -47,8 +49,10 @@ const showRandomPeriod = computed(() => mode.value === 'random')
 /** 训练窗口长度（根数输入）：随机模式下仅「自定义根数」档显示 */
 const showWindowBars = computed(() => showRandomPeriod.value && randomTier.value === 'WINDOW_BARS')
 
+const pickedDimension = ref(false)
 function setMode(next: 'classic' | 'random'): void {
   if (mode.value === next) return
+  pickedDimension.value = false
   mode.value = next
   errorMessage.value = ''
   // RF3-01 切入随机模式若落在 random_stock 档位：起始日按档位重算（不沿用经典面板残留值）
@@ -58,6 +62,7 @@ function setMode(next: 'classic' | 'random'): void {
   }
 }
 function onDimensionClick(dimension: RandomDimension): void {
+  pickedDimension.value = true
   randomDimension.value = dimension
   errorMessage.value = ''
   // RF2-01 档位状态跨维度归一：「自定义根数」档仅 random_time/random_both；「自定义范围」档仅 random_stock
@@ -76,11 +81,21 @@ function onDimensionClick(dimension: RandomDimension): void {
 const codeText = ref('')
 const nameText = ref('')
 const selected = ref<Stock | null>(null)
+const stockInput = ref<HTMLInputElement | null>(null)
+const startButton = ref<HTMLButtonElement | null>(null)
+function focusSetup(): void {
+  const target = !selected.value && stockInput.value ? stockInput.value : startButton.value
+  target?.focus()
+}
+
 const suggestions = ref<Stock[]>([])
 const matchHint = ref('')
 const searching = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 let searchSeq = 0
+const recheckingSelection = ref(false)
+const selectionBusy = computed(() => !!selected.value && (mode.value === 'classic' || randomDimension.value === 'random_time')
+  && (dataUpdating.value || recheckingSelection.value))
 
 function clearOtherAndSelection(edited: 'code' | 'name'): void {
   if (edited === 'code') nameText.value = ''
@@ -100,6 +115,7 @@ function onNameInput(): void {
 }
 
 function scheduleSearch(field: 'code' | 'name'): void {
+  recheckingSelection.value = false
   const seq = ++searchSeq
   const text = (field === 'code' ? codeText.value : nameText.value).trim()
   if (searchTimer) clearTimeout(searchTimer)
@@ -143,8 +159,8 @@ function choose(stock: Stock): void {
 // ===== 周期与起始日（UI-03 用户反馈）：选择周期＝从最新数据日回退对应长度 =====
 const TIER_MONTHS: Record<Exclude<Tier, 'RANGE'>, number> = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12, '2Y': 24 }
 const tier = ref<Tier | 'RANGE'>('3M')
-// 起始日锚点＝行情最新日（数据状态 sourceMaxDate）；未扫描时回退上海今天
-const anchorDate = computed(() => dataStatus.value?.sourceMaxDate || shanghaiToday())
+// 大盘或系统时钟可能比个股行情新。经典模式选股后按该股可用尾日倒推，手填日期不跟随。
+const anchorDate = computed(() => (mode.value === 'classic' && selected.value?.lastDate) || dataStatus.value?.sourceMaxDate || shanghaiToday())
 const startDate = ref(minusMonthsShanghai(anchorDate.value, TIER_MONTHS['3M']))
 const startDateTouched = ref(false)
 const initialCash = ref<number>(1_000_000)
@@ -154,7 +170,7 @@ const errorMessage = ref('')
 
 // 数据状态到达/变化后，手填过的起始日不覆盖；未动过则随最新锚点重算（选股、刷新不打扰）。
 // RF3-01：random_stock 档位起始日输入与经典同行为（同一 startDate 状态与 touched 标记复用）
-watch(dataStatus, () => {
+watch([dataStatus, anchorDate], () => {
   if (!presetStartInputVisible.value || startDateTouched.value) return
   const months = mode.value === 'classic'
     ? TIER_MONTHS[tier.value as Exclude<Tier, 'RANGE'>]
@@ -173,6 +189,7 @@ const rangeEnd = ref(anchorDate.value)
 // 读取失败提供重试；迟到/重复响应不覆盖用户已编辑字段（按字段 dirty + 请求版本守卫）。
 // 设置保存成功只更新未编辑字段；实际复权变化使范围预览与在途预览失效。
 const defaultsState = ref<'loading' | 'ready' | 'error'>('loading')
+watch(defaultsState, state => { if (state === 'ready') emit('ready') }, { immediate: true })
 const defaultsError = ref('')
 const initialCashDirty = ref(false)
 const adjustModeDirty = ref(false)
@@ -190,7 +207,7 @@ async function loadDefaults(): Promise<void> {
     defaultsState.value = 'ready'
   } catch (error) {
     if (version !== defaultsRequestVersion) return
-    defaultsError.value = error instanceof Error ? error.message : '无法读取训练默认设置'
+    defaultsError.value = displayError(error, '无法读取训练默认设置')
     defaultsState.value = 'error'
   }
 }
@@ -254,6 +271,7 @@ function currentRangeRequest(): TrainingRangeRequest {
 /** 任何范围输入（起点/终点/股票/复权）变化：旧校验与在途校验全部失效，旧的错误提示随之作废 */
 function onRangeInputChanged(): void {
   inputVersion += 1
+  confirmedRange.value = ''
   rangePreview.value = null
   clampNotice.value = ''
   errorMessage.value = ''
@@ -294,8 +312,7 @@ async function generateRangePreview(): Promise<boolean> {
   } catch (error) {
     if (versionAtRequest !== inputVersion) return false
     rangePreview.value = null
-    const message = error instanceof Error ? error.message : ''
-    if (versionAtRequest === inputVersion) errorMessage.value = message || '范围校验失败，请重试'
+    if (versionAtRequest === inputVersion) errorMessage.value = displayError(error, '范围校验失败，请重试')
     return false
   } finally {
     if (versionAtRequest === inputVersion) previewing.value = false
@@ -331,6 +348,87 @@ watch([tier, rangeStart, rangeEnd, adjustMode, selected], () => {
 // 开始训练守卫（DATA-05 收敛）：以 freshness 为准——stale/unknown 先弹"建议先更新"，
 // current（官方离线日历判定已最新）零打扰直接创建。needsUpdate 仅为旧服务端兼容回退。
 const showDataConfirm = ref(false)
+// 引导使用已有的起止日校验与 previewId，不用预设档的月份推断实际终点。
+// 在日期确认之前不得提交；切到公式章再回来不丢已填写的区间。
+const confirmedRange = ref('')
+const randomDateConfirmed = ref(false)
+// 同目录补行情后，个股末日可能变了而全市场截止日没动。不动用户手填日期，
+// 只重读已确认的同一只股票；等待期间如果另有输入或切换了目录，忽略迟到的结果。
+watch(dataOutcomeSeq, async () => {
+  if (dataRefreshOutcome.value !== 'updated' && dataRefreshOutcome.value !== 'unchanged') return
+  const previous = selected.value
+  if (!previous) {
+    if (codeText.value || nameText.value) scheduleSearch(codeText.value ? 'code' : 'name')
+    return
+  }
+  const seq = ++searchSeq
+  recheckingSelection.value = true
+  try {
+    const result = await searchStocks(previous.code)
+    if (seq !== searchSeq || selected.value !== previous) return
+    const next = result.items.find(item => item.code === previous.code && item.market === previous.market)
+    if (next) {
+      if (dataRefreshOutcome.value === 'updated' || next.lastDate !== previous.lastDate || next.name !== previous.name) choose(next)
+    } else {
+      clearOtherAndSelection('code')
+      onRangeInputChanged()
+      matchHint.value = '更新后未找到这只股票，请重新选择。'
+    }
+  } catch {
+    if (seq !== searchSeq || selected.value !== previous) return
+    clearOtherAndSelection('code')
+    onRangeInputChanged()
+    matchHint.value = '未能重读所选股票的最新日期，请重新选择。'
+  } finally {
+    if (seq === searchSeq) recheckingSelection.value = false
+  }
+})
+watch(dataSourceRevision, () => {
+  recheckingSelection.value = false
+  if (searchTimer) clearTimeout(searchTimer)
+  searchSeq++
+  suggestions.value = []
+  searching.value = false
+  if (selected.value) nameText.value = ''
+  selected.value = null
+  matchHint.value = ''
+  randomDateConfirmed.value = false
+  showDataConfirm.value = false
+  onRangeInputChanged()
+  if (codeText.value || nameText.value) scheduleSearch(codeText.value ? 'code' : 'name')
+})
+watch([() => props.guideDates, mode, selected], () => {
+  if (!props.guideDates || mode.value !== 'classic' || !selected.value || tier.value === 'RANGE') return
+  rangeEnd.value = anchorDate.value
+  rangeStart.value = startDateTouched.value ? startDate.value : minusMonthsShanghai(rangeEnd.value, TIER_MONTHS[tier.value])
+  tier.value = 'RANGE'
+  onRangeInputChanged()
+})
+watch([randomDimension, randomTier, startDate, rangeStart, rangeEnd], () => { randomDateConfirmed.value = false })
+const guideDateStep = computed(() => {
+  if (!props.guideDates) return null
+  if (mode.value === 'random') {
+    if (!pickedDimension.value || randomDimension.value !== 'random_stock' || limitUpStart.value || randomDateConfirmed.value) return null
+    const valid = showRandomStockStart.value ? !!startDate.value : !!rangeStart.value && !!rangeEnd.value && rangeStart.value <= rangeEnd.value
+    return { valid, caption: valid ? '选择练习日期，训练器会在这段时间内随机选股。' : '请填写有效的训练日期。' }
+  }
+  if (!selected.value || tier.value !== 'RANGE') return null
+  const preview = rangePreview.value?.preview
+  if (preview && confirmedRange.value === preview.previewId) return null
+  const invalid = !rangeStart.value || !rangeEnd.value ? '请填写起始日和结束日。'
+    : rangeEnd.value < rangeStart.value ? '结束日不能早于起始日。' : ''
+  if (invalid || !preview) return { valid: false, caption: invalid || errorMessage.value || '正在核对个股日线，请稍候…' }
+  return { valid: preview.barCount > 1, caption: `实际 ${preview.startDate} 至 ${preview.endDate}，共 ${preview.barCount} 根日线。` +
+    (preview.barCount > 1 ? '可改起止日，核对后点「确认日期」。' : '请扩大区间，至少留一根可推进的日线。') }
+})
+function confirmGuideDates() {
+  if (!guideDateStep.value?.valid) return
+  if (mode.value === 'random') randomDateConfirmed.value = true
+  else confirmedRange.value = rangePreview.value!.preview.previewId
+}
+defineExpose({ focusSetup, guideDateStep, confirmGuideDates, guideDimension: computed(() => mode.value === 'random' && !pickedDimension.value),
+  guideReady: computed(() => (mode.value === 'random' && randomDimension.value !== 'random_time') || !!selected.value),
+  guideError: computed(() => errorMessage.value), guideDialog: computed(() => showDataConfirm.value) })
 const dataCutoff = computed(() => dataStatus.value?.sourceMaxDate ?? '未知')
 const shouldSuggestDataUpdate = computed(() => {
   const status = dataStatus.value
@@ -418,7 +516,8 @@ function onTierClick(value: Tier | 'RANGE'): void {
 
 async function submit(): Promise<void> {
   if (submitting.value) return
-  // 守卫加在提交路径最前端：数据待更新/待确认时先弹"建议先更新日线数据"确认框，不直接创建
+  // 守卫加在提交路径最前端：先等所选股票核对完毕，再判断是否建议更新日线。
+  if (selectionBusy.value) return
   if (shouldSuggestDataUpdate.value) {
     showDataConfirm.value = true
     return
@@ -427,7 +526,7 @@ async function submit(): Promise<void> {
 }
 
 async function performCreate(): Promise<void> {
-  if (submitting.value) return
+  if (submitting.value || selectionBusy.value || guideDateStep.value) return
   errorMessage.value = ''
   if (mode.value === 'random') {
     await performRandomCreate()
@@ -490,7 +589,7 @@ async function performCreate(): Promise<void> {
         schedulePreviewGeneration()
         errorMessage.value = '范围校验已失效，请核对下方最新校验信息后再次点击「开始训练」'
       } else {
-        errorMessage.value = error instanceof Error ? error.message : '创建失败'
+        errorMessage.value = displayError(error, '创建失败')
       }
     } finally {
       submitting.value = false
@@ -515,7 +614,7 @@ async function performCreate(): Promise<void> {
     await createTraining(params)
     emit('created', { enabled: recordingEnabled.value, params })
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '创建失败'
+    errorMessage.value = displayError(error, '创建失败')
   } finally {
     submitting.value = false
   }
@@ -628,7 +727,7 @@ function randomCreateErrorMessage(error: unknown): string {
     if (error.code === 'RANDOM_WINDOW_NOT_FIT') return '该股票数据不足以容纳所选窗口，请缩短窗口或换股票'
     if (error.code === 'RANDOM_STOCK_UNIVERSE_EMPTY') return '本地数据中没有满足窗口的股票，请缩短窗口或更新数据'
   }
-  return error instanceof Error ? error.message : '创建失败'
+  return displayError(error, '创建失败')
 }
 </script>
 
@@ -646,12 +745,12 @@ function randomCreateErrorMessage(error: unknown): string {
     </header>
 
     <!-- M7-02 模式标签：经典模式（原表单）｜随机模式（复用同一面板，按维度显隐） -->
-    <div class="mode-tabs" role="tablist" aria-label="训练模式">
+    <div class="mode-tabs" data-guide="mode" role="tablist" aria-label="训练模式">
       <button role="tab" :aria-selected="mode === 'classic'" :class="{ selected: mode === 'classic' }" @click="setMode('classic')">经典模式</button>
       <button role="tab" :aria-selected="mode === 'random'" :class="{ selected: mode === 'random' }" @click="setMode('random')">随机模式</button>
     </div>
 
-    <section class="launcher-form" aria-label="训练配置">
+    <section class="launcher-form" data-tour="launcher-form" aria-label="训练配置">
       <div class="launcher-workbench">
       <section class="launcher-subject" aria-labelledby="launcher-subject-title">
         <header class="configuration-heading">
@@ -660,10 +759,10 @@ function randomCreateErrorMessage(error: unknown): string {
         </header>
       <!-- 经典选股器（表单顶部原位，RANDOM-PANEL-LAYOUT 零变化）；随机模式的选股输入
            （random_time）移入下方维度条件输入槽——选维度在前、填条件在后，贴合操作顺序 -->
-      <div v-if="mode === 'classic'" class="form-field wide stock-field">
+      <div v-if="mode === 'classic'" class="form-field wide stock-field" data-guide="stock">
         <label>股票</label>
         <div class="stock-input-row">
-          <input v-model="codeText" placeholder="股票代码，如 600519" aria-label="股票代码" @input="onCodeInput" />
+          <input ref="stockInput" v-model="codeText" placeholder="股票代码，如 600519" aria-label="股票代码" @input="onCodeInput" />
           <input v-model="nameText" placeholder="股票名称，如 贵州茅台（可用拼音首字母 GZMT）" aria-label="股票名称" @input="onNameInput" />
           <div v-if="suggestions.length" class="suggestions">
             <button v-for="stock in suggestions" :key="stock.code" @click="choose(stock)">
@@ -680,7 +779,7 @@ function randomCreateErrorMessage(error: unknown): string {
       <!-- 随机维度三选一（仅随机模式；选项文案 proposed_default，见 M7-02 design.md §三） -->
       <div v-if="mode === 'random'" class="form-field wide">
         <label>随机维度</label>
-        <div class="tier-grid" role="group" aria-label="随机维度">
+        <div class="tier-grid" role="group" data-guide="dimension" aria-label="随机维度">
           <button v-for="item in RANDOM_DIMENSIONS" :key="item.value" :class="{ selected: randomDimension === item.value }" @click="onDimensionClick(item.value)">{{ item.label }}</button>
         </div>
         <div class="stable-hint">
@@ -700,10 +799,10 @@ function randomCreateErrorMessage(error: unknown): string {
       <div v-if="mode === 'random'" class="dimension-slot" data-testid="random-dimension-slot">
         <!-- random_time：股票检索输入对（与经典选股器共用同一状态与联动；经典副本在表单顶部，
              两处实例互斥渲染，修改输入框/提示链时需同步两份） -->
-        <div v-if="randomDimension === 'random_time'" class="form-field wide stock-field">
+        <div v-if="randomDimension === 'random_time'" class="form-field wide stock-field" data-guide="stock">
           <label>股票</label>
           <div class="stock-input-row">
-            <input v-model="codeText" placeholder="股票代码，如 600519" aria-label="股票代码" @input="onCodeInput" />
+            <input ref="stockInput" v-model="codeText" placeholder="股票代码，如 600519" aria-label="股票代码" @input="onCodeInput" />
             <input v-model="nameText" placeholder="股票名称，如 贵州茅台（可用拼音首字母 GZMT）" aria-label="股票名称" @input="onNameInput" />
             <div v-if="suggestions.length" class="suggestions">
               <button v-for="stock in suggestions" :key="stock.code" @click="choose(stock)">
@@ -725,12 +824,12 @@ function randomCreateErrorMessage(error: unknown): string {
         </div>
         <!-- random_stock：起始日输入（档位档，RF3-01 同款行为）｜起止日期对（「自定义范围」档） -->
         <template v-else-if="randomDimension === 'random_stock'">
-          <div v-if="showRandomStockStart" class="form-field">
+          <div v-if="showRandomStockStart" class="form-field" data-guide="dates">
             <label>起始日</label>
             <input v-model="startDate" type="date" @input="startDateTouched = true" />
             <small class="form-hint">起始日默认从最新数据日回退所选档位时长；窗口为起始日起所选档位的自然月数，股票由服务器在窗口内随机选取</small>
           </div>
-          <div v-else class="form-row">
+          <div v-else class="form-row" data-guide="dates">
             <div class="form-field">
               <label>起始日</label>
               <input v-model="rangeStart" type="date" @input="errorMessage = ''" />
@@ -761,7 +860,7 @@ function randomCreateErrorMessage(error: unknown): string {
       <!-- 经典起始日＋行内初始资金（preset 档）／起止日期对（自定义范围档）：原布局原样保留。
            随机模式的维度条件输入已移入上方维度条件槽、初始资金走下方独立行，不再共用本行
            （RANDOM-PANEL-LAYOUT：经典模式布局零变化） -->
-      <div v-if="mode === 'classic'" class="form-row">
+      <div v-if="mode === 'classic'" class="form-row" data-guide="dates">
         <div class="form-field">
           <label>起始日</label>
           <input v-if="tier !== 'RANGE'" v-model="startDate" type="date" @input="startDateTouched = true" />
@@ -862,7 +961,7 @@ function randomCreateErrorMessage(error: unknown): string {
       <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
       <p v-if="!customNotice && defaultsState === 'ready' && !errorMessage" class="form-hint">确认配置后开始。训练进度会保留在本机。</p>
       </div>
-      <button class="submit-button" :disabled="submitting || defaultsState !== 'ready'" :title="defaultsState !== 'ready' ? '训练默认设置读取完成后可开始训练' : ''" @click="submit">{{ submitting ? '创建中…' : '开始训练' }}</button>
+      <button ref="startButton" class="submit-button" data-tour="launcher-start" :disabled="submitting || selectionBusy || !!guideDateStep || defaultsState !== 'ready'" :title="selectionBusy ? '正在核对所选股票的最新日期' : defaultsState !== 'ready' ? '训练默认设置读取完成后可开始训练' : ''" @click="submit">{{ submitting ? '创建中…' : '开始训练' }}</button>
       </footer>
     </section>
 
@@ -876,7 +975,7 @@ function randomCreateErrorMessage(error: unknown): string {
           <template v-else>本地日线数据截止 <strong>{{ dataCutoff }}</strong>，可能落后于最新交易日。建议先更新数据再开始训练，避免用缺失的最近行情练习。</template>
         </p>
         <div class="data-confirm-actions">
-          <button class="trade-action buy" @click="confirmUpdateFirst">先更新数据</button>
+          <button class="primary-action" @click="confirmUpdateFirst">先更新数据</button>
           <button class="ghost-button" @click="confirmStartAnyway">仍要开始训练</button>
         </div>
       </div>

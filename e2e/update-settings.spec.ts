@@ -134,6 +134,11 @@ test.beforeEach(({ page }) => {
 test.afterEach(({ page }) => { expect(errors.get(page)).toEqual([]) })
 
 async function openUpdateSection(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    // Independent origin: same returning-user premise as the normal journey storageState.
+    localStorage.setItem('trainer.onboarding.seen', '1')
+    localStorage.setItem('trainer_companion_pet', 'off')
+  })
   await page.goto(secondary!.baseURL)
   await page.getByRole('button', { name: '训练默认设置' }).click()
   const dialog = page.getByRole('dialog', { name: '训练默认设置' })
@@ -208,8 +213,10 @@ test('apply guard UPDATE_NOT_PACKAGED shows the human message without polling (U
   await dialog.getByRole('button', { name: '检查更新' }).click()
   await expect(dialog.locator('.update-check-result')).toContainText('发现新版本 v9.9.9')
 
-  page.once('dialog', dialogEvent => void dialogEvent.accept())
   await dialog.getByRole('button', { name: '下载并更新' }).click()
+  const confirmation = page.getByRole('alertdialog')
+  await expect(confirmation).toBeVisible()
+  await confirmation.getByRole('button', { name: '继续更新' }).click()
 
   await expect(dialog.locator('.update-apply-error')).toContainText('当前为开发/源码运行，请使用发布包更新')
   // 守卫拒绝不进入状态机轮询：无任何进度/状态机文案，且留在可重试态（按钮可用）

@@ -1,6 +1,7 @@
 // TRAIN-01 训练规则 e2e：真实隔离服务＋真实样本数据（300857）。
 // 覆盖冻结合同 RULES-defaults-current-next（默认设置→A冻结→改默认A不变→B采用新值）、
 // 设置弹层保存/取消/失败语义、热键隔离、本局规则展示、legacy raw 只读警示与 pageerror。
+import { expectRejectedSettings, saveTrainingSettings } from './training-flow'
 import { expect, test, type Page } from '@playwright/test'
 
 const SAMPLE = { code: '300857', startDate: '2026-04-15' }
@@ -68,8 +69,7 @@ test('设置默认→创建A冻结→运行中改默认A不变→B采用新值�
   await expect(dialog).toContainText('默认只影响新训练')
   await dialog.getByLabel('新训练收取手续费（佣金/印花税）').check()
   await dialog.getByLabel('新训练启用 T+1（当日买入次日可卖）').uncheck()
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog).toContainText('已保存')
+  await saveTrainingSettings(page, () => dialog.getByRole('button', { name: '保存设置' }).click())
   // M5-DEFAULTS：设置面板四字段一起保存（资金/复权为此刻未编辑的默认值）
   // TRAIN-FEE-01：保存对象扩展为 7 字段（费率三项取自当前默认值）
   expect(putBody).toMatchObject({ feesEnabled: true, tPlusOne: false, initialCash: 1000000, adjustMode: 'forward', commissionRate: 0.00025, minimumCommission: 5, stampDutyRate: 0.0005 })
@@ -154,9 +154,11 @@ test('设置弹层：取消不保存、非法载荷失败反馈、打开期间�
     if (route.request().method() !== 'PUT') return route.continue()
     await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'feesEnabled 与 tPlusOne 必须是布尔值' }) })
   })
-  await dialog.getByRole('button', { name: '保存设置' }).click()
-  await expect(dialog.getByRole('alert')).toContainText('必须是布尔值')
-  await expect(dialog).not.toContainText('已保存')
+  await expectRejectedSettings(page, async () => {
+    await dialog.getByRole('button', { name: '保存设置' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('必须是布尔值')
+    await expect(dialog).not.toContainText('已保存')
+  })
   await page.unroute('**/api/settings/training')
   expect(errors).toEqual([])
 })
@@ -215,8 +217,7 @@ test('返修F3 设置弹层键盘隔离：Tab/Shift+Tab不出弹层、Enter/Spac
     await page.keyboard.press('Tab')
     expect(await activeInDialog()).toBe(true)
   }
-  await page.keyboard.press('Enter')
-  await expect(dialog).toContainText('已保存')
+  await saveTrainingSettings(page, () => page.keyboard.press('Enter'))
 
   // Esc 关闭：弹层消失、焦点返还设置入口、训练与录像保持挂载
   await page.keyboard.press('Escape')
@@ -243,9 +244,11 @@ test('返修F3 设置弹层键盘隔离：Tab/Shift+Tab不出弹层、Enter/Spac
     await page.keyboard.press('Tab')
     expect(await activeInDialog()).toBe(true)
   }
-  await page.keyboard.press('Enter')
-  await expect(dialog.getByRole('alert')).toContainText('必须是布尔值')
-  await expect(dialog).not.toContainText('已保存')
+  await expectRejectedSettings(page, async () => {
+    await page.keyboard.press('Enter')
+    await expect(dialog.getByRole('alert')).toContainText('必须是布尔值')
+    await expect(dialog).not.toContainText('已保存')
+  })
   await page.unroute('**/api/settings/training')
 
   // 取消路径（E2E-SPEC-SYNC-01 B-9：✕ 关闭按钮，弹层无「取消」）：关闭无业务写、无 PUT 副作用；浅色 840 弹层可见

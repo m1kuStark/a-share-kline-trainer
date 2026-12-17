@@ -1,16 +1,21 @@
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
+import { choosePaneIndicator, closeStudio, openStudio } from './support/formula-studio'
+import { settleThroughConfirmation } from './training-flow'
 
 // M9-04C 公式图表挂载真实浏览器回归：
-// ① 启用公式在训练图渲染——主图公式挂 candle_pane，副图公式各占独立 pane（与 VOL/MACD/KDJ 同机制）；
+// ① 用户在窗格菜单选中的公式在训练图渲染——主图公式挂 candle_pane，副图公式各占独立 pane（与 VOL/MACD/KDJ 同机制）；
 // ② 推进与周/月周期切换后公式指标仍在且重算；
 // ③ 只读回放页按回放 bars 渲染公式；
 // ④ 随机训练不旁路 M7-01：不注入 StockContext，上下文函数给中文人话提示，不泄露名称/代码；
 // ⑤ 截图证据（深浅主题/图形可读）。
+// V14-PANE-DENSITY-01：旧训练图的七窗格用例需要三个内置副图与三个公式副图同时可见；
+// 三个槽都从菜单选中公式后实测仍为四窗格。fixme 保留七窗格的布局与拖动契约；三槽训练图和七窗格回放分别实跑。
 
 test.setTimeout(240_000)
 const errors = new WeakMap<Page, string[]>()
-test.beforeEach(({ page }) => {
+test.beforeEach(async ({ page }) => {
+  await abandonActive(page)
   const list: string[] = []
   errors.set(page, list)
   page.on('pageerror', error => list.push(error.message))
@@ -50,11 +55,10 @@ async function createFormula(page: Page, name: string, source: string, placement
 
 async function abandonActive(page: Page): Promise<void> {
   const active = (await (await page.request.get('/api/trainings/active')).json()).training
-  if (active) await page.request.post('/api/trainings/' + active.id + '/abandon')
+  if (active) expect((await page.request.post('/api/trainings/' + active.id + '/abandon')).ok()).toBe(true)
 }
 
 async function openTraining(page: Page): Promise<void> {
-  await abandonActive(page)
   const response = await page.request.post('/api/trainings', { data: { code: '600519', tier: '1Y', start_date: '2025-01-02', initial_cash: 1_000_000 } })
   expect(response.status()).toBe(201)
   await page.goto('/')
@@ -78,10 +82,14 @@ async function waitForFormula(page: Page, name: string): Promise<void> {
 
 test('公式图表：主图叠加与副图窗格可见，周期切换与推进后仍存在', async ({ page }) => {
   await cleanFormulas(page)
-  await createFormula(page, 'CHART_MAIN', 'MAINLINE:MA(CLOSE,5);', 'main')
-  await createFormula(page, 'CHART_SUB', 'SUB1:MA(CLOSE,10); SUB2:MA(CLOSE,20);', 'sub')
+  const mainId = await createFormula(page, 'CHART_MAIN', 'MAINLINE:MA(CLOSE,5);', 'main')
+  const subId = await createFormula(page, 'CHART_SUB', 'SUB1:MA(CLOSE,10); SUB2:MA(CLOSE,20);', 'sub')
   await openTraining(page)
 
+  await choosePaneIndicator(page, '主图', 'CHART_MAIN')
+  await choosePaneIndicator(page, '副图 3', 'CHART_SUB')
+  await waitForFormula(page, `FORMULA_${mainId}_0`)
+  await waitForFormula(page, `FORMULA_${subId}_1`)
   const mainName = 'FORMULA_'
   await expect.poll(async () => (await formulaProbe(page)).length, { timeout: 30_000 }).toBeGreaterThan(0)
   const probes = await formulaProbe(page)
@@ -93,8 +101,9 @@ test('公式图表：主图叠加与副图窗格可见，周期切换与推进�
   // 副图公式输出共用一个 pane（两个输出线同窗格）
   expect(new Set(sub.map(item => item.paneId)).size).toBe(1)
   expect(sub.every(item => item.hasResult)).toBe(true)
-  // 收起悬浮画线工具面板，避免遮挡公式窗格图例（视觉证据清晰）
-  await page.getByRole('button', { name: '划线', exact: true }).click()
+  // 工具条可能已收起，避免为截图反而把它展开。
+  const draw = page.getByRole('button', { name: '划线', exact: true })
+  if (await draw.getAttribute('aria-pressed') === 'true') await draw.click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __trainerChart: { indicatorPanes: () => string[] } }).__trainerChart.indicatorPanes()))
     .toEqual(expect.arrayContaining(['candle_pane', 'VOL', 'MACD']))
   await page.screenshot({ path: evidencePath('formula-chart-training.png') })
@@ -122,7 +131,6 @@ const formulaEdges = (page: Page, id: number): Promise<FormulaEdges | null> => p
 
 test('公式图表：推进后刷新证券上下文并丢弃迟到的开盘响应', async ({ page }) => {
   await cleanFormulas(page)
-  await abandonActive(page)
   const formula = await createFormula(page, 'CHART_CLOCK', "NAMEOK:NAMELIKE('贵');", 'sub')
   const created = await page.request.post('/api/trainings', { data: { code: '600519', tier: '1M', start_date: '2025-01-02', initial_cash: 1_000_000, clock_mode: 'open_close' } })
   expect(created.status()).toBe(201)
@@ -152,9 +160,12 @@ test('公式图表：推进后刷新证券上下文并丢弃迟到的开盘响�
     }
   })
   try {
-    const firstContext = page.waitForRequest(request => new URL(request.url()).pathname === '/api/formulas/context', { timeout: 30_000 })
     await page.goto('/')
-    const params = new URL((await firstContext).url()).searchParams
+    const [firstContext] = await Promise.all([
+      page.waitForRequest(request => new URL(request.url()).pathname === '/api/formulas/context'),
+      choosePaneIndicator(page, '副图 3', 'CHART_CLOCK'),
+    ])
+    const params = new URL(firstContext.url()).searchParams
     expect(params.get('trainingId')).toBe(String(id))
     expect(params.has('code')).toBe(false)
     await expect.poll(() => capturedOpen).toEqual({ trainingId: id, currentDate, currentPhase: 'open' })
@@ -174,32 +185,54 @@ test('公式图表：推进后刷新证券上下文并丢弃迟到的开盘响�
   }
 })
 
+async function scrollPastLoadedStart(page: Page): Promise<void> {
+  const draw = page.getByRole('button', { name: '划线', exact: true })
+  if (await draw.getAttribute('aria-pressed') === 'true') await draw.click()
+  await expect(page.locator('.draw-toolbar')).toBeHidden()
+  // 实际载入量和柱宽决定还差多少像素到最早一根，固定滚动 6000px 在宽视口可能够不到左边界。
+  const host = page.locator('.chart-host')
+  const { x, y, distance } = await host.evaluate(el => {
+    const chart = (window as any).__trainerChart
+    const { width, bar, range } = chart.viewportMetrics()
+    const candle = chart.panes().find((p: { id: string }) => p.id === 'candle_pane')
+    const box = el.getBoundingClientRect()
+    return { x: box.x + width * .65, y: box.y + candle.top + candle.height * .5,
+      distance: Math.ceil((range.from + 5) * bar) }
+  })
+  expect(await host.evaluate((el, at) => el.contains(document.elementFromPoint(at.x, at.y)), { x, y }), '滚轮命中主图而不是悬浮面板').toBe(true)
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, distance)
+}
+
 test('公式图表：滚动补历史后公式覆盖新加载的K线', async ({ page }) => {
   await cleanFormulas(page)
   const formula = await createFormula(page, 'CHART_HISTORY', 'HIST:CLOSE;', 'sub')
   await openTraining(page)
+  await choosePaneIndicator(page, '副图 3', 'CHART_HISTORY')
   const bars = () => page.evaluate(() => (window as unknown as { __trainerChart: { bars: () => Array<{ date: string; close: number }> } }).__trainerChart.bars())
   const initial = await bars()
   expect(initial.length).toBeGreaterThan(0)
   await expect.poll(async () => (await formulaEdges(page, formula))?.first).toBe(initial[0].close)
-  const rect = await page.locator('.chart-host').boundingBox()
-  expect(rect).not.toBeNull()
-  const earlier = page.waitForResponse(response => response.url().includes('/bars?') && new URL(response.url()).searchParams.has('before'))
-  await page.mouse.move(rect!.x + rect!.width * 0.5, rect!.y + rect!.height * 0.15)
-  await page.mouse.wheel(0, 6000)
-  const response = await earlier
+  const [response] = await Promise.all([
+    page.waitForResponse(r => {
+      const url = new URL(r.url())
+      return /^\/api\/trainings\/\d+\/bars$/.test(url.pathname) && url.searchParams.get('tf') === '1D'
+        && url.searchParams.get('before') === initial[0].date
+    }, { timeout: 30_000 }),
+    scrollPastLoadedStart(page),
+  ])
   expect(response.ok()).toBe(true)
   const sample = (await response.json()).bars[0] as { date: string; close: number } | undefined
   expect(sample).toBeDefined()
+  expect(sample!.date < initial[0].date).toBe(true)
   await expect.poll(async () => (await bars())[0].date).toBe(sample!.date)
   await expect.poll(async () => (await formulaEdges(page, formula))?.first).toBe(sample!.close)
 })
 
 test('公式图表：随机训练不泄露隐藏信息（上下文函数人话提示）', async ({ page }) => {
   await cleanFormulas(page)
-  await createFormula(page, 'CHART_RANDOM_SUB', 'RSUB:MA(CLOSE,5);', 'sub')
+  const priceId = await createFormula(page, 'CHART_RANDOM_SUB', 'RSUB:MA(CLOSE,5);', 'sub')
   await createFormula(page, 'CHART_CTX', "CTX:NAMELIKE('贵');", 'main')
-  await abandonActive(page)
   const response = await page.request.post('/api/trainings/random', {
     data: { dimension: 'random_stock', window_months: 1, initial_cash: 1_000_000 },
   })
@@ -208,8 +241,10 @@ test('公式图表：随机训练不泄露隐藏信息（上下文函数人话�
   await expect(page.locator('.training-current-date')).toBeVisible({ timeout: 120_000 })
   await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()
 
-  // 普通 MA 公式照常渲染；上下文函数公式给出人话错误，不崩溃
-  await waitForFormula(page, 'FORMULA_')
+  await choosePaneIndicator(page, '副图 3', 'CHART_RANDOM_SUB')
+  await choosePaneIndicator(page, '主图', 'CHART_CTX')
+  // 单独核验非上下文公式有数值，不能把失败公式的空壳指标也计为成功。
+  await expect.poll(async () => (await formulaProbe(page)).find(line => line.name === `FORMULA_${priceId}_0`)?.hasResult).toBe(true)
   const status = page.locator('.formula-chart-status')
   await expect(status).toBeVisible({ timeout: 30_000 })
   await expect(status).toContainText('上下文')
@@ -223,7 +258,6 @@ test('公式图表：随机训练不泄露隐藏信息（上下文函数人话�
 test('公式图表：隐藏时间的月K不绘制公式，切回日K恢复', async ({ page }) => {
   await cleanFormulas(page)
   await createFormula(page, 'MASKED_DATE_SUB', 'D:DATE;', 'sub')
-  await abandonActive(page)
   const response = await page.request.post('/api/trainings/random', {
     data: { dimension: 'random_time', code: '600519', window_bars: 30, initial_cash: 1_000_000 },
   })
@@ -233,6 +267,7 @@ test('公式图表：隐藏时间的月K不绘制公式，切回日K恢复', asy
   const ready = page.getByRole('button', { name: '刷新图表', exact: true })
   await expect(chart).toBeVisible()
   await expect(ready).toBeEnabled()
+  await choosePaneIndicator(page, '副图 3', 'MASKED_DATE_SUB')
   await waitForFormula(page, 'FORMULA_')
   await page.getByRole('tab', { name: '月K', exact: true }).click()
   await expect(ready).toBeEnabled()
@@ -262,6 +297,8 @@ test('公式图表：周月不把行业日线画成周期值，切回日线恢�
     await route.fulfill({ response, json: { ...payload, industryIndexBars: [{ timestamp, open: 101, high: 109, low: 99, close: 107, volume: 321, amount: 32100 }] } })
   })
   await openTraining(page)
+  await choosePaneIndicator(page, '主图', 'CHART_INDEX_PRICE')
+  await choosePaneIndicator(page, '副图 3', 'CHART_INDEX_DAY')
   const indexName = `FORMULA_${indexId}_0`
   const priceName = `FORMULA_${priceId}_0`
   const indexClose = () => page.evaluate(name => (window as any).__trainerChart.formulaEdges(name)?.last ?? null, indexName)
@@ -277,8 +314,13 @@ test('公式图表：周月不把行业日线画成周期值，切回日线恢�
     await page.getByRole('tab', { name: tab, exact: true }).click()
     await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()
     await expect(page.locator('.formula-chart-status')).toContainText('行业指数仅支持日线')
-    await expect.poll(async () => (await formulaProbe(page)).some(item => item.name.startsWith(indexName))).toBe(false)
-    await waitForFormula(page, priceName)
+    // 槽位保留菜单和诊断占位；不画日线的判据是整条行业序列没有有限值。
+    await page.getByRole('button', { name: /副图 3 ·/ }).click()
+    const detail = page.getByRole('dialog', { name: /副图 3 ·/ })
+    await expect(detail).toContainText('行业指数仅支持日线')
+    await detail.getByRole('button', { name: '关闭' }).click()
+    await expect.poll(async () => (await formulaProbe(page)).find(line => line.name === indexName)?.hasResult).toBe(false)
+    await expect.poll(async () => (await formulaProbe(page)).find(line => line.name === priceName)?.hasResult).toBe(true)
     if (tab === '周K') await page.screenshot({ path: evidencePath('formula-industry-weekly.png') })
   }
 
@@ -291,6 +333,7 @@ test('公式图表：待加载周期不拆开K线与公式，迟到历史不串�
   await cleanFormulas(page)
   const formula = await createFormula(page, 'CHART_AXIS_PROBE', 'AXIS:VOL;', 'sub')
   await openTraining(page)
+  await choosePaneIndicator(page, '副图 3', 'CHART_AXIS_PROBE')
   type ProbeBar = { date: string; volume: number }
   const chartBars = () => page.evaluate(() => (window as any).__trainerChart.bars() as ProbeBar[])
   const chartEdges = async () => {
@@ -335,10 +378,7 @@ test('公式图表：待加载周期不拆开K线与公式，迟到历史不串�
     expect(await chartEdges()).toEqual(dailyEdges)
     expect.soft(await formulaEdges(page, formula), '新周期在等待时，日K的公式继续使用日K').toEqual(values(dailyBars))
 
-    const rect = await page.locator('.chart-host').boundingBox()
-    expect(rect).not.toBeNull()
-    await page.mouse.move(rect!.x + rect!.width * 0.5, rect!.y + rect!.height * 0.15)
-    await page.mouse.wheel(0, 6000)
+    await scrollPastLoadedStart(page)
     await expect.poll(() => earlier?.bars.length ?? 0).toBeGreaterThan(0)
     expect.soft(earlier?.timeframe, '补历史用已绘制的周期，不用待加载的周期').toBe('1D')
     expect(values(week!)).not.toEqual(values(dailyBars))
@@ -358,7 +398,7 @@ test('公式图表：待加载周期不拆开K线与公式，迟到历史不串�
   } finally {
     releaseWeek()
     releaseEarlier()
-    await page.unroute(routePattern)
+    await page.unrouteAll({ behavior: 'wait' })
   }
 })
 
@@ -411,12 +451,14 @@ test('公式图表：只读回放页按录像 bars 渲染公式', async ({ page 
   await createFormula(page, 'CHART_SUB', 'SUB1:MA(CLOSE,10);', 'sub')
   await createFormula(page, 'CHART_MACD', 'B:MA(CLOSE,20);', 'sub')
   await createFormula(page, 'CHART_RANDOM_SUB', 'C:MA(CLOSE,30);', 'sub')
-  await abandonActive(page)
   const response = await page.request.post('/api/trainings', { data: { code: '600519', tier: '1M', start_date: '2025-01-02', initial_cash: 1_000_000 } })
   expect(response.status()).toBe(201)
   await page.goto('/')
   await expect(page.locator('.training-current-date')).toBeVisible({ timeout: 120_000 })
   await expect(page.locator('.drawing-save-status')).toHaveText('已保存')
+  await choosePaneIndicator(page, '副图 1', 'CHART_SUB')
+  await choosePaneIndicator(page, '副图 2', 'CHART_MACD')
+  await choosePaneIndicator(page, '副图 3', 'CHART_RANDOM_SUB')
   await expect(page.getByRole('status').filter({ hasText: '正在记录' })).toBeVisible({ timeout: 30_000 })
   await page.getByRole('button', { name: '推进下一日', exact: true }).click()
   await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()
@@ -477,6 +519,8 @@ test('公式图表：桌面尺寸与深浅主题可读（视觉证据）', async
   await createFormula(page, 'CHART_MAIN', 'MAINLINE:MA(CLOSE,5);', 'main')
   await createFormula(page, 'CHART_SUB', 'SUB1:MA(CLOSE,10); SUB2:MA(CLOSE,20);', 'sub')
   await openTraining(page)
+  await choosePaneIndicator(page, '主图', 'CHART_MAIN')
+  await choosePaneIndicator(page, '副图 3', 'CHART_SUB')
   const presets = [
     { width: 1440, height: 900, theme: 'light' },
     { width: 1366, height: 705, theme: 'light' },
@@ -505,13 +549,99 @@ test('公式图表：桌面尺寸与深浅主题可读（视觉证据）', async
   }
 })
 
-test('dense formula panes keep main K lines visible and restore roomy pane heights', async ({ page }) => {
+async function openThreeFormulas(page: Page): Promise<void> {
   await cleanFormulas(page)
   await createFormula(page, 'CHART_SUB', 'A:MA(CLOSE,5);', 'sub')
   await createFormula(page, 'CHART_MACD', 'B:MA(CLOSE,10);', 'sub')
   await createFormula(page, 'CHART_RANDOM_SUB', 'C:MA(CLOSE,20);', 'sub')
   await page.setViewportSize({ width: 1600, height: 1000 })
   await openTraining(page)
+  await choosePaneIndicator(page, '副图 1', 'CHART_SUB')
+  await choosePaneIndicator(page, '副图 2', 'CHART_MACD')
+  await choosePaneIndicator(page, '副图 3', 'CHART_RANDOM_SUB')
+  await expect.poll(async () => new Set((await formulaProbe(page)).filter(line => line.hasResult).map(line => line.paneId)).size).toBe(3)
+}
+
+test('公式图表：三个副图槽位分别挂公式，拖高后换回内置指标保留槽位高度', async ({ page }) => {
+  await openThreeFormulas(page)
+  type LayoutPane = { id: string; name: string; top: number; height: number; width: number }
+  const readPanes = () => page.evaluate(() => (window as any).__trainerChart.panes() as LayoutPane[])
+  const selector = (slot: number) => page.getByRole('button', { name: new RegExp(`^切换副图 ${slot}指标，当前 `) })
+  const settlePanes = async () => {
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    let previous = ''
+    await expect.poll(async () => {
+      const current = JSON.stringify((await readPanes()).map(pane => [pane.id, pane.top, pane.height]))
+      const stable = previous === current
+      previous = current
+      return stable
+    }).toBe(true)
+  }
+  await settlePanes()
+  const baseline = await readPanes()
+  const ids = baseline.map(pane => pane.id)
+  expect(baseline.map(pane => pane.name)).toHaveLength(4)
+  expect(baseline[0].id).toBe('candle_pane')
+  expect(new Set((await formulaProbe(page)).filter(line => line.hasResult && line.paneId !== 'candle_pane').map(line => line.paneId)).size).toBe(3)
+  for (const pane of baseline) expect(pane.height).toBeGreaterThan(0)
+
+  for (const theme of ['dark', 'light']) {
+    const dark = await page.locator('body').evaluate(body => body.classList.contains('dark'))
+    if (dark !== (theme === 'dark')) await page.locator('.theme-toggle').click()
+    for (const size of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }, { width: 1024, height: 768 }]) {
+      await page.setViewportSize(size)
+      await settlePanes()
+      const current = await readPanes()
+      expect(current.map(pane => pane.id)).toEqual(ids)
+      expect(current).toHaveLength(4)
+      for (const pane of current) expect(pane.height).toBeGreaterThan(0)
+      expect(current.find(pane => pane.id === 'candle_pane')!.height).toBeGreaterThan(0)
+      const bounds = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: innerWidth, sh: document.documentElement.scrollHeight, h: innerHeight }))
+      expect(bounds.sw).toBeLessThanOrEqual(bounds.w)
+      expect(bounds.sh).toBeLessThanOrEqual(bounds.h)
+      for (const slot of [1, 2, 3]) await expect(selector(slot)).toBeVisible()
+      await page.screenshot({ path: evidencePath(`formula-dense-${size.width}x${size.height}-${theme}.png`) })
+    }
+  }
+
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await settlePanes()
+  const before = await readPanes()
+  const separator = page.locator('.chart-host div[style*="cursor: ns-resize"][style*="height: 7px"]').nth(1)
+  const rect = await separator.boundingBox()
+  expect(rect).not.toBeNull()
+  const x = rect!.x + rect!.width * .58
+  const y = rect!.y + rect!.height / 2
+  expect(await page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)!).cursor, { x, y })).toBe('ns-resize')
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y + 18, { steps: 10 })
+  const during = await readPanes()
+  await page.mouse.up()
+  await settlePanes()
+  const resized = await readPanes()
+  expect(Math.abs(during[1].height - before[1].height)).toBeGreaterThan(10)
+  expect(Math.abs(during[2].height - before[2].height)).toBeGreaterThan(10)
+  expect(Math.abs(resized[1].height - during[1].height)).toBeLessThanOrEqual(1)
+  expect(Math.abs(resized[2].height - during[2].height)).toBeLessThanOrEqual(1)
+  const preferred = resized.slice(1).map(pane => Math.round(pane.height))
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await settlePanes()
+  expect((await readPanes()).every(pane => pane.height > 0)).toBe(true)
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await settlePanes()
+  await expect.poll(async () => (await readPanes()).slice(1).map(pane => Math.round(pane.height))).toEqual(preferred)
+
+  await choosePaneIndicator(page, '副图 1', '成交量 VOL')
+  await choosePaneIndicator(page, '副图 2', 'MACD')
+  await choosePaneIndicator(page, '副图 3', 'KDJ')
+  await expect.poll(() => formulaProbe(page)).toEqual([])
+  await expect.poll(() => page.evaluate(() => (window as any).__trainerChart.indicatorPanes())).toEqual(['candle_pane', 'VOL', 'MACD', 'KDJ'])
+  await expect.poll(async () => (await readPanes()).slice(1).map(pane => Math.round(pane.height))).toEqual(preferred)
+})
+
+test.fixme('V14-PANE-DENSITY-01：dense formula panes keep main K lines visible and restore roomy pane heights', async ({ page }) => {
+  await openThreeFormulas(page)
   const toolbarToggle = page.locator('.draw-toolbar-toggle')
   if (await toolbarToggle.getAttribute('aria-pressed') === 'true') await toolbarToggle.click()
   await expect(page.locator('.draw-toolbar')).toBeHidden()
@@ -750,23 +880,23 @@ test('dense formula panes keep main K lines visible and restore roomy pane heigh
   // The main-boundary gesture commits this visible layout for subsequent formula-free panes.
   const mainBoundaryCommittedWide = await readPanes()
 
-  // Disable every custom formula through the real settings UI. No chart hook writes or hidden mutation APIs.
-  await page.getByRole('button', { name: '训练默认设置' }).click()
-  const dialog = page.getByRole('dialog', { name: '训练默认设置' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByRole('button', { name: '公式指标' }).click()
-  const section = dialog.getByRole('region', { name: '公式指标' })
-  await expect(section).toBeVisible()
+  // 训练中 IDE 锁定。结算后留在原图，再从工作台停用，保留下面的自动移除与高度断言。
+  await settleThroughConfirmation(page, 'chart')
+  const studio = await openStudio(page)
   for (const name of ['CHART_SUB', 'CHART_MACD', 'CHART_RANDOM_SUB']) {
-    await section.getByLabel('公式列表').getByRole('button', { name: new RegExp(name) }).click()
-    await expect(section.getByLabel('在图表启用', { exact: true })).toBeChecked()
-    await section.getByLabel('在图表启用', { exact: true }).uncheck()
-    const saved = page.waitForResponse(response => /\/api\/formulas\/\d+$/.test(response.url()) && response.request().method() === 'PUT')
-    await section.getByRole('button', { name: '保存修改' }).click()
-    expect((await saved).status()).toBe(200)
-    await expect(section.locator('.settings-saved')).toHaveText('已保存修改')
+    await studio.getByRole('button', { name: new RegExp(name) }).click()
+    await studio.getByRole('tab', { name: '说明与参数' }).click()
+    const enabled = studio.getByRole('checkbox', { name: /在图表启用/ })
+    await expect(enabled).toBeChecked()
+    await enabled.uncheck()
+    const [saved] = await Promise.all([
+      page.waitForResponse(r => /^\/api\/formulas\/\d+$/.test(new URL(r.url()).pathname) && r.request().method() === 'PUT'),
+      studio.getByRole('button', { name: '保存', exact: true }).click(),
+    ])
+    expect(saved.status()).toBe(200)
+    expect(await saved.json()).toMatchObject({ name, enabled: false })
   }
-  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await closeStudio(page)
   await expect.poll(async () => (await readPanes()).map(pane => pane.name)).toEqual(['candle_pane', 'VOL', 'MACD', 'KDJ'])
   await expect.poll(async () => (await formulaProbe(page)).length).toBe(0)
   await settlePanes()

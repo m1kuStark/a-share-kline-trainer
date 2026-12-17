@@ -1,10 +1,11 @@
+import { openDrawingPanel } from './training-flow'
 import { evidencePath } from './runtime'
 import { expect, test, type Page } from '@playwright/test'
 
 // CHART-INVERT-01 K 线多空反转（chart-invert 矩阵 9 行）真实浏览器回归：
 // ① INVERT-TOGGLE-BOTH-PAGES：开关以 P₀（首根收盘价）镜像全部 K 线（p′=2P₀−p、
 //    高低对调、阴阳互换），关闭即恢复；训练页与回放页行为一致；
-// ② INVERT-WATERMARK-HIGHLIGHT：开启时「多空反转视角（坐标为镜像值）」水印＋开关高亮；
+// ② INVERT-WATERMARK-HIGHLIGHT：开启时零水印＋开关高亮；
 // ③ INVERT-INDICATOR-RECOMPUTE：MA/MACD 按镜像序列重算（EMA 对仿射变换线性 ⇒
 //    MA′=2P₀−MA、DIF′=−DIF，独立数学 oracle），VOL 不镜像；
 // ④ INVERT-DRAWING-FOLLOW：画线存储恒真实价，镜像态新建画线回存真实价；
@@ -112,23 +113,29 @@ test('no chart watermark while mirrored and toggle styling matches subchart togg
   await expect(invert).toHaveAttribute('aria-pressed', 'false')
   await expect(invert).toHaveClass(/indicator-toggle/)
   await expect(invert).toHaveClass(/off/)
+  await expect(invert).toHaveCSS('border-style', 'dashed')
+  await expect(invert).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 
   await enableMirror(page)
   // 图面零水印：镜像态下不存在水印元素
   await expect(page.locator('.price-mirror-watermark')).toHaveCount(0)
   await expect(invert).not.toHaveClass(/off/)
-  // 颜色与 KDJ 按钮一致：同族 indicator-toggle，激活态计算样式逐项相等
-  const kdj = page.getByRole('button', { name: 'KDJ', exact: true })
-  await expect(kdj).toHaveClass(/indicator-toggle/)
-  if (await kdj.evaluate(el => el.classList.contains('off'))) await kdj.click()
-  await expect(kdj).not.toHaveClass(/off/)
-  const pickStyle = (el: HTMLElement) => ({ border: getComputedStyle(el).borderColor, bg: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color })
-  expect(await invert.evaluate(pickStyle)).toEqual(await kdj.evaluate(pickStyle))
-  // 训练页开关位于副图开关组内（间距由组内 gap 统一）
+  // KDJ 已迁入副图菜单。直接核对原同族按钮的双主题色值与尺寸，不能用自身样式作期望。
+  for (const dark of [true, false]) {
+    if (await page.locator('body').evaluate(body => body.classList.contains('dark')) !== dark) await page.locator('.theme-toggle').click()
+    await expect(invert).toHaveCSS('height', '22px')
+    await expect(invert).toHaveCSS('border-style', 'solid')
+    await expect(invert).toHaveCSS('border-color', dark ? 'rgb(46, 129, 145)' : 'rgb(31, 122, 147)')
+    await expect(invert).toHaveCSS('background-color', dark ? 'rgb(29, 50, 56)' : 'rgb(234, 245, 246)')
+    await expect(invert).toHaveCSS('color', dark ? 'rgb(159, 212, 222)' : 'rgb(36, 90, 114)')
+    await expect(page.locator('.price-mirror-watermark')).toHaveCount(0)
+  }
   await expect(page.locator('.indicator-toggles button', { hasText: '多空反转' })).toBeVisible()
 
   await invert.click()
   await expect(invert).toHaveClass(/off/)
+  await expect(invert).toHaveCSS('border-style', 'dashed')
+  await expect(invert).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(page.locator('.price-mirror-watermark')).toHaveCount(0)
 })
 
@@ -197,6 +204,7 @@ test('drawings keep real stored prices across mirror round trips and new drawing
   const feed = await feedBars(page)
   const anchor = feed[feed.length - 5]!
   const point = await page.evaluate(({ timestamp, high }) => (window as any).__trainerChart.pointToPixel(timestamp, high), anchor)
+  await openDrawingPanel(page)
   await page.getByRole('combobox', { name: '吸附', exact: true }).selectOption('strong_magnet')
   await page.locator('.draw-toolbar').getByRole('button', { name: '价位线', exact: true }).click()
   await page.mouse.click(host.x + point.x, host.y + point.y)
