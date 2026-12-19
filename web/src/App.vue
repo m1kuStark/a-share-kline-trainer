@@ -32,7 +32,9 @@ function onMigrationCompleted(): void {
   void checkDataStatus({ force: true })
 }
 import type { DesktopUpdatesApi } from './updateFlow'
-import { ArrowUpCircle, ChartCandlestick, History as HistoryIcon, Moon, Power, Settings, Sigma, Sun, Trophy, Video } from 'lucide-vue-next'
+import { ArrowUpCircle, ChartCandlestick, FolderHeart, Moon, Power, Settings, Sigma, Sun, Trophy, Video } from 'lucide-vue-next'
+import { showToast } from './toast'
+import type { Favorite } from './trainingFavorites'
 import Launcher from './views/Launcher.vue'
 import Training from './views/Training.vue'
 import SessionReplay from './views/SessionReplay.vue'
@@ -271,11 +273,35 @@ async function showLibrary(): Promise<void> {
 }
 // 历史训练（M4-HISTORY-01）：与录像库同一条离开协议（prepareForLibrary 先落盘画线与录制），
 // 不新增停录或卸载当前 Training 的旁路；运行中进入历史由服务端 409 守卫并给出说明。
-async function showHistory(): Promise<void> {
+const historyDetails = ref(false)
+const launchRequest = shallowRef<{item: Favorite; start: boolean}>()
+watch(view, next => { if (next !== 'launcher') launchRequest.value = undefined }, { flush: 'sync' })
+async function loadSavedStart(item: Favorite, start: boolean) {
+  if (view.value !== 'history') return
+  const version = ++navigationVersion
+  try {
+    const current = await fetchActiveTraining()
+    if (version !== navigationVersion || view.value !== 'history') return
+    // Settlement pins the old chart in ?training=. Leave that link intact
+    // for read-only review, but never let it override an explicit new start.
+    const url = new URL(location.href)
+    if (url.searchParams.has('training')) {
+      url.searchParams.delete('training')
+      history.replaceState(history.state, '', url)
+    }
+    if (current.training) { await returnToTraining(); return }
+    snapshot.value = null
+    launchRequest.value = { item, start }
+    view.value = 'launcher'
+  } catch { if (version === navigationVersion) showToast('暂时无法核对当前训练，请稍后重试') }
+}
+async function showHistory(details = false): Promise<void> {
   navigationVersion++
   if (view.value === 'training') {
     if (!await trainingRef.value?.prepareForLibrary()) return
   }
+  historyReplayError.value = ''
+  historyDetails.value = details
   view.value = 'history'
 }
 // 历史排行（旧称五档排行，M4-01）：同一条离开协议；运行中训练存在时由服务端 409 守卫并说明。
@@ -333,16 +359,22 @@ async function importRecording(file: File): Promise<void> {
   finally { recordingBusy.value = false }
 }
 async function openRecording(id: string, knownItem?: RecordingLibraryItem): Promise<void> {
+  const version = ++navigationVersion
+  const source = view.value
   recordingError.value = ''
   recordingRepairItem.value = null
   try {
     const item = knownItem ?? recentRecordings.value.find(row => row.sessionId === id)
     if (!item) throw new Error('找不到这份录像')
-    replay.value = await loadLibraryRecording(item)
-    if (!replay.value) throw new Error('找不到这份录像')
-    navigationVersion++
+    const file = await loadLibraryRecording(item)
+    if (version !== navigationVersion || view.value !== source) return
+    if (!file) throw new Error('找不到这份录像')
+    replay.value = file
+    if (source === 'history') replayReturnView.value = 'history'
+    else replayReturnView.value = 'library'
     view.value = 'replay'
   } catch (error) {
+    if (version !== navigationVersion || view.value !== source) return
     recordingError.value = error instanceof Error ? error.message : '无法打开录制'
     // V14-ABANDON-FIX-01（P1-2）：校验拒绝的录像不再只能干瞪眼——记下目标供录像库修复后导出。
     recordingRepairItem.value = knownItem ?? recentRecordings.value.find(row => row.sessionId === id) ?? null
@@ -357,10 +389,10 @@ function onRecordingRepaired(): void {
 // REC-HIST-LINK：历史行的「播放录像」入口——复用 openRecording（直传已知条目不重查），
 // 关闭回放时返回历史页；打开失败经 historyReplayError 在历史页内呈现。
 async function replayRecordingFromHistory(item: RecordingLibraryItem): Promise<void> {
-  replayReturnView.value = 'history'
+  const version = navigationVersion + 1
   historyReplayError.value = ''
   await openRecording(item.sessionId, item)
-  if (view.value !== 'replay') historyReplayError.value = recordingError.value || '无法打开本局录像'
+  if (version === navigationVersion && view.value === 'history') historyReplayError.value = recordingError.value || '无法打开本局录像'
 }
 function closeReplay(): void {
   view.value = replayReturnView.value
@@ -1209,7 +1241,7 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
       <nav>
         <button class="rail-item" :class="{ active: !formulaStudioOpen && (view === 'training' || view === 'launcher') }" :aria-current="!formulaStudioOpen && (view === 'training' || view === 'launcher') ? 'page' : undefined" title="训练" @click="railNavigate(returnToTraining)"><ChartCandlestick aria-hidden="true" /><span>训练</span></button>
         <button class="rail-item" :class="{ active: !formulaStudioOpen && view === 'rankings' }" :aria-current="!formulaStudioOpen && view === 'rankings' ? 'page' : undefined" title="历史排行" aria-label="历史排行" @click="railNavigate(showRankings)"><Trophy aria-hidden="true" /><span>排行</span></button>
-        <button class="rail-item" :class="{ active: !formulaStudioOpen && view === 'history' }" :aria-current="!formulaStudioOpen && view === 'history' ? 'page' : undefined" title="历史训练" aria-label="历史训练" @click="railNavigate(showHistory)"><HistoryIcon aria-hidden="true" /><span>历史</span></button>
+        <button class="rail-item" :class="{ active: !formulaStudioOpen && view === 'history' }" :aria-current="!formulaStudioOpen && view === 'history' ? 'page' : undefined" title="收藏" aria-label="收藏" @click="railNavigate(showHistory)"><FolderHeart aria-hidden="true" /><span>收藏</span></button>
         <button class="rail-item" data-tour="replay-entry" :class="{ active: !formulaStudioOpen && (view === 'library' || view === 'replay') }" :aria-current="!formulaStudioOpen && (view === 'library' || view === 'replay') ? 'page' : undefined" title="训练录像" aria-label="训练录像" :disabled="libraryBusy" @click="railNavigate(showLibrary)"><Video aria-hidden="true" /><span>录像</span></button>
         <button ref="formulaRailButton" data-guide="entry" class="rail-item" :class="{ active: formulaStudioOpen, locked: formulaStudioLocked }" :aria-current="formulaStudioOpen ? 'page' : undefined" :aria-pressed="formulaStudioOpen ? 'true' : 'false'" :aria-disabled="formulaStudioLocked ? 'true' : 'false'" :title="formulaStudioLocked ? FORMULA_STUDIO_TRAINING_LOCK_NOTICE : '公式工作台（写法与指标切换）'" aria-label="公式工作台" @click="onFormulaRailClick"><Sigma aria-hidden="true" /><span>公式</span></button>
       </nav>
@@ -1305,13 +1337,13 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
       <template v-if="view === 'launcher'">
         <p v-if="wizardError" class="setup-connection-error" role="alert">{{ wizardError }} <button class="data-reread-btn" @click="openWizard">重新选择目录</button></p>
         <p v-if="wizardNote" class="setup-connection-note" role="status">{{ wizardNote }}</p>
-        <Launcher ref="launcher" :guide-dates="onboardingTourIndex === 2 && guideChapter === 'training'" :update-notice="updateNotice && !updateNoticeHandled ? updateNotice : null" @created="onCreated" @ready="onOnboardingLauncherReady" @open-update-settings="onLauncherUpdateNotice" />
+        <Launcher ref="launcher" :from-collection="launchRequest" @consumed="launchRequest = undefined" :guide-dates="onboardingTourIndex === 2 && guideChapter === 'training'" :update-notice="updateNotice && !updateNoticeHandled ? updateNotice : null" @created="onCreated" @ready="onOnboardingLauncherReady" @open-update-settings="onLauncherUpdateNotice" />
       </template>
       <RecordingLibrary v-else-if="view === 'library'" :items="recentRecordings" :busy="recordingBusy || libraryBusy || !recordingNamespaceReady" :initializing="!recordingNamespaceReady" :error="recordingError" :active-session-ids="activeRecordingIds" :repair-item="recordingRepairItem" @replay="openRecording" @import="importRecording" @remove="removeRecording" @clear="clearRecordings" @repaired="onRecordingRepaired" @close="returnToTraining" />
       <SessionReplay v-else-if="view === 'replay' && replay" :recording="replay" @close="closeReplay" />
-      <History v-else-if="view === 'history'" :replay-error="historyReplayError" @create="returnToTraining" @replay-recording="replayRecordingFromHistory" />
+      <History v-else-if="view === 'history'" v-model:details="historyDetails" :recordings-ready="recordingNamespaceReady" :initialization-error="envError" @retry-env="reloadEnv" @apply="loadSavedStart" :replay-error="historyReplayError" @create="returnToTraining" @replay-recording="replayRecordingFromHistory" />
       <Rankings v-else-if="view === 'rankings'" @create="returnToTraining" />
-      <Training :guide-advance="guideAdvance" v-else-if="view === 'training' && snapshot" ref="trainingRef" :key="snapshot.training.id" :snapshot="snapshot" :recording-options="recordingOptions" @companion-advance="onCompanionAdvance" @ended="onTrainingEnded" @stay-settled="onStaySettled" @open-history="showHistory" @retrained="onTrainingRetrained" />
+      <Training :guide-advance="guideAdvance" v-else-if="view === 'training' && snapshot" ref="trainingRef" :key="snapshot.training.id" :snapshot="snapshot" :recording-options="recordingOptions" @companion-advance="onCompanionAdvance" @ended="onTrainingEnded" @stay-settled="onStaySettled" @open-history="showHistory(true)" @retrained="onTrainingRetrained" />
       <div v-else class="boot-loading">正在连接本地服务…</div>
     </main>
 

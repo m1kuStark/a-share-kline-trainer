@@ -17,7 +17,7 @@ export type HistoryRangeMode = 'tier' | 'preset' | 'latest' | 'bars' | 'random'
 
 export const HISTORY_LIST_DEFAULT_LIMIT = 20
 
-export interface HistoryListQuery { limit: number; offset: number }
+export interface HistoryListQuery { limit: number; offset: number; folderId?: number; q?: string }
 
 export interface HistoryItem {
   id: number
@@ -48,7 +48,7 @@ export interface SettledFact {
 
 /** 分页参数：limit 默认 20（正整数 1..100）、offset 默认 0（非负整数）；非法一律 400。 */
 export function parseHistoryListQuery(raw: unknown): HistoryListQuery {
-  const query = (raw ?? {}) as { limit?: unknown; offset?: unknown }
+  const query = (raw ?? {}) as Record<string, unknown>
   const limit = query.limit === undefined ? HISTORY_LIST_DEFAULT_LIMIT : Number(query.limit)
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
     throw new HttpError(400, 'limit 必须是 1~100 的整数')
@@ -57,7 +57,21 @@ export function parseHistoryListQuery(raw: unknown): HistoryListQuery {
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new HttpError(400, 'offset 必须是非负整数')
   }
-  return { limit, offset }
+  const parsed: HistoryListQuery = { limit, offset }
+  if (query.folderId !== undefined) {
+    const value = query.folderId
+    if (typeof value !== 'string' || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+      throw new HttpError(400, 'folderId 必须是正整数', 'INVALID_INPUT')
+    }
+    parsed.folderId = Number(value)
+  }
+  if (query.q !== undefined) {
+    if (typeof query.q !== 'string' || query.q.includes('\0')) {
+      throw new HttpError(400, 'q 必须是单个有效搜索词', 'INVALID_INPUT')
+    }
+    parsed.q = query.q.trim()
+  }
+  return parsed
 }
 
 /** HISTORY-no-future 守卫：存在任何 running 训练时拒绝返回历史内容（直接 ID 访问同守卫）。 */
@@ -158,16 +172,25 @@ function historyItemOf(database: DatabaseSync, row: HistoryRow): HistoryItem {
 
 /** 历史列表：只返回 settled；settle_date DESC、id DESC 稳定排序（NULL 结算日排在最后）。 */
 export function historyList(database: DatabaseSync, query: HistoryListQuery): HistoryListResult {
-  const total = (database.prepare(
-    "SELECT COUNT(*) AS total FROM trainings WHERE status = 'settled'",
-  ).get() as unknown as { total: number }).total
+  let where = "status = 'settled'"
+  const params: Array<number | string> = []
+  if (query.folderId !== undefined) {
+    where += ' AND id IN (SELECT training_id FROM history_folder_items WHERE folder_id = ?)'
+    params.push(query.folderId)
+  }
+  if (query.q) {
+    // 字面子串：% 和 _ 不作通配符；只搜结算时保存的代码和名称。
+    where += ' AND (instr(code, ?) > 0 OR instr(lower(name), lower(?)) > 0)'
+    params.push(query.q, query.q)
+  }
+  const total = database.prepare(`SELECT COUNT(*) AS total FROM trainings WHERE ${where}`).get(...params)!.total as number
   const rows = database.prepare(`
     SELECT id, tier, code, name, start_date, settle_date, early_settle, initial_cash,
            range_version, range_mode, rules_json
-    FROM trainings WHERE status = 'settled'
+    FROM trainings WHERE ${where}
     ORDER BY settle_date DESC, id DESC
     LIMIT ? OFFSET ?
-  `).all(query.limit, query.offset) as unknown as HistoryRow[]
+  `).all(...params, query.limit, query.offset) as unknown as HistoryRow[]
   return { total, limit: query.limit, offset: query.offset, items: rows.map(row => historyItemOf(database, row)) }
 }
 

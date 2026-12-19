@@ -190,6 +190,19 @@ describe('training drawing persistence', () => {
     }
   })
 
+  it('round trips collapsed text and rejects nonboolean modes without overwriting saved notes', async () => {
+    const { app, database, close } = await openApp(':memory:')
+    try {
+      const url = `/api/trainings/${insertTraining(database)}/drawings`
+      const note = { ...segment, name: 'textAnnotation', points: [segment.points[0]],
+        extendData: { text: '  保留空白\n<b>纯文本</b>  ', collapsed: true } }
+      expect((await app.inject({ method: 'PUT', url, payload: [note] })).statusCode).toBe(200)
+      const bad = { ...note, extendData: { ...note.extendData, collapsed: 'false' } }
+      expect((await app.inject({ method: 'PUT', url, payload: [bad] })).statusCode).toBe(400)
+      expect((await app.inject({ method: 'GET', url })).json()).toEqual({ drawings: [note] })
+    } finally { await close() }
+  })
+
   it('replaces drawings independently by training and restores them after the database reopens', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'trainer-drawings-'))
     const path = join(directory, 'training.sqlite')

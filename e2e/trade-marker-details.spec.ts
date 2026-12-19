@@ -397,3 +397,62 @@ test('DETAILS-visual-regression：深浅主题、840/1440px 面板完整可见�
     }
   }
 })
+
+test('C-NOTE one index opens the noted fill and follows clear, reload and another symbol', async ({page}) => {
+  test.setTimeout(120_000) // two trainings and four page loads on an isolated snapshot
+  const id = await open(page)
+  const trades = await trainSingleAndCluster(page, id)
+  const note = (seq: number) => '/api/trainings/' + id + '/trades/' + seq + '/note'
+  const index = '/api/trainings/' + id + '/trade-note-seqs'
+  const text = '聚合中的后一笔'
+  expect((await page.request.put(note(trades[2].seq), { data: { note: text } })).ok()).toBe(true)
+  const reads: string[] = []
+  page.on('request', r => {
+    const path = new URL(r.url()).pathname
+    if (r.method() === 'GET' && (path === index || /\/trades\/\d+\/note$/.test(path))) reads.push(path)
+  })
+  await page.reload()
+  const group = page.locator('.trade-marker-badge[data-count="2"]')
+  await expect(group).toHaveText('B2')
+  const bubble = group.locator('.trade-note-bubble')
+  await expect(bubble).toBeVisible()
+  expect(reads).toEqual([index])
+  await shot(page, 'noted-cluster')
+  expect(await (await page.request.get(index)).json()).toEqual({ seqs: [trades[2].seq] })
+  await expect(page.locator('.trade-note-bubble')).toHaveCount(1)
+  await expect(bubble.locator('circle')).toHaveCount(3)
+  await expect(group).not.toHaveAttribute('aria-label', new RegExp(text))
+  await bubble.click()
+  const input = panel(page).getByLabel('本次交易笔记')
+  await expect(input).toHaveValue(text)
+  await expect(panel(page).locator('.details-list button[aria-pressed="true"]')).toContainText('#3')
+  await input.fill('    ')
+  await panel(page).getByRole('button', { name: '保存笔记' }).click()
+  await expect(bubble).toHaveCount(0)
+  await page.reload()
+  await expect(group).toBeVisible()
+  await group.click()
+  await panel(page).getByRole('tab', { name: '笔记' }).click()
+  await expect(input).toHaveValue('')
+  await expect(bubble).toHaveCount(0)
+  await input.fill('不要串到另一个标的')
+  await panel(page).getByRole('button', { name: '保存笔记' }).click()
+  await expect(bubble).toBeVisible()
+  expect((await page.request.post('/api/trainings/'+id+'/abandon')).ok()).toBe(true)
+  const create = await page.request.post('/api/trainings', { data: {
+    code: '300857', tier: '1Y', start_date: '2025-01-02', initial_cash: 100_000_000,
+  } })
+  expect(create.status()).toBe(201)
+  const other = (await create.json()).training.id
+  expect(other).not.toBe(id)
+  for (const shares of [100, 200]) {
+    expect((await page.request.post('/api/trainings/'+other+'/trade', {data:{side:'buy', shares}})).ok()).toBe(true)
+  }
+  const loaded = page.waitForResponse(r => r.url().endsWith('/'+other+'/trade-note-seqs'))
+  await page.reload()
+  expect(await (await loaded).json()).toEqual({seqs: []})
+  await group.click()
+  await panel(page).getByRole('tab', { name: '笔记' }).click()
+  await expect(input).toHaveValue('')
+  await expect(bubble).toHaveCount(0)
+})

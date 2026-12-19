@@ -377,7 +377,7 @@ test('启动问候一次，约七秒收起；从陪伴分栏关闭后重载不�
   const { events } = await witness(page), duration = events[1]!.at - events[0]!.at
   expect(events.map(e => e.kind)).toEqual(['greeting', null])
   expect(duration).toBeGreaterThanOrEqual(6800); expect(duration).toBeLessThan(7800)
-  await page.getByRole('button', { name: '历史训练', exact: true }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
   await page.getByRole('button', { name: '训练', exact: true }).click()
   await expect(page.locator('.launcher')).toBeVisible()
   await page.waitForTimeout(1500)

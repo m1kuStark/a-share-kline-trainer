@@ -45,7 +45,12 @@ describe('keyboard shortcut settings', () => {
       expect(JSON.stringify(readShortcutSettings(context.database).ok && readShortcutSettings(context.database).shortcuts)).toBe(before)
       const invalid = { ...defaults.shortcuts, buy: [['Control', 'Shift', 'KeyB']] }
       expect(parseShortcutPreferences(invalid)).toBeNull()
-      expect(SHORTCUT_ACTIONS).toHaveLength(15)
+      expect(SHORTCUT_ACTIONS).toHaveLength(16)
+      const { advanceWeek, ...legacy } = defaults.shortcuts
+      expect(advanceWeek).toEqual([['KeyF']])
+      expect(parseShortcutPreferences(legacy)?.advanceWeek).toEqual([['KeyF']])
+      expect(parseShortcutPreferences({ ...legacy, buy: [['KeyF']] })).toMatchObject({ buy: [['KeyF']], advanceWeek: [] })
+      expect(parseShortcutPreferences({ ...legacy, advanceWeek: [['Space']] })).toBeNull()
     } finally {
       await context.app.close(); context.database.close(); await rm(context.root, { recursive: true, force: true })
     }

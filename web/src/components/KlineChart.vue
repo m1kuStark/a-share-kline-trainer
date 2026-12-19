@@ -6,13 +6,14 @@ import '../indicators'
 import { setIndicatorBarPalette } from '../indicators'
 import { builtinLineStyles, chartPalette, chartStyles, themedDirectionColor, theme, themeState } from '../theme'
 import { appKdjSubchart, appVolSubchart, appMacdSubchart, appKlinePopMotion } from '../appSettings'
-import { createKlinePop, shouldPopKline, type PopFeed } from '../klinePop'
+import { createKlinePop, popTargets, type PopFeed } from '../klinePop'
 import { fxGateAllows } from '../fx'
 import { trainingSettingsOpen } from '../settingsPanel'
 import { formulaStudioOpen } from '../formulaStudioPanel'
 import { BUILTIN_SUB_INDICATORS, selectMainIndicator, selectSubIndicator, type ChartPaneSelection, type MainIndicatorSelection, type SubIndicatorSelection } from '../chartIndicators'
 import { formulaLibrary } from '../formulaLibraryChanges'
-import { allocateSubPaneHeights, clampPaneMenuToViewport, paneResizeGeometryMatches, paneSelectorLegendOffset, PANE_MENU_ANCHOR_GAP, PANE_MENU_MAX_HEIGHT, PANE_MENU_WIDTH, type PaneMenuPlacement, type PaneResizeGeometry } from '../chartPaneLayout'
+import { fitSubcharts } from '../chartVisibility'
+import { clampPaneMenuToViewport, paneResizeGeometryMatches, paneSelectorLegendOffset, PANE_MENU_ANCHOR_GAP, PANE_MENU_MAX_HEIGHT, PANE_MENU_WIDTH, type PaneMenuPlacement, type PaneResizeGeometry } from '../chartPaneLayout'
 import type { Bar, OrderView, Timeframe, TradeView } from '../api'
 import { orderTriggerDirection } from '../api'
 import { DrawingHistory, serializeDrawings, applyDrawingPrices, type Drawing } from '../drawingState'
@@ -57,6 +58,8 @@ const props = withDefaults(defineProps<{
   bars: Bar[]
   /** 仅本次被接受的运行中训练推进可携带日期。 */
   advanceDate?: string | null
+  weekCloses?: readonly string[]
+  labelOnly?: boolean
   symbolCode?: string | null
   symbolName?: string | null
   advancePhase?: 'open' | 'close' | null
@@ -114,11 +117,12 @@ const props = withDefaults(defineProps<{
   formulaConfigVersion?: number
   /** M9-IDE-02 主图/副图指标选择：null＝回放/旧口径（应用偏好＋全部已启用公式） */
   paneSelection?: ChartPaneSelection | null
+  mainHidden?: boolean
   /** 价格尺外部触发计数（工具栏入口）：每次自增切换一次 */
   rulerRequest?: number
 }>(), { chartCostPrice: null, currentPrice: null, orders: () => [], timeframe: '1D' as Timeframe, defaultCount: 150, hasMoreBars: false, drawTool: null, multiSelect: false, readOnly: false, standalone: false, hideDates: false, dateShiftDays: 0, priceMirror: false, formulaLines: () => [], formulaConfigVersion: 0, paneSelection: null, rulerRequest: 0 })
 
-const emit = defineEmits<{ visibleCount: [number]; toolChange: [string | null]; drawingsChange: [Drawing[]]; historyChange: [{ undo: boolean; redo: boolean }]; panelChange: [boolean]; rulerChange: [boolean]; panChange: [boolean]; viewportDates: [{ visibleDate: string | null; latestDate: string | null; atLatest: boolean }]; chartCapture: [ChartCapture]; captureError: [string]; operation: [{ action: Action; params?: JsonValue }]; barsExtended: [Bar[]] }>()
+const emit = defineEmits<{ subchartsChange: [boolean]; visibleCount: [number]; toolChange: [string | null]; drawingsChange: [Drawing[]]; historyChange: [{ undo: boolean; redo: boolean }]; panelChange: [boolean]; rulerChange: [boolean]; panChange: [boolean]; viewportDates: [{ visibleDate: string | null; latestDate: string | null; atLatest: boolean }]; chartCapture: [ChartCapture]; captureError: [string]; operation: [{ action: Action; params?: JsonValue }]; barsExtended: [Bar[]] }>()
 const host = ref<HTMLElement | null>(null)
 type RuntimeOverlay = Overlay & { isDrawing(): boolean; forceComplete(): void }
 type ConvertFilter = Parameters<Chart['convertToPixel']>[1]
@@ -334,6 +338,7 @@ function statisticsIndex(clientX: number, clamp = true): number | null {
 }
 
 function statisticsHit(event: MouseEvent | PointerEvent): boolean {
+  if (props.mainHidden) return false
   if (!chart || !host.value || isOverPaneSeparator(event) || isOverPriceAxis(event.clientX, event.clientY)) return false
   const bounds = host.value.getBoundingClientRect(), plot = chart.getSize('candle_pane', 'main')
   const x = event.clientX - bounds.left, y = event.clientY - bounds.top
@@ -362,6 +367,7 @@ const projectedRuler = computed(() => rulerPoints.value.map(p => {
   return { ...p, x: pixel.x!, y: pixel.y! }
 }))
 function toggleRuler(): void {
+  if (props.mainHidden) return
   const activate = !rulerOn.value
   closePanels()
   if (activate) { rulerOn.value = true; hideHoverCard(); emit('panelChange', true); host.value?.focus({ preventScroll: true }) }
@@ -564,7 +570,7 @@ function onCrosshairAction(data: unknown): void {
   const anchorX = Number.isFinite(snapped?.x) ? snapped.x! : crosshair.x
   quotePointer = { x: crosshair.x, y: crosshair.y }
   quoteIndex.value = dataIndex
-  scheduleHoverCard(dataIndex, anchorX, crosshair.y)
+  if (!props.mainHidden) scheduleHoverCard(dataIndex, anchorX, crosshair.y)
 }
 let markerFrame = 0
 function scheduleMarkerLayout() {
@@ -588,6 +594,28 @@ function updateMarkerLayout(): void {
   })
 }
 function hasTradeBar(timestamp: number) { return !!chart && !!exactBar(chart.getDataList(), timestamp) }
+// Snapshot only the visible, already mirrored chart feed. Convert in one batch by
+// dataIndex, not by reverse-mapping x (multiple candles can occupy the same pixel).
+function projectTradeCandles() {
+  if (!chart) return []
+  const { from, to } = chart.getVisibleRange()
+  const bars = chart.getDataList()
+  const points: Partial<Point>[] = []
+  for (let i = Math.max(from - 1, 0); i < Math.min(to + 1, bars.length); i++) {
+    points.push({ dataIndex: i, value: bars[i].high }, { dataIndex: i, value: bars[i].low })
+  }
+  const pixels = chart.convertToPixel(points, { paneId: 'candle_pane', absolute: true })
+  // The pinned renderer paints an odd-width body, including its outside stroke.
+  const width = 2 * chart.getBarSpace().halfGapBar + 1
+  const candles = []
+  for (let i = 0; i < pixels.length; i += 2) {
+    const { x, y } = pixels[i], low = pixels[i + 1]?.y
+    if (x === undefined || y === undefined || low === undefined) continue
+    candles.push({ x, y: Math.min(y, low), width, height: Math.max(1, Math.abs(low - y)) })
+  }
+  return candles
+}
+
 function projectTradeWick(timestamp: number, side: TradeView['side']) {
   if (!chart) return null
   const bar = exactBar(chart.getDataList(), timestamp)
@@ -595,9 +623,7 @@ function projectTradeWick(timestamp: number, side: TradeView['side']) {
   if (!bar || !pane || !pane.height) return null
   const p = chart.convertToPixel({ timestamp, value: side === 'buy' ? bar.low : bar.high }, { paneId: 'candle_pane', absolute: true })
   if (p.x === undefined || p.y === undefined) return null
-  // 20px 徽标 + 7px 虚线引线：买入贴在下影线下方，卖出贴在上影线上方。
-  const y = side === 'buy' ? p.y + 7 : p.y - 27
-  return Number.isFinite(y) && y >= pane.top && y + 20 <= pane.top + pane.height ? { x:p.x, y } : null
+  return { x: p.x, y: p.y, top: pane.top, height: pane.height }
 }
 
 // 副图语义名映射（M6-01 起含 KDJ）：画线持久化/录像 paneHeights 用语义名（'VOL'/'MACD'/'KDJ'），
@@ -650,9 +676,73 @@ function syncLegendOffsetWithButtons(): void {
   const offset = paneSelectorLegendOffset(Math.max(...widths))
   if (offset !== appliedLegendOffset) applyLegendOffset(offset)
 }
+// 10.0.3：minimize 使用 minHeight，首个 normal 副图承接余高。保留原窗格和同一时间轴。
+type PaneSize = { height: number; minHeight: number }
+const normalSizes = new Map<string, PaneSize>()
+const MAIN_PANE_RESERVE = 100
+let restoredMainReserve = 0
+let subchartLayoutKey = ''
+function layoutSubchartsOnly(panes: ReturnType<typeof contentPanes>): void {
+  if (!chart || !host.value || panes.some(p => p.state === 'maximize')) return
+  const subs = panes.filter(p => p.id !== 'candle_pane')
+  const available = host.value.clientHeight - (chart.getSize('x_axis_pane')?.height ?? 0)
+    - subs.length * chart.getStyles().separator.size
+  const key = [available, ...subs.map(p => p.id)].join('|')
+  // 普通刷新、推进和拖动分隔条都不重新分配高度。
+  if (key === subchartLayoutKey || available <= 0) return
+  subchartLayoutKey = key
+  for (const id of normalSizes.keys()) if (!panes.some(p => p.id === id)) normalSizes.delete(id)
+  const requested = subs.map(({ id, height, minHeight }) => {
+    if (!normalSizes.has(id)) normalSizes.set(id, { height, minHeight })
+    return { id, ...normalSizes.get(id)! }
+  })
+  for (const size of fitSubcharts(available, requested)) chart.setPaneOptions(size)
+  settlePaneSelectors()
+}
+
+watch(() => props.mainHidden, hidden => {
+  if (!chart) return
+  pop.cancel()
+  closePanels()
+  closeNotice(false)
+  paneMenu.value = null
+  clearPaneBudgetGesture()
+  clearMultiSelection()
+  deselectLibrarySelected()
+  selectedOverlayId.value = null
+  crossIndex = -1
+  chart.executeAction('onCrosshairChange', {})
+  hideHoverCard()
+  const panes = contentPanes()
+  subchartLayoutKey = ''
+  if (hidden) {
+    locatedSeq.value = null
+    for (const { id, height, minHeight, state } of panes) {
+      if (state === 'maximize') chart.setPaneOptions({ id, state: 'normal' })
+      normalSizes.set(id, { height: chart.getSize(id)?.height || height, minHeight })
+    }
+    chart.setPaneOptions({ id: 'candle_pane', state: 'minimize', minHeight: 0 })
+    layoutSubchartsOnly(panes)
+  } else {
+    // Preserve deliberate small splits, but don't let a smaller host consume the whole candle pane.
+    restoredMainReserve = Math.min(MAIN_PANE_RESERVE, normalSizes.get('candle_pane')?.height ?? MAIN_PANE_RESERVE)
+    for (const { id } of panes) {
+      chart.setPaneOptions({ id, state: 'normal', ...normalSizes.get(id) })
+    }
+    normalSizes.clear()
+    schedulePaneBudget()
+  }
+  for (const overlay of chart.getOverlays({ paneId: 'candle_pane' })) {
+    if (!engineMarkNames.has(overlay.name)) chart.overrideOverlay({ id: overlay.id, visible: !hidden && savedDrawingVisibility.get(overlay.id) !== false })
+  }
+  refreshMarks()
+  settlePaneSelectors()
+  // 顶栏拦截空格，切换后把快捷键交还训练区。
+  host.value?.focus({ preventScroll: true })
+})
 let slotSizingReady = false
 // Separate preferred requests from effective budget heights; growing the host restores them.
-const paneHeightRequests = new Map<string, { height: number; minHeight: number }>()
+const paneHeightRequests = new Map<string, PaneSize>()
 let paneBudgetFrame: number | null = null
 let originalMainMinHeight: number | null = null
 let lastPaneBudgetFraction = 1
@@ -661,8 +751,7 @@ let paneBudgetDragPending = false
 let paneBudgetGesture: (PaneResizeGeometry & { heights: Map<string, number>; fraction: number }) | null = null
 function paneBudgetGeometry(): PaneResizeGeometry | null {
   if (!chart || !host.value) return null
-  const options = chart.getPaneOptions()
-  const panes = (Array.isArray(options) ? options : options ? [options] : []).filter(pane => pane.id !== 'x_axis_pane')
+  const panes = contentPanes()
   if (panes.some(pane => pane.state !== 'normal')) return null
   return { width: host.value.clientWidth, height: host.value.clientHeight, paneIds: panes.map(pane => pane.id) }
 }
@@ -677,8 +766,8 @@ function schedulePaneBudget(): void {
   paneBudgetFrame = requestAnimationFrame(() => {
     paneBudgetFrame = null
     if (!chart || !host.value || disposed || paneResizePointerId !== null) return
-    const options = chart.getPaneOptions()
-    const panes = (Array.isArray(options) ? options : options ? [options] : []).filter(pane => pane.id !== 'x_axis_pane')
+    const panes = contentPanes()
+    if (props.mainHidden) { layoutSubchartsOnly(panes); return }
     if (panes.some(pane => pane.state !== 'normal')) { clearPaneBudgetGesture(); return }
     const candle = panes.find(pane => pane.id === 'candle_pane')
     if (!candle) return
@@ -686,23 +775,30 @@ function schedulePaneBudget(): void {
     const live = new Set(subs.map(pane => pane.id))
     for (const id of paneHeightRequests.keys()) if (!live.has(id)) { paneHeightRequests.delete(id) }
     const formulaPanes = formulaPaneIdsOf(chart.getIndicators())
+    const axisHeight = chart.getSize('x_axis_pane')?.height ?? 0
+    const available = host.value.clientHeight - axisHeight - subs.length * chart.getStyles().separator.size
+    let mainFloor = MAIN_PANE_RESERVE
     if (!subs.some(pane => formulaPanes.has(pane.id))) {
-      // Ordinary four-pane charts keep native separator behavior, including deliberate small main panes.
-      for (const pane of subs) {
-        const request = paneHeightRequests.get(pane.id)
-        if (request) chart.setPaneOptions({ id: pane.id, ...request })
+      // Borrow the dense-layout budget only until the pre-hide preferences fit again.
+      const preferred = subs.reduce((sum, pane) => sum + (paneHeightRequests.get(pane.id)?.height ?? pane.height), 0)
+      if (!restoredMainReserve || preferred + restoredMainReserve <= available) {
+        restoredMainReserve = 0
+        for (const pane of subs) {
+          const request = paneHeightRequests.get(pane.id)
+          if (request) chart.setPaneOptions({ id: pane.id, ...request })
+        }
+        if (originalMainMinHeight !== null) {
+          chart.setPaneOptions({ id: candle.id, minHeight: originalMainMinHeight })
+          originalMainMinHeight = null
+        }
+        paneHeightRequests.clear()
+        clearPaneBudgetGesture()
+        lastPaneBudgetFraction = 1
+        bumpPaneSelectors()
+        return
       }
-      if (originalMainMinHeight !== null) {
-        chart.setPaneOptions({ id: candle.id, minHeight: originalMainMinHeight })
-        originalMainMinHeight = null
-      }
-      paneHeightRequests.clear()
-      clearPaneBudgetGesture()
-      lastPaneBudgetFraction = 1
-      // 普通四窗格图表也要重算按钮位置：宿主缩放后库重排了窗格，原先这里直接 return。
-      bumpPaneSelectors()
-      return
-    }
+      mainFloor = restoredMainReserve
+    } else restoredMainReserve = 0
     originalMainMinHeight ??= candle.minHeight
     const gesture = paneBudgetGesture
     const reconcileDrag = paneBudgetDragPending && gesture !== null && paneResizeGeometryMatches(gesture, paneBudgetGeometry())
@@ -724,10 +820,6 @@ function schedulePaneBudget(): void {
       paneHeightRequests.set(pane.id, request)
       return { id: pane.id, ...request }
     })
-    const axisHeight = chart.getSize('x_axis_pane')?.height ?? 0
-    const available = host.value.clientHeight - axisHeight - subs.length * chart.getStyles().separator.size
-    // New presentation default for this proposal, subject to operator acceptance; not a historic threshold.
-    const mainFloor = 100
     const minimum = requested.reduce((sum, pane) => sum + pane.minHeight, 0)
     const minimumScale = Math.min(1, Math.max(0, available) / Math.max(1, mainFloor + minimum))
     const budget = Math.max(0, available - mainFloor * minimumScale)
@@ -735,7 +827,7 @@ function schedulePaneBudget(): void {
     lastPaneBudgetFraction = minimumScale < 1 ? 0 : total <= budget ? 1 : (budget - minimum) / (total - minimum)
     const effectiveMainMinimum = mainFloor * minimumScale
     if (Math.abs(candle.minHeight - effectiveMainMinimum) > 0.01) chart.setPaneOptions({ id: candle.id, minHeight: effectiveMainMinimum })
-    const allocation = allocateSubPaneHeights(available, mainFloor, requested)
+    const allocation = fitSubcharts(available, requested, mainFloor)
     for (const pane of allocation) {
       const current = subs.find(item => item.id === pane.id)!
       if (Math.abs(current.height - pane.height) > 0.01 || Math.abs(current.minHeight - pane.minHeight) > 0.01) chart.setPaneOptions(pane)
@@ -902,6 +994,7 @@ function applyFormulaIndicators(): void {
       if(!props.paneSelection && layer.index===0 && formula.placement==='sub' && paneId) chart.setPaneOptions({id:paneId,height:120,minHeight:90})
     }
   }
+  if (props.paneSelection) emit('subchartsChange', contentPanes().some(p => p.id !== 'candle_pane'))
   schedulePaneBudget()
   applySlotLayout()
 }
@@ -950,8 +1043,7 @@ const observedPaneSelectorDoms = new Set<Element>()
 function observePaneSelectorPanes(): void {
   const instance = chart
   if (!instance || !paneSelectorObserver || disposed) return
-  const options = instance.getPaneOptions()
-  const panes = (Array.isArray(options) ? options : options ? [options] : []).filter(pane => pane.id !== 'x_axis_pane')
+  const panes = contentPanes()
   const live = new Set<Element>()
   for (const pane of panes) {
     const dom = instance.getDom(pane.id, 'main')
@@ -1000,7 +1092,8 @@ function captureSlotHeights(): void {
   for (const [slot, paneId] of slotPaneIds) {
     const options = chart.getPaneOptions(paneId)
     const value = Array.isArray(options) ? options[0] : options
-    if (value && value.height > 0) slotPaneHeights.set(slot, value.height)
+    const height = normalSizes.get(paneId)?.height ?? value?.height
+    if (height && height > 0) slotPaneHeights.set(slot, height)
   }
 }
 function applySlotLayout(): void {
@@ -1056,7 +1149,7 @@ const paneSelectors = computed<PaneSelectorView[]>(() => {
   }
   const list: PaneSelectorView[] = []
   const mainLabel = selection.main.kind === 'ma' ? 'MA 均线' : selection.main.kind === 'bare' ? '仅 K 线' : formulaTitle(selection.main.formulaId)
-  const main = place('candle_pane', null, mainLabel)
+  const main = props.mainHidden ? null : place('candle_pane', null, mainLabel)
   if (main) list.push(main)
   selection.sub.forEach((item, slot) => {
     const paneId = paneIdForSlot(slot)
@@ -1301,10 +1394,17 @@ onUnmounted(() => {
 function drawings(): Drawing[] {
   return drawingsAt(activeMirrorBasis())
 }
+// Legacy saves can carry an explicit visibility flag. The library's visible also includes
+// the temporary pane mask, so only round-trip flags read from the original drawings.
+const savedDrawingVisibility = new Map<string, boolean>()
 /** 按给定显示域序列化读回（真实价）：basis=null＝图上即真实域（镜像关闭态） */
 function drawingsAt(basis: number | null): Drawing[] {
   if (!chart) return []
   const serialized = serializeDrawings(chart.getOverlays().filter(overlay => !(textPanel.value?.isNew && textPanel.value.id === overlay.id)), paneName, renderedBasis ?? undefined, props.timeframe)
+  for (const drawing of serialized) {
+    const visible = savedDrawingVisibility.get(drawing.id)
+    if (visible !== undefined) Object.assign(drawing, { visible })
+  }
   // INVERT-DRAWING-FOLLOW：镜像态图上锚点是镜像显示值，序列化读回（存储/持久面/撤销史/上报）
   // 一律反镜像回真实价——显示层变换不改写持久面（与 restoreDrawings 的 mirrorDrawings 对称）
   return basis === null ? serialized : unmirrorDrawings(serialized, basis)
@@ -1356,6 +1456,7 @@ function restoreDrawings(items: Drawing[], resetHistory = false): void {
   closePanels()
   cancelDrawing()
   for (const overlay of chart.getOverlays()) if (!engineMarkNames.has(overlay.name)) chart.removeOverlay({ id: overlay.id })
+  savedDrawingVisibility.clear()
   for (const item of items) {
     // 只读＝纯展示：lock+ignoreEvent 让保存画线只渲染，不进库的选中/拖动/右键交互链
     // 样式逐条保留保存时值（M2-DRAWING-01 缺陷②）：编辑/撤销重做/刷新回读不得被会话默认
@@ -1363,7 +1464,10 @@ function restoreDrawings(items: Drawing[], resetHistory = false): void {
     const fallbackStyle = item.name === 'bullArrow' || item.name === 'bearArrow'
       ? { line: { color: item.name === 'bullArrow' ? chartPalette().up : chartPalette().down } }
       : configuredOverlayStyle(item.name)
-    const id = chart.createOverlay({ ...item, styles: item.styles ?? fallbackStyle, paneId: actualPaneId(item.paneId), ...drawingEvents(), mode: props.magnet ?? 'weak_magnet', lock: props.readOnly, ignoreEvent: props.readOnly } as OverlayCreate)
+    const paneId = actualPaneId(item.paneId)
+    if ('visible' in item && typeof item.visible === 'boolean') savedDrawingVisibility.set(item.id, item.visible)
+    const visible = savedDrawingVisibility.get(item.id) !== false && (!props.mainHidden || paneId !== 'candle_pane')
+    const id = chart.createOverlay({ ...item, styles: item.styles ?? fallbackStyle, paneId, visible, ...drawingEvents(), mode: props.magnet ?? 'weak_magnet', lock: props.readOnly, ignoreEvent: props.readOnly } as OverlayCreate)
     if (item.name === 'polyline' && id) {
       const overlay = chart.getOverlays({ id: id as string })[0] as unknown as { forceComplete: () => void }
       overlay?.forceComplete()
@@ -1461,6 +1565,7 @@ async function loadEarlierBars(callback: (data: KLineData[], more?: DataLoadMore
 }
 
 function feedData(continueAdvance = false): void {
+  closeTextReader()
   if (!continueAdvance) pop.cancel()
   if (!chart) return
   // 数据替换即作废信息卡锚点（旧内容对应旧序列，等待下一次十字线更新重建）
@@ -1518,14 +1623,15 @@ function feedData(continueAdvance = false): void {
 // 只读回放与 replayView 程序恢复期间静默，避免捕获-恢复反馈循环。
 function semanticPaneHeights(): Record<string, number> {
   if (!chart) return {}
-  const panes = chart.getPaneOptions()
-  const list = (Array.isArray(panes) ? panes : [panes]) as Array<{ id: string }>
   // M9-04C：公式 pane 不进入录像 paneHeights（不得把公式窗格高度写回 candle_pane）
   const formulaPaneIds = formulaPaneIdsOf(chart.getIndicators())
-  const measured = list
-    .filter(pane => pane.id !== 'x_axis_pane')
-    .map(pane => ({ id: pane.id, height: chart!.getSize(pane.id)?.height ?? 0 }))
+  const measured = contentPanes()
+    .map(pane => ({ id: pane.id, height: normalSizes.get(pane.id)?.height ?? chart!.getSize(pane.id)?.height ?? 0 }))
   return paneHeightsForCapture(measured, formulaPaneIds, paneName)
+}
+function contentPanes() {
+  const options = chart?.getPaneOptions()
+  return (Array.isArray(options) ? options : options ? [options] : []).filter(pane => pane.id !== 'x_axis_pane')
 }
 // 录像持久面＝全周期画线（M2-DRAWING-01 缺陷③）：周期隔离是显示层口径（用户 2026-10-19
 // 拍板），captureState 不得继承视图过滤——当前周期以图上序列化为权威（含最新编辑），
@@ -1671,7 +1777,7 @@ function applyLastPriceStyle(): void {
   const prev = props.bars.at(-2)
   const color = hasPhasePrice(props.currentPrice) ? currentPriceColor() : themedDirectionColor(phasePriceColor(last?.close, prev?.close))
   // 有阶段执行价时，阶段线负责唯一的线体和轴标签；内置最新价只在没有阶段价时使用。
-  const showLastMark = !hasPhasePrice(props.currentPrice)
+  const showLastMark = !hasPhasePrice(props.currentPrice) && !props.mainHidden
   chart.setStyles({ candle: { priceMark: { last: { show: showLastMark, upColor: color, downColor: color, noChangeColor: color, text: { color: '#ffffff' } } } } })
 }
 
@@ -1698,6 +1804,7 @@ const locatedSeq = ref<number | null>(null)
 function renderLocatedTrade(): void {
   if (!chart) return
   chart.removeOverlay({ name: 'bsMark' })
+  if (props.mainHidden) return
   const trade = props.trades.find(t => t.seq === locatedSeq.value)
   if (!trade) return
   const timestamp = tradePeriodTimestamp(trade.date, props.timeframe)
@@ -1729,16 +1836,16 @@ function refreshMarks(fromData = false): void {
   renderLocatedTrade(); chart.removeOverlay({ name: 'costLine' }); chart.removeOverlay({ name: 'phasePriceLine' }); chart.removeOverlay({ name: 'orderTriggerMark' })
   orderTooltip.value = null
   const cost = props.chartCostPrice ?? props.costPrice
-  if (cost !== null && cost > 0) chart.createOverlay({ name: 'costLine', points: [{ value: displayValue(cost) }], extendData: cost })
+  if (!props.mainHidden && cost !== null && cost > 0) chart.createOverlay({ name: 'costLine', points: [{ value: displayValue(cost) }], extendData: cost })
   // /next 快照先到时沿用已上屏的价和颜色，动画期间再等遮罩撤下。
   const shown = phaseHold ?? (fromData ? phaseTarget : phaseShown)
   const price = shown?.price ?? props.currentPrice
   const color = shown?.color ?? currentPriceColor()
-  if (hasPhasePrice(price)) {
+  if (!props.mainHidden && hasPhasePrice(price)) {
     chart.createOverlay({ name: 'phasePriceLine', points: [{ value: displayValue(price) }], extendData: { price, color }, lock: true })
   }
   phaseShown = hasPhasePrice(price) ? { price, color } : null
-  for (const order of props.orders.filter(order => order.status === 'pending')) {
+  for (const order of props.orders.filter(order => !props.mainHidden && order.status === 'pending')) {
     chart.createOverlay({ name: 'orderTriggerMark', points: [{ value: displayValue(order.triggerPrice) }], extendData: { side: order.side, orderType: order.orderType, triggerPrice: order.triggerPrice, shares: order.shares, status: order.status } })
   }
   applyLastPriceStyle()
@@ -1748,7 +1855,7 @@ function refreshMarks(fromData = false): void {
 // 挂单触发点命中检测：指针落在任一挂单标记（价格轴圆点，横向触达区 98px、纵向 ±12px）上时
 // 返回命中的挂单，按纵向距离就近排序；多笔挂单标记重叠时全部返回，悬浮层合并展示。
 function hitPendingOrders(clientX: number, clientY: number): OrderView[] {
-  if (!chart || !host.value) return []
+  if (props.mainHidden || !chart || !host.value) return []
   const pending = props.orders.filter(order => order.status === 'pending')
   if (!pending.length) return []
   const rect = host.value.getBoundingClientRect()
@@ -1817,7 +1924,26 @@ function zoomBy(factor: number): void {
   emit('visibleCount', visibleCount())
   scheduleViewportOperation()
 }
-function moveCrosshair(delta: number): void { if (!chart) return; const range = chart.getVisibleRange(); if (crossIndex < range.from || crossIndex >= range.to) crossIndex = range.to - 1; crossIndex = Math.min(range.to - 1, Math.max(range.from, crossIndex + delta)); const bar = chart.getDataList()[crossIndex]; if (!bar) return; const pixel = chart.convertToPixel({ dataIndex: crossIndex, value: bar.close }, { paneId: 'candle_pane' }); const pane = chart.getSize('candle_pane'); const anchorY = pane ? pane.top + pane.height / 2 : 100; chart.executeAction('onCrosshairChange', { x: pixel?.x ?? 0, y: anchorY, paneId: 'candle_pane' }); showHoverCardNow(crossIndex, pixel?.x ?? 0, anchorY) }
+function moveCrosshair(delta: number): void {
+  if (!chart) return
+  const range = chart.getVisibleRange()
+  if (crossIndex < range.from || crossIndex >= range.to) crossIndex = range.to - 1
+  crossIndex = Math.min(range.to - 1, Math.max(range.from, crossIndex + delta))
+  const bar = chart.getDataList()[crossIndex]
+  if (!bar) return
+  const pixel = chart.convertToPixel({ dataIndex: crossIndex, value: bar.close }, { paneId: 'candle_pane' })
+  if (props.mainHidden) {
+    const sub = contentPanes().find(p => p.id !== 'candle_pane' && (chart?.getSize(p.id)?.height ?? 0) > 0)
+    if (!sub) return
+    chart.executeAction('onCrosshairChange', { x: pixel.x, y: chart.getSize(sub.id)!.height / 2, paneId: sub.id })
+    quotePointer = null
+    quoteIndex.value = crossIndex
+    return
+  }
+  const pane = chart.getSize('candle_pane')
+  const anchorY = pane ? pane.top + pane.height / 2 : 100
+  chart.executeAction('onCrosshairChange', { x: pixel?.x ?? 0, y: anchorY, paneId: 'candle_pane' }); showHoverCardNow(crossIndex, pixel?.x ?? 0, anchorY)
+}
 
 // CHART-ZOOM-01：键盘平移（Shift+←/→）。按当前柱宽平移整数根 K 线；边界由库的左右留白/最小根数钳制，
 // 平移只移动视窗不改缩放；录像 viewport 上报走 scheduleViewportOperation 的既有用户导航路径。
@@ -1943,6 +2069,7 @@ function onPaneResizeCancel(event: PointerEvent): void {
 }
 function onPointerDown(event: PointerEvent): void {
   armStandalonePointerFallback()
+  pressedNote = null
   pop.cancel()
   const eventTarget = event.target as Element | null
   // 两点测量面板/边界拖动拥有自己的指针手势（在组件内处理），宿主捕获阶段直接放行
@@ -1988,7 +2115,15 @@ function onPointerDown(event: PointerEvent): void {
   if (!isDrawPane(paneIdAt(event.clientY))) return
   hostRect = host.value?.getBoundingClientRect() ?? null
   // 指针命中用户画线：放行给库内选择/拖拽，不启动框选——否则拖动已画线段会触发框选缩放（用户 D1 验收反馈）
-  if (hitTestUserOverlay(event.clientX, event.clientY)) return
+  const hit = hitTestUserOverlay(event.clientX, event.clientY)
+  if (hit) {
+    if (hit.name === 'textAnnotation' && (hit.extendData as Partial<TextForm> | null)?.collapsed === true
+      && !props.multiSelect && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey
+      && !measurementRange.value && !rulerOn.value && !hitPendingOrders(event.clientX, event.clientY).length) {
+      pressedNote = { id: hit.id, pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+    }
+    return
+  }
   if (isOverPriceAxis(event.clientX, event.clientY)) return
   // 空白按下＝点击了画线以外区域：立即解除库内持久选中态（用户 D4 验收拍板，
   // 框选拦截会吞掉库的空白 click 解除链路，必须主动解除——否则端点常显假选中）
@@ -2010,6 +2145,7 @@ function onPointerDown(event: PointerEvent): void {
   const rect = selectionRect(); if (rect) { rect.style.left = `${selectStartX}px`; rect.style.width = '0px'; rect.style.display = 'block'; if (plotBounds) { rect.style.top = `${plotBounds.top}px`; rect.style.height = `${Math.max(0, plotBounds.bottom - plotBounds.top)}px` } }
 }
 function onPointerMove(event: PointerEvent): void {
+  if (pressedNote?.pointerId === event.pointerId && Math.hypot(event.clientX - pressedNote.x, event.clientY - pressedNote.y) > 3) pressedNote = null
   // 宿主监听与 window 兜底可能收到同一个事件对象：只处理一次（与 lastPointerUpEvent 同一手法）。
   if (lastPointerMoveEvent === event) return
   lastPointerMoveEvent = event
@@ -2101,10 +2237,12 @@ function finishPointerPan(event: Pick<PointerEvent, 'pointerId'>): boolean {
   return !!wasTimeAxisPan
 }
 function cancelTimeAxisPan(): void {
+  pressedNote = null
   if (timeAxisPan) finishPointerPan(timeAxisPan)
   if (middlePan) finishPointerPan(middlePan)
 }
 function onTimeAxisPanCancel(event: PointerEvent): void {
+  pressedNote = null
   finishPointerPan(event)
   disarmStandalonePointerFallback()
 }
@@ -2145,6 +2283,11 @@ function onPointerUp(event: PointerEvent): void {
 }
 function handlePointerUp(event: PointerEvent): void {
   if (finishPointerPan(event)) return
+  if (pressedNote?.pointerId === event.pointerId) {
+    const note = pressedNote
+    pressedNote = null
+    if (event.button === 0 && Math.hypot(event.clientX - note.x, event.clientY - note.y) <= 3) openTextReader(note.id)
+  }
   if (rulerDrag?.pointerId === event.pointerId) { rulerDrag = null; return }
   if (statisticsGesture && event.pointerId === statisticsGesture.pointerId && event.button === 2) {
     const from = statisticsGesture.index, to = statisticsHit(event) ? statisticsIndex(event.clientX, false) : null
@@ -2228,12 +2371,18 @@ function hitTestUserOverlay(clientX: number, clientY: number): OverlayLike | nul
   if (!chart || !hostRect) return null
   const x = clientX - hostRect.left
   const y = clientY - hostRect.top
-  const overlays = (chart.getOverlays() as unknown as OverlayLike[]).filter(overlay => !engineMarkNames.has(overlay.name) && !overlay.isDrawing())
+  const overlays = visibleUserOverlays()
   const currentPane = paneIdAt(clientY)
   if (isOverPriceAxis(clientX, clientY)) return null
   for (const overlay of overlays.reverse()) {
     if (overlay.paneId !== currentPane) continue
     const { anchors, segs, polygon } = overlayHitGeometry(overlay)
+    // A collapsed note is a button-sized rectangle, not a line with a grab margin.
+    if (overlay.name === 'textAnnotation' && (overlay.extendData as Partial<TextForm> | null)?.collapsed === true) {
+      const start = polygon?.[0], end = polygon?.[2]
+      if (start && end && x >= start.x && x <= end.x && y >= start.y && y <= end.y) return overlay
+      continue
+    }
     if (polygon && pointInPolygon({ x, y }, polygon)) return overlay
     // 锚点命中（±8px，始终用真实端点）
     for (const c of anchors) if (Math.hypot(c.x - x, c.y - y) <= 8) return overlay
@@ -2260,6 +2409,7 @@ function onGlobalWheelCancel(event: WheelEvent): void {
 }
 
 function onWheel(event: WheelEvent): void {  event.preventDefault()
+  closeTextReader()
   pop.cancel()
   cancelStatisticsGesture()
   // 价格轴上滚轮＝klinecharts 原生纵轴比例缩放（不平移）；其余区域滚轮＝K 线平移
@@ -2371,11 +2521,11 @@ watch(() => [props.savedDrawings, props.bars] as const, () => {
 const ctxMenu = ref<{ x: number; y: number; overlayId: string; batch: boolean } | null>(null)
 const editPanel = ref<{ x: number; y: number } | null>(null)
 const selectedOverlayId = ref<string | null>(null)
-type EditForm = { id: string; label: string; color: string; size: number; style: 'solid' | 'dashed' | 'dotted'; values: number[] } & { text?: { text: string; size: number; bold: boolean; italic: boolean } }
+type EditForm = { id: string; label: string; color: string; size: number; style: 'solid' | 'dashed' | 'dotted'; values: number[] } & { text?: Pick<TextForm, 'text' | 'size' | 'bold' | 'italic' | 'collapsed'> }
 const editForms = ref<EditForm[]>([])
 const activeEditIndex = ref(0)
 function clampToHost(value: number, size: number, limit: number): number { return Math.max(4, Math.min(value, Math.max(4, limit - size - 4))) }
-function closePanels(): void { closeMeasurement(); closeStatistics(); ctxMenu.value = null; editPanel.value = null; cancelTextPanel() }
+function closePanels(): void { closeMeasurement(); closeStatistics(); closeTextReader(); ctxMenu.value = null; editPanel.value = null; cancelTextPanel() }
 function openCtxMenu(overlayId: string, x: number, y: number): void {
   if (props.readOnly || !host.value) return
   const rect = host.value.getBoundingClientRect()
@@ -2420,7 +2570,7 @@ function openEditPanel(targetIds: string[], x: number, y: number): void {
       size: line.size ?? 1,
       style: (line.style ?? 'dashed') === 'dashed' ? ((line.dashedValue?.[0] ?? 4) <= 3 ? 'dotted' : 'dashed') : 'solid',
       values: overlay.points.map(point => Number((point.value ?? 0).toFixed(2))).slice(0, overlay.name.startsWith('horizontal') ? 1 : undefined),
-      ...(annotation ? { text: { text: annotation.text ?? '', size: annotation.size ?? 14, bold: annotation.bold ?? false, italic: annotation.italic ?? false } } : {}),
+      ...(annotation ? { text: { text: annotation.text ?? '', size: annotation.size ?? 14, bold: annotation.bold ?? false, italic: annotation.italic ?? false, collapsed: annotation.collapsed === true } } : {}),
     })
   }
   if (!forms.length) { closePanels(); return }
@@ -2441,7 +2591,10 @@ function applyEdit(): void {
     const line = { color: form.color, size: form.size, style: (form.style === 'solid' ? 'solid' : 'dashed') as 'solid' | 'dashed', dashedValue: form.style === 'dotted' ? [2, 4] : [4, 4] }
     const points = applyDrawingPrices(overlay.points, form.values, overlay.name)
     chart.overrideOverlay({ id: form.id, styles: { line }, points })
-    if (form.text) chart.overrideOverlay({ id: form.id, extendData: { ...form.text, color: form.color, size: Math.min(36, Math.max(10, form.text.size)) } })
+    if (form.text) {
+      // Batch changes belong to each drawing, never to the default for new notes.
+      chart.overrideOverlay({ id: form.id, extendData: { ...form.text, color: form.color, size: Math.min(36, Math.max(10, form.text.size)) } })
+    }
     applied++
   }
   if (!applied) { closePanels(); return }
@@ -2475,18 +2628,64 @@ function deleteSelected(): boolean {
   return true
 }
 
-type TextForm = { id: string; isNew: boolean; x: number; y: number; text: string; color: string; size: number; bold: boolean; italic: boolean }
+// Only the default for future notes is local. A saved drawing (including a replay)
+// always uses its own flag; missing flags on older drawings mean expanded.
+const textModeKey = 'trainer.textAnnotation.collapsed.v1'
+function preferredTextMode(): boolean {
+  try { return localStorage.getItem(textModeKey) === 'true' } catch { return false }
+}
+function rememberTextMode(collapsed: boolean): void {
+  try { localStorage.setItem(textModeKey, String(collapsed)) } catch { /* drawing still retains its mode */ }
+}
+
+let pressedNote: { id: string; pointerId: number; x: number; y: number } | null = null
+const textReader = ref<{ text: string; x: number; y: number } | null>(null)
+const readerBody = ref<HTMLElement | null>(null)
+function closeTextReader(): void {
+  pressedNote = null
+  if (!textReader.value) return
+  textReader.value = null
+  emit('panelChange', false)
+}
+function openTextReader(id: string): void {
+  const overlay = chart?.getOverlays({ id })[0] as unknown as OverlayLike | undefined
+  const data = overlay?.extendData as Partial<TextForm> | undefined
+  if (!overlay || !host.value || !data?.collapsed || typeof data.text !== 'string') return
+  const icon = overlayHitGeometry(overlay).polygon
+  if (!icon?.length) return
+  const { clientWidth, clientHeight } = host.value
+  const left = icon[0]!.x, right = icon[2]!.x
+  const x = right + 10 + 300 <= clientWidth - 4 ? right + 10 : left - 310
+  hideHoverCard()
+  textReader.value = { text: data.text, x: clampToHost(x, 300, clientWidth), y: clampToHost(icon[0]!.y, 260, clientHeight) }
+  emit('panelChange', true)
+  void nextTick(() => readerBody.value?.focus({ preventScroll: true }))
+}
+
+type TextForm = { id: string; isNew: boolean; x: number; y: number; text: string; color: string; size: number; bold: boolean; italic: boolean; collapsed: boolean }
 const textPanel = ref<TextForm | null>(null)
+const textInput = ref<HTMLTextAreaElement | null>(null)
 function openTextPanel(id: string, isNew = false): void {
   const overlay = chart?.getOverlays({ id })[0]
   if (!overlay || !host.value) return
   const data = overlay.extendData as Partial<TextForm> | undefined
   const point = overlayHitGeometry(overlay as unknown as OverlayLike).anchors[0] ?? { x: 40, y: 40 }
   const rect = host.value.getBoundingClientRect()
-  textPanel.value = { id, isNew, x: clampToHost(point.x + 16, 280, rect.width), y: clampToHost(point.y, 300, rect.height), text: data?.text ?? '', color: data?.color ?? chartPalette().draw, size: data?.size ?? 14, bold: data?.bold ?? false, italic: data?.italic ?? false }
+  textPanel.value = {
+    id, isNew, x: clampToHost(point.x + 16, 280, rect.width), y: clampToHost(point.y, 300, rect.height),
+    text: data?.text ?? '', color: data?.color ?? chartPalette().draw, size: data?.size ?? 14,
+    bold: data?.bold ?? false, italic: data?.italic ?? false, collapsed: isNew ? preferredTextMode() : data?.collapsed === true,
+  }
   ctxMenu.value = null
   editPanel.value = null
   emit('panelChange', true)
+  // Native autofocus is not repeated reliably for editors mounted after a chart click.
+  void nextTick(() => {
+    const input = textInput.value
+    if (!input || textPanel.value?.id !== id) return
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(input.value.length, input.value.length)
+  })
 }
 function cancelTextPanel(): void {
   const form = textPanel.value
@@ -2502,7 +2701,11 @@ function cancelTextPanel(): void {
 function confirmTextPanel(): void {
   const form = textPanel.value
   if (props.readOnly || !chart || !form || !form.text.trim() || !Number.isFinite(form.size)) return
-  chart.overrideOverlay({ id: form.id, extendData: { text: form.text.trim(), color: form.color, size: Math.max(10, Math.min(36, form.size)), bold: form.bold, italic: form.italic } })
+  chart.overrideOverlay({ id: form.id, extendData: {
+    text: form.text, color: form.color, size: Math.max(10, Math.min(36, form.size)),
+    bold: form.bold, italic: form.italic, collapsed: form.collapsed,
+  } })
+  rememberTextMode(form.collapsed)
   textPanel.value = null
   emit('panelChange', false)
   recordDrawings()
@@ -2511,6 +2714,11 @@ function confirmTextPanel(): void {
 // 菜单/面板打开期间：Esc 关闭；训练热键拦截防误操作（capture 先于 Training 的 window 冒泡监听）
 function onPanelKeydown(event: KeyboardEvent): void {
   if (trainingSettingsOpen.value || formulaStudioOpen.value) return // Settings/formula workbench owns the keyboard even in window capture.
+  if (textReader.value) {
+    if (event.key === 'Escape') { event.preventDefault(); closeTextReader(); host.value?.focus({ preventScroll: true }) }
+    event.stopPropagation()
+    return
+  }
   if (activeNoticeId.value) {
     if (event.key === 'Escape') { event.preventDefault(); closeNotice() }
     event.stopPropagation()
@@ -2553,6 +2761,8 @@ function onPanelTitlePointerUp(): void { panelDragging.value = false }
 // 点击菜单/面板以外区域时关闭（capture 阶段，先于其他处理）
 function onGlobalPointerDown(event: PointerEvent): void {
   const overlayTarget = event.target as HTMLElement | null
+  if (overlayTarget?.closest('.annotation-reader')) return
+  closeTextReader()
   if (overlayTarget?.closest('.pane-diagnostic-panel,.pane-failure')) return
   // Opening the workbench and clicking inside its dialog are not clicks outside a chart draft.
   if (trainingSettingsOpen.value || formulaStudioOpen.value || overlayTarget?.closest('.rail-item[aria-label="公式工作台"]')) return
@@ -2583,6 +2793,9 @@ type OverlayLike = {
   extendData?: unknown
 }
 const engineMarkNames = new Set(['bsMark', 'costLine', 'phasePriceLine', 'orderTriggerMark'])
+function visibleUserOverlays(): OverlayLike[] {
+  return (chart?.getOverlays() ?? []).filter(overlay => overlay.visible && !engineMarkNames.has(overlay.name) && !overlay.isDrawing()) as unknown as OverlayLike[]
+}
 const cnNums = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
 function typeLabel(name: string): string {
   return DRAW_TOOLS.find(tool => tool.name === name)?.label ?? name
@@ -2635,8 +2848,7 @@ function clearMultiSelection(): void {
 // 框选矩形与画线的相交判定：端点落在矩形内，或线体采样点（含射线/直线延伸段）落在矩形内
 function selectDrawingsInRect(rect: { left: number; top: number; width: number; height: number }): void {
   if (!chart) return
-  const overlays = (chart.getOverlays() as unknown as OverlayLike[]).filter(overlay => !engineMarkNames.has(overlay.name) && !overlay.isDrawing())
-  for (const overlay of overlays) {
+  for (const overlay of visibleUserOverlays()) {
     if (isMultiSelected(overlay.id)) continue
     const pane = chart.getSize(overlay.paneId)
     if (!pane) continue
@@ -2758,6 +2970,7 @@ function onHostMouseDown(event: MouseEvent): void {
 }
 
 function isNearPendingOrder(clientX: number, clientY: number): boolean {
+  if (props.mainHidden) return false
   if (!chart || !props.orders.some(order => order.status === 'pending')) return false
   const rect = host.value?.getBoundingClientRect()
   if (!rect) return false
@@ -2913,10 +3126,12 @@ onUnmounted(() => { cancelAnimationFrame(markerFrame); paneResizePointerId = nul
 watch(() => props.bars, (next, previous) => {
   const date = props.advanceDate
   const mode = props.clockMode === 'open_close' && props.advancePhase === 'close' ? 'evolve' : 'q'
-  const advancing = date && fxGateAllows({ enabled: appKlinePopMotion.value, panelOpen: trainingSettingsOpen.value || formulaStudioOpen.value })
-  const animate = advancing && (props.clockMode !== 'open_close' || mode === 'evolve') && shouldPopKline(previous, next, previousPopFeed, {
-    ...popFeed(), advanceDate: date, standalone: props.standalone, readOnly: props.readOnly, replayView: !!props.replayView, restoring: restoringView, disposed,
-  })
+  const advancing = !props.mainHidden && date && fxGateAllows({ enabled: appKlinePopMotion.value, panelOpen: trainingSettingsOpen.value || formulaStudioOpen.value })
+  const targets = advancing && (props.clockMode !== 'open_close' || mode === 'evolve') ? popTargets(previous, next, previousPopFeed, {
+    ...popFeed(), advanceDate: date, weekCloses: props.weekCloses, labelOnly: props.labelOnly,
+    standalone: props.standalone, readOnly: props.readOnly, replayView: !!props.replayView, restoring: restoringView, disposed,
+  }) : []
+  const animate = targets.length > 0
   const from = renderedBasis
   const to = currentDrawingPriceBasis()
   // On a period change, the post-flush watcher restores that period's own drawings in the new basis.
@@ -2930,8 +3145,11 @@ watch(() => props.bars, (next, previous) => {
   phaseHold = animate ? phaseTarget ?? phaseShown : null
   feedData(follow)
   if (follow) pop.reanchor()
-  if (animate && date && (!chart || !pop.start(chart, date, mode, { code: props.symbolCode, name: props.symbolName, date, mirrorBasis: activeMirrorBasis() }))) {
-    releasePhaseHold()
+  // Schedule all tracks before the browser can paint. The tail owns the
+  // phase-price handoff; earlier closes must project onto their own candles.
+  for (const day of targets) {
+    const meta = { code: props.symbolCode, name: props.symbolName, date: day, mirrorBasis: activeMirrorBasis() }
+    if (!chart || !pop.start(chart, day, mode, meta, day !== targets.at(-1))) releasePhaseHold()
   }
   const { basis, changed } = advanceRenderedBasis(from, to)
   if (!basis || basis === from) return
@@ -3018,7 +3236,7 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
 <template>
   <div class="chart-frame">
   <Teleport v-if="quoteSlot && !props.standalone" to="#chart-quote-slot">
-    <ChartQuote :period-label="periodLabel" :quote="quote" :source="quoteIndex === null ? '最近已知K线' : '光标K线'" />
+    <ChartQuote v-if="!props.mainHidden" :period-label="periodLabel" :quote="quote" :source="quoteIndex === null ? '最近已知K线' : '光标K线'" />
   </Teleport>
   <div v-else-if="props.readOnly && !props.standalone" class="replay-quote">
     <ChartQuote :period-label="periodLabel" :quote="quote" :source="quoteIndex === null ? '最近已知K线' : '光标K线'" />
@@ -3068,9 +3286,9 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
     </Teleport>
     <PriceRuler v-if="rulerOn && rulerPlot" :points="projectedRuler" :plot="rulerPlot" :snap="rulerSnap" @toggle-snap="toggleRulerSnap" @edit="editRuler" @close="closeMeasurement" @keydown.stop />
 
-    <button v-if="maHistoryError" class="ma-history-error" role="alert" @click="ensureMaHistory">{{ maHistoryError }}，点击重试</button>
+    <button v-if="maHistoryError && !props.mainHidden" class="ma-history-error" role="alert" @click="ensureMaHistory">{{ maHistoryError }}，点击重试</button>
     <div ref="host" class="chart-host" tabindex="-1" :class="{ 'statistics-selecting': rulerOn || statisticsRect }"></div>
-    <TradeMarkers ref="markerLayer" :trades="trades" :date-label="chartDateLabel" :visible="true" :passive="!!props.drawTool || !!props.multiSelect || rulerOn || !!measurementRange" :timeframe="timeframe" :project="projectTradeWick" :has-bar="hasTradeBar" :width="markerWidth" :revision="markerRevision" :training-id="props.trainingId" :read-only="props.readOnly" @locate="locateTrade" />
+    <TradeMarkers v-if="!props.mainHidden" ref="markerLayer" :trades="trades" :date-label="chartDateLabel" :visible="true" :passive="!!props.drawTool || !!props.multiSelect || rulerOn || !!measurementRange" :timeframe="timeframe" :project="projectTradeWick" :candles="projectTradeCandles" :has-bar="hasTradeBar" :width="markerWidth" :revision="markerRevision" :training-id="props.trainingId" :read-only="props.readOnly" @locate="locateTrade" />
     <RangeMeasurement v-if="measurementRange && measurementModel && measurementBox" :box="measurementBox.box" :panel="measurementBox.panel" :model="measurementModel" :period="periodLabel" @close="closeMeasurement" @edge-move="moveMeasurementEdge" />
     <div v-if="statisticsRect" class="statistics-selection" :style="{ left: `${statisticsRect.left}px`, top: `${statisticsRect.top}px`, width: `${statisticsRect.width}px`, height: `${statisticsRect.height}px` }"></div>
     <div v-if="orderTooltip" class="order-tooltip" :style="{ left: `${orderTooltip.x}px`, top: `${orderTooltip.y}px` }" role="status">{{ orderTooltip.text }}</div>
@@ -3102,6 +3320,7 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
           <label>字号<input v-model.number="editForms[activeEditIndex].text!.size" type="number" min="10" max="36"></label>
           <label><input v-model="editForms[activeEditIndex].text!.bold" type="checkbox">加粗</label>
           <label><input v-model="editForms[activeEditIndex].text!.italic" type="checkbox">斜体</label>
+          <label><input v-model="editForms[activeEditIndex].text!.collapsed" type="checkbox">收起为图标</label>
         </template>
         <template v-else>
           <div class="field-row"><span class="field-label">粗细</span><select v-model.number="editForms[activeEditIndex].size"><option v-for="s in [1, 2, 3, 4, 5]" :key="s" :value="s">{{ s }}px</option></select></div>
@@ -3111,12 +3330,21 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
       </template>
       <div class="panel-actions"><button @click="applyEdit">确定</button><button @click="closePanels">取消</button></div>
     </div>
+    <section v-if="textReader" class="annotation-reader" role="dialog" aria-label="标注全文"
+      :style="{ left: `min(${textReader.x}px, max(4px, 100% - 304px))`, top: `min(${textReader.y}px, max(4px, 100% - 264px))` }">
+      <header>文本标注<button type="button" aria-label="关闭标注" @click="closeTextReader">×</button></header>
+      <p ref="readerBody" tabindex="0">{{ textReader.text }}</p>
+    </section>
     <div v-if="textPanel" class="text-edit-panel" :style="{ left: `${textPanel.x}px`, top: `${textPanel.y}px` }">
       <strong>文本标注</strong>
-      <textarea v-model="textPanel.text" aria-label="标注内容" maxlength="2000" rows="4" autofocus></textarea>
+      <textarea ref="textInput" v-model="textPanel.text" aria-label="标注内容" maxlength="2000" rows="4"></textarea>
       <label>颜色<input v-model="textPanel.color" type="color" aria-label="文本颜色"></label>
       <label>字号<input v-model.number="textPanel.size" type="number" min="10" max="36" aria-label="字号"></label>
-      <div class="text-style-options"><label><input v-model="textPanel.bold" type="checkbox">加粗</label><label><input v-model="textPanel.italic" type="checkbox">斜体</label></div>
+      <div class="text-style-options">
+        <label><input v-model="textPanel.bold" type="checkbox">加粗</label>
+        <label><input v-model="textPanel.italic" type="checkbox">斜体</label>
+        <label><input v-model="textPanel.collapsed" type="checkbox">收起为图标</label>
+      </div>
       <div class="panel-actions"><button :disabled="!textPanel.text.trim()" @click="confirmTextPanel">确定</button><button @click="cancelTextPanel">取消</button></div>
     </div>
   </div>
@@ -3207,9 +3435,20 @@ defineExpose({ zoomBy, panBy, moveCrosshair, resetView, deleteSelected, clearMul
 .overlay-edit-panel { max-height: calc(100% - 8px); overflow-y: auto; max-width: calc(100% - 8px); }
 .text-edit-panel { position: absolute; z-index: 9; width: 272px; max-width: calc(100% - 8px); max-height: calc(100% - 8px); overflow: auto; padding: 12px; display: grid; gap: 9px; border: 1px solid #94a3b8; border-radius: 6px; background: #ffffff; color: #334155; font-size: var(--font-size-sm); }
 .text-edit-panel textarea { resize: vertical; min-height: 60px; width: 100%; font: inherit; }
+.annotation-reader { position: absolute; z-index: 9; display: flex; flex-direction: column; box-sizing: border-box;
+  width: min(300px, 100% - 8px); max-height: min(260px, 100% - 8px); border: 1px solid var(--surface-border);
+  border-radius: 8px; background: var(--surface-background); color: var(--text-primary); box-shadow: var(--shadow-float-strong); }
+.annotation-reader header { display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 5px 12px;
+  border-bottom: 1px solid var(--surface-border); color: var(--text-secondary); font-size: var(--font-size-sm); }
+.annotation-reader button { width: 26px; height: 26px; background: transparent; border: 0; border-radius: 4px; color: inherit; cursor: pointer; font-size: 18px; }
+.annotation-reader button:hover { background: var(--surface-selected); }
+.annotation-reader p { margin: 0; padding: 10px 12px; overflow: auto; overscroll-behavior: contain; user-select: text;
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 14px; outline-offset: -2px; }
 .text-edit-panel label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .text-edit-panel input[type='number'] { width: 70px; }
 .text-style-options, .text-edit-panel .panel-actions { display: flex; gap: 12px; }
+.text-style-options { flex-wrap: wrap; }
+.text-style-options label { gap: 4px; white-space: nowrap; }
 .text-edit-panel .panel-actions button { flex: 1; padding: 6px; }
 body.dark .text-edit-panel { background: var(--surface-background); color: var(--text-primary); border-color: var(--surface-border); }
 body.dark .text-edit-panel textarea, body.dark .text-edit-panel input { background: var(--control-background); color: var(--text-primary); border: 1px solid var(--surface-border); }

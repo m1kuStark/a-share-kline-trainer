@@ -165,7 +165,8 @@ async function openHistory(page: Page) {
   }))
   await reset(page)
   await seedReportResponse(page)
-  await page.getByRole('button', { name: '历史训练', exact: true }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
+  await page.getByRole('button', { name: '历史明细', exact: true }).click()
   await expect(page.locator('.history-row')).toHaveCount(3)
 }
 
@@ -372,7 +373,8 @@ test('compact history exposes first and last row facts and linked actions in bot
   await openLibrary(page)
   await importOne(page, 'compact-first', '9201.2026-10-03T00:00:00.000Z')
   await importOne(page, 'compact-last', '9206.2026-10-03T00:00:00.000Z')
-  await page.getByRole('button', { name: '历史训练', exact: true }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
+  await page.getByRole('button', { name: '历史明细', exact: true }).click()
   await expect(page.locator('.history-row')).toHaveCount(6)
   await expect(page.locator('.history-link-status')).toContainText('2/6')
   for (const size of compactViewports) {
@@ -591,4 +593,39 @@ test('nonempty recording library exports and deletes real imported files at comp
       await expect(page.locator('[data-recording-source="imported"] .recording-history-item')).toHaveCount(0)
     }
   }
+})
+
+test('离开收藏时在途的录像读取不得夺回页面', async ({ page }) => {
+  await reset(page)
+  const created = await page.request.post('/api/trainings', { data: { code: '300857', tier: '1M', start_date: '2026-09-01' } })
+  const id = (await created.json()).training.id
+  expect((await page.request.post('/api/trainings/' + id + '/settle')).status()).toBe(200)
+  await openLibrary(page)
+  await importOne(page, 'late-replay', id + '.2026-10-03T00:00:00.000Z')
+  await page.getByRole('button',{name:'收藏',exact:true}).click()
+  await page.getByRole('button',{name:'历史明细'}).click()
+  const play = page.locator('.history-row[data-training-id="' + id + '"] .history-row-replay')
+  await expect(play).toBeEnabled()
+  // Real IndexedDB lock, no data changes: hold the imported-recording store until after navigation.
+  const release = await page.evaluateHandle(async () => {
+    const entry = (await indexedDB.databases()).find(d => d.name?.endsWith('.imports'))
+    if (!entry?.name) throw new Error('missing imports database')
+    const request = indexedDB.open(entry.name)
+    await new Promise<void>((resolve,reject) => { request.onsuccess=()=>resolve(); request.onerror=()=>reject(request.error) })
+    const db = request.result
+    const tx = db.transaction('recordings','readwrite')
+    const store = tx.objectStore('recordings')
+    let stop = false
+    const loop = () => { if (!stop) store.count().onsuccess = loop }
+    loop()
+    return () => new Promise<void>(resolve => { tx.oncomplete=()=>{ db.close(); resolve() }; stop=true })
+  })
+  try {
+    await play.click()
+    await page.getByRole('button',{name:'历史排行',exact:true}).click()
+    await expect(page.locator('.rankings-page')).toBeVisible()
+  } finally { await release.evaluate(done => done()) }
+  await page.waitForTimeout(500)
+  await expect(page.locator('.rankings-page')).toBeVisible({ timeout: 1000 })
+  await expect(page.getByRole('button',{name:'关闭回放',exact:true})).toHaveCount(0)
 })

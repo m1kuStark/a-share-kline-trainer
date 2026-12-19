@@ -100,6 +100,21 @@ function createFigures(name: string, params: OverlayCreateFiguresCallbackParams<
     const layout = boundedTextAnnotationLayout(anchor, bounds, overlay.extendData)
     if (!layout) return []
     const { data, size, lines, lineHeight, width, origin } = layout
+    if (data.collapsed === true) {
+      // The rect owns selection and drag. The strokes are decoration, not text glyphs.
+      const { x, y } = origin
+      const unit = width / 22
+      const color = data.color ?? lineStyle.color
+      return [
+        { type: 'rect', attrs: { x, y, width, height: width },
+          styles: { style: 'stroke_fill', color: '#192536', borderRadius: 5, borderSize: 1, borderColor: color } },
+        ...[7, 11, 15].map(row => ({
+          type: 'line', ignoreEvent: true,
+          attrs: { coordinates: [{ x: x + 5 * unit, y: y + row * unit }, { x: x + (row === 15 ? 12 : 17) * unit, y: y + row * unit }] },
+          styles: { style: 'solid', color: '#fff', size: 1.5 },
+        })),
+      ]
+    }
     // klinecharts createFont inserts weight before size, accepting CSS italic + bold here.
     const weight = `${data.italic ? 'italic ' : ''}${data.bold ? 'bold' : 'normal'}`
     return lines.map((text, index) => ({

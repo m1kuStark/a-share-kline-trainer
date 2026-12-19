@@ -14,6 +14,7 @@ import { parseTdxSymbol } from './tdx/symbol.js'
 import { buildStockSearchIndex, searchStockIndex, type StockSearchIndex } from './tdx/stock-search.js'
 import { getActiveTraining } from './train/engine.js'
 import { registerTrainingSettingsRoutes } from './settings/training.js'
+import { registerTrainingFavoritesRoutes } from './settings/training-favorites.js'
 // M5-01 集成接线（卡面"注册/App接线待集成"——模块头注明的集成人单写行）：
 // 应用偏好与 TDX 路径设置端点注册进统一 registerApi，自动进入业务 admission 门闩（draining 503）
 import { registerAppSettingsRoutes } from './settings/app.js'
@@ -28,7 +29,8 @@ import { createDataRefreshCoordinator } from './data/refresh.js'
 import { registerFeedback, type FeedbackTarget } from './feedback.js'
 import { registerRecordingContextRoutes } from './recording-context.js'
 // M7-01 随机训练模式：POST /api/trainings/random＋隐藏层钩子（经统一注册进入 drain 门闩）
-import { registerRandomTrainingSupport } from './train/random-mode.js'
+import { readWeekCursor } from './train/week.js'
+import { registerRandomTrainingSupport, randomSessionOf, shiftDate } from './train/random-mode.js'
 import {
   HttpError, TIERS, abandonTraining, advanceTraining, buildChartSpace, createTraining, retrainTraining,
   cancelOrder, equityCurveOf, ordersOf, placeOrder, previewTrainingRange, settleTraining, tradeTraining, trainingBars, trainingBarsBefore, trainingSnapshot,
@@ -36,11 +38,12 @@ import {
 import { drawingPriceBasis } from './train/drawing-price-basis.js'
 import { assertNoActiveTraining, historyList, historyReport, parseHistoryListQuery } from './train/history-report.js'
 import { deleteSettledTrainings, parseHistoryDeleteIds } from './train/history-delete.js'
+import { historyCollections, updateHistoryCollections } from './train/history-collections.js'
 import { industryRankingsPayload, parseRankingsQuery, rangeRankingsPayload, rankingsPayload, stockRankingsPayload } from './train/rankings.js'
 import { assertFormulaDataAccess, buildStockContext, standaloneIdentity, trainingFormulaContext } from './formulas/data.js'
 import { FormulaStoreError } from './formulas/storage.js'
 import { equityComparison } from './train/equity-comparison.js'
-import { readTradeNote, writeTradeNote } from './train/trade-notes.js'
+import { readTradeNote, readTradeNoteSeqs, writeTradeNote } from './train/trade-notes.js'
 import { validateSetupRequest } from './setup/control-guard.js'
 import { appendBounded, appendBoundedChunk, flushBoundedChunk, type BoundedOutput } from './tdx/process-clues.js'
 import type { DrainGate } from './setup/drain-controller.js'
@@ -305,6 +308,7 @@ export async function registerApi(
   await registerRecordingContextRoutes(app, config, database)
   // TRAIN-01：训练默认设置（费用/T+1）GET/PUT；经统一注册进入 drain 门闩
   registerTrainingSettingsRoutes(app, database)
+  registerTrainingFavoritesRoutes(app, database)
   // M5-01 集成接线（模块头指定的注册行）：应用偏好 GET/PUT /api/settings/app 与
   // TDX 路径设置 GET/PUT/validate /api/settings/tdx-path（dataDir 与保存选择文件同目录）
   registerAppSettingsRoutes(app, database)
@@ -1395,6 +1399,14 @@ export async function registerApi(
     return historyList(database, parseHistoryListQuery(request.query as Record<string, unknown>))
   })
 
+  app.get('/api/trainings/collections', async () => {
+    assertNoActiveTraining(database)
+    return historyCollections(database)
+  })
+
+  // 写操作在取得 SQLite 写锁后先检查进行中训练，再解析指令。
+  app.post('/api/trainings/collections', async request => updateHistoryCollections(database, request.body))
+
   app.get('/api/trainings/:id/report', async request => {
     const { id } = request.params as { id: string }
     const trainingId = Number(id)
@@ -1424,7 +1436,7 @@ export async function registerApi(
   app.delete('/api/trainings/:id', async request => {
     const { id } = request.params as { id: string }
     const trainingId = Number(id)
-    if (!Number.isSafeInteger(trainingId) || trainingId < 1) throw new HttpError(400, 'id 必须是正整数')
+    if (!/^\d+$/.test(id) || !Number.isSafeInteger(trainingId) || trainingId < 1) throw new HttpError(400, 'id 必须是正整数')
     assertNoActiveTraining(database)
     return { deleted: deleteSettledTrainings(database, [trainingId]) }
   })
@@ -1451,6 +1463,11 @@ export async function registerApi(
   app.get('/api/trainings/:id/drawings', async request => {
     const { id } = request.params as { id: string }
     return { drawings: readDrawings(database, Number(id)) }
+  })
+
+  app.get('/api/trainings/:id/trade-note-seqs', async request => {
+    const { id } = request.params as { id: string }
+    return readTradeNoteSeqs(database, Number(id))
   })
 
   app.get('/api/trainings/:id/trades/:seq/note', async request => {
@@ -1531,7 +1548,15 @@ export async function registerApi(
     const id = Number(params.id)
     if (!Number.isInteger(id)) return reply.code(400).send({ error: 'id 必须是整数' })
     try {
-      return await advanceTraining(database, config, id)
+      const body = request.body as { week?: unknown } | undefined
+      if (body?.week === undefined) return await advanceTraining(database, config, id)
+      const week = readWeekCursor(body.week)
+      const session = randomSessionOf(database, id)
+      if (session?.hideTime && week.date !== null) {
+        if (!session.offsetDays) throw new HttpError(409, '训练时间遮蔽不可用')
+        week.date = shiftDate(week.date, -session.offsetDays)
+      }
+      return await advanceTraining(database, config, id, { week })
     } catch (error) {
       if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))
       throw error
@@ -1542,13 +1567,12 @@ export async function registerApi(
     const params = request.params as { id: string }
     const id = Number(params.id)
     if (!Number.isInteger(id)) return reply.code(400).send({ error: 'id 必须是整数' })
-    const body = request.body as { side?: string; shares?: number; weightPct?: number; reason?: string }
+    const body = request.body as { side?: string; shares?: number; weightPct?: number }
     try {
       return await tradeTraining(database, id, {
         side: body.side,
         shares: body.shares === undefined ? undefined : Number(body.shares),
         weightPct: body.weightPct === undefined ? undefined : Number(body.weightPct),
-        reason: body.reason,
       }, config)
     } catch (error) {
       if (error instanceof HttpError) return reply.code(error.statusCode).send(failureBody(error))

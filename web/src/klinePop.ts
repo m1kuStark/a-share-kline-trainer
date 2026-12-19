@@ -7,23 +7,69 @@ import { unmirrorPrice } from './priceMirror'
 type BarKey = Pick<Bar, 'date' | 'periodEndDate'>
 export interface PopFeed { timeframe: Timeframe; priceMirror: boolean; trainingId?: number }
 export interface PopContext extends PopFeed {
+  /** Only present on the final chart request belonging to one week advance. */
+  weekCloses?: readonly string[]
+  labelOnly?: boolean
   advanceDate?: string | null; standalone?: boolean; readOnly?: boolean; replayView?: boolean; restoring?: boolean; disposed?: boolean
 }
 
-/** 比对两次被接受的 props 窗口，而非库内可能补过历史、镜像过的显示序列。 */
-export function shouldPopKline(a: readonly BarKey[], b: readonly BarKey[], previous: PopFeed | null, now: PopContext): boolean {
-  if (!now.advanceDate || !previous || now.trainingId == null || previous.trainingId !== now.trainingId || previous.timeframe !== now.timeframe || previous.priceMirror !== now.priceMirror
-    || now.standalone || now.readOnly || now.replayView || now.restoring || now.disposed) return false
-  const s = a.length - (b.length - 1), tail = b.at(-1)
-  if (!a.length || b.length < 2 || (s !== 0 && s !== 1) || !tail || tail.date <= a[a.length - 1]!.date || (tail.periodEndDate ?? tail.date) !== now.advanceDate) return false
-  const key = (bar: BarKey) => now.timeframe === '1D' ? bar.date : bar.periodEndDate ?? bar.date
-  for (let i = 0; i < b.length - 1; i++) if (key(b[i]!) !== key(a[s + i]!)) return false
+function sameLiveView(previous: PopFeed | null, now: PopContext) {
+  return !!previous && now.trainingId != null && previous.trainingId === now.trainingId &&
+    previous.timeframe === now.timeframe && previous.priceMirror === now.priceMirror &&
+    !now.standalone && !now.readOnly && !now.replayView && !now.restoring && !now.disposed
+}
+
+/** The newly accepted suffix may have pushed at most that many bars off the left. */
+function sameHistory(a: readonly BarKey[], b: readonly BarKey[], added: number, updatingTail = false) {
+  const overlap = b.length - added
+  const skipped = a.length - overlap
+  if (overlap < 1 || skipped < 0 || skipped > added) return false
+  for (let i = 0; i < overlap; i++) {
+    const old = a[skipped + i]!, next = b[i]!
+    if (old.date !== next.date) return false
+    if (updatingTail && i === overlap - 1) break
+    if (old.periodEndDate !== next.periodEndDate) return false
+  }
   return true
+}
+
+/** Single-step, refresh and history loads must never infer a multi-candle advance. */
+export function shouldPopKline(a: readonly BarKey[], b: readonly BarKey[], previous: PopFeed | null, now: PopContext): boolean {
+  const tail = b.at(-1), last = a.at(-1)
+  return !!now.advanceDate && !!last && !!tail && sameLiveView(previous, now) &&
+    tail.date > last.date && (tail.periodEndDate ?? tail.date) === now.advanceDate && sameHistory(a, b, 1)
+}
+
+/** Projection keys in chronological order. Never infer a week from the shifted calendar. */
+export function popTargets(a: readonly BarKey[], b: readonly BarKey[], previous: PopFeed | null, now: PopContext): readonly string[] {
+  const closes = now.weekCloses
+  if (!closes || now.timeframe === '1M') {
+    return shouldPopKline(a, b, previous, now) ? [now.advanceDate!] : []
+  }
+  const old = a.at(-1), tail = b.at(-1)
+  if (!old || !tail || !sameLiveView(previous, now) || !now.advanceDate || closes.at(-1) !== now.advanceDate ||
+      closes.length > 7 || closes.some((day, i) => !day || (i > 0 && day <= closes[i - 1]!))) return []
+
+  if (now.timeframe === '1D') {
+    if (closes[0]! <= old.date || !sameHistory(a, b, closes.length)) return []
+    return closes.every((day, i) => b[b.length - closes.length + i]!.date === day) ? closes : []
+  }
+
+  // Weekly timestamp is the bucket label, not its last disclosed trading day.
+  const filling = old.date === tail.date
+  if (tail.date < old.date || !sameHistory(a, b, filling ? 0 : 1, filling)) return []
+  // Time-masked feeds translate both labels and days by the same offset.
+  // Their relative distance is reliable; the weekday of the label is not.
+  const elapsed = Date.parse(now.advanceDate) - Date.parse(tail.date)
+  if (!(elapsed >= 0 && elapsed < 7 * 86_400_000) || closes[0]! < tail.date) return []
+  if (now.labelOnly) return tail.periodEndDate === undefined ? [tail.date] : []
+  if (tail.periodEndDate !== now.advanceDate || closes[0]! <= (old.periodEndDate ?? old.date)) return []
+  return [tail.periodEndDate]
 }
 
 type PopMode = 'q' | 'evolve'
 export const KLINE_POP_MANIFEST: FxManifestEntry = {
-  id: 'kline-pop', host: 'chart', scope: 'training-advance', switchKey: 'trainer_kline_pop_motion', summary: '训练推进新增一根 K 线时的 Q 弹与开盘→收盘演进',
+  id: 'kline-pop', host: 'chart', scope: 'training-advance', switchKey: 'trainer_kline_pop_motion', summary: '单步与按周推进的 K 线 Q 弹与开盘→收盘演进',
 }
 const layer = fxLayers('kline-pop')
 export const KLINE_POP_DURATION = 460
@@ -187,35 +233,36 @@ type PopPayload = { mode: PopMode; meta: PopMeta }
 
 /** 各日期各占一个短时槽，不排队、不延迟喂数；只让最新一根交还价位线。 */
 export function createKlinePop(options?: { onEnd?: () => void }) {
-  const tracks = new Set<ChartFxHost<PopPayload>>()
+  const tracks = new Map<string, ChartFxHost<PopPayload>>()
   let latest: ChartFxHost<PopPayload> | null = null
-  function start(chart: ChartFxSurface, date: string, mode: PopMode, meta: PopMeta = {}) {
+  function start(chart: ChartFxSurface, date: string, mode: PopMode, meta: PopMeta = {}, earlierClose = false) {
     let visual: ReturnType<typeof paint> = null
     const host = createChartFxHost<ChartFxProjection, PopPayload>({
       manifest: KLINE_POP_MANIFEST, playOnFirstProjection: true,
-      project: (surface, day) => projectCandle(surface, day, visual !== null),
+      project: (surface, day) => projectCandle(surface, day, earlierClose || visual !== null),
       play(surface, projection, payload, context) {
         visual = paint(surface, projection, payload, context)
         return visual?.remove ?? null
       },
       reanchor: projection => visual?.move(projection) ?? false,
       onEnd() {
-        tracks.delete(host)
+        if (tracks.get(date) === host) tracks.delete(date)
         if (latest !== host) return
         latest = null
         options?.onEnd?.()
       },
     })
     latest = host
-    tracks.add(host)
+    tracks.get(date)?.cancel()
+    tracks.set(date, host)
     return host.start(chart, date, { mode, meta })
   }
   return {
     start,
-    cancel() { for (const track of tracks) track.cancel() },
-    reanchor() { for (const track of tracks) track.reanchor() },
-    onResize() { for (const track of tracks) track.onResize() },
+    cancel() { for (const track of tracks.values()) track.cancel() },
+    reanchor() { for (const track of tracks.values()) track.reanchor() },
+    onResize() { for (const track of tracks.values()) track.onResize() },
     get busy() { return tracks.size > 0 },
-    get playing() { return [...tracks].some(track => track.playing) },
+    get playing() { return [...tracks.values()].some(track => track.playing) },
   }
 }

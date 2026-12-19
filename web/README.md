@@ -91,3 +91,7 @@ Vue 3 页面和 klinecharts 图表运行在此目录。API 类型与请求封装
 - 破坏性操作统一走 [confirm.ts](./src/confirm.ts) 的 `confirmAction`，由 [ConfirmDialogHost.vue](./src/components/ConfirmDialogHost.vue) 呈现；确认框带焦点圈定、Esc 取消、背景 `inert`。
 - 训练进行中不主动弹 toast；图表区域不出现 toast。
 - 设置页（训练默认设置／偏好／数据目录／关于与更新）已迁移（V14-SETTINGS-FEEDBACK-01）：保存、复制诊断等瞬时成功反馈走 `showToast`，错误留在页内 `role="alert"`，下载并更新的确认走 `confirmAction`。
+
+### 收藏与历史
+
+统一入口 [History.vue](src/views/History.vue) 保留成绩单和录像操作；[CollectionBoard.vue](src/components/CollectionBoard.vue) 管理已结算训练的引用，[TrainingFavorites.vue](src/components/TrainingFavorites.vue) 保存和恢复开局参数。两者不修改录像库的分类。交互边界见[历史规格](../docs/specs/training/history.md)。

@@ -2,6 +2,13 @@
 
 已结算训练的历史查询与单局事实展示（M4-HISTORY-01 已交付）。只读持久事实：`trainings/trades/equity_curve/drawings`；不读行情、不做 TDX 扫描、不按今日规则重算已结束训练。
 
+## 统一入口与复盘分组
+
+侧栏「收藏」默认打开整理分组。左侧分页历史可查名称、代码，点击书签或拖到右侧分组建立引用；「历史明细」和结算页直达原全量列表。「开局配置」管理经典训练参数，录像库继续管理本地和导入录像，三者不共用删除动作。
+- GET /api/trainings/collections 一次读取本机分组及已结算局的 ID。POST 同路径按 create / rename / delete / add / remove 更新，名称非空、上限 80，拒绝重名。关联以分组、训练 ID 为唯一键，同一局允许多个组，重复添加幂等。进行中局存在时按历史读取规则拒绝读写。
+- GET /api/trainings/history 可按 folderId 及 q（代码、名称的字面子串）取交集后分页。移出和删除分组不删训练；删除训练则在同一事务清除引用。
+- 录像关联等待应用确认隔离环境就绪，再按训练 ID 关联本机录像；未就绪和读取失败不得当作无录像。
+
 ## 历史列表
 
 - `GET /api/trainings/history`：只返回 `status='settled'` 的训练；abandoned 与 running 不出现。

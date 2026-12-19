@@ -65,7 +65,11 @@ async function verifySpace(page: Page, browser: Browser, width: number, height: 
     ])
     expect(saved.ok()).toBe(true); expect((await saved.json()).note).toBe(text)
   }
+  const bubble = b.locator('.trade-note-bubble')
+  await expect(bubble).toHaveCount(0)
   await openSecond('Enter'); await saveSecond('第二笔：复核成交')
+  await expect(bubble).toBeVisible()
+  await expect(sell.locator('.trade-note-bubble')).toHaveCount(0)
   await panel.getByRole('button',{name:'关闭',exact:true}).click()
   await sell.click(); await expect(panel).toBeVisible()
   await expect(panel.locator('.details-list li')).toHaveCount(0) // Single sell opens its facts directly.
@@ -73,7 +77,9 @@ async function verifySpace(page: Page, browser: Browser, width: number, height: 
   await expect(facts).toContainText('卖出'); await expect(facts).toContainText(`${sale.shares} 股`)
   await panel.getByRole('button',{name:'关闭',exact:true}).click()
   await openSecond('Space'); await expect(note).toHaveValue('第二笔：复核成交'); await saveSecond('第二笔：已复核')
-  await page.reload(); await openSecond('Enter'); await expect(note).toHaveValue('第二笔：已复核')
+  await page.reload()
+  await expect(bubble).toBeVisible()
+  await openSecond('Enter'); await expect(note).toHaveValue('第二笔：已复核')
   for (const trade of [first, sale]) {
     const result = await page.request.get(notePath(trade.seq)); expect(result.ok()).toBe(true)
     expect((await result.json()).note).toBe('')

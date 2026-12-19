@@ -580,7 +580,17 @@ export function advanceTraining(id: number): Promise<{ snapshot: TrainingSnapsho
   return request(`/api/trainings/${id}/next`, { method: 'POST' })
 }
 
-export function tradeTraining(id: number, input: { side: 'buy' | 'sell'; shares?: number; weightPct?: number; reason?: string }): Promise<{ snapshot: TrainingSnapshot; plan: { side: string; shares: number; amount: number; price: number; fee: number } }> {
+/** One confirmed phase, not a prediction of how many trading days remain. */
+export function advanceWeekPhase(info: TrainingMeta): Promise<{
+  snapshot: TrainingSnapshot; settled: false; weekStop: 'more' | 'complete' | 'gap' | 'end'
+}> {
+  return request(`/api/trainings/${info.id}/next`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ week: { date: info.currentDate, phase: info.currentPhase, blindStep: info.blindStep } }),
+  })
+}
+
+export function tradeTraining(id: number, input: { side: 'buy' | 'sell'; shares?: number; weightPct?: number }): Promise<{ snapshot: TrainingSnapshot; plan: { side: string; shares: number; amount: number; price: number; fee: number } }> {
   return request(`/api/trainings/${id}/trade`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -617,6 +627,10 @@ export async function saveDrawings(id: number, drawings: Drawing[], keepalive = 
   await request(`/api/trainings/${id}/drawings`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(drawings), keepalive,
   })
+}
+
+export function fetchTradeNoteSeqs(trainingId: number): Promise<{ seqs: number[] }> {
+  return request(`/api/trainings/${trainingId}/trade-note-seqs`)
 }
 
 export function fetchTradeNote(trainingId: number, seq: number): Promise<{ note: string; updatedAt: string | null }> {
@@ -661,10 +675,25 @@ export interface HistoryListPayload {
   items: HistoryItem[]
 }
 
-export function fetchTrainingHistory(params: { limit?: number; offset?: number } = {}): Promise<HistoryListPayload> {
+export interface HistoryFolder { id: number; name: string; trainingIds: number[] }
+export type HistoryFolderAction =
+  | { action: 'create'; name: string }
+  | { action: 'rename'; folderId: number; name: string }
+  | { action: 'delete'; folderId: number }
+  | { action: 'add' | 'remove'; folderId: number; trainingId: number }
+
+export function historyFolders(action?: HistoryFolderAction): Promise<{ folders: HistoryFolder[] }> {
+  return request('/api/trainings/collections', action && {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action),
+  })
+}
+
+export function fetchTrainingHistory(params: { limit?: number; offset?: number; folderId?: number; q?: string } = {}): Promise<HistoryListPayload> {
   const search = new URLSearchParams()
   if (params.limit !== undefined) search.set('limit', String(params.limit))
   if (params.offset !== undefined) search.set('offset', String(params.offset))
+  if (params.q) search.set('q', params.q)
+  if (params.folderId !== undefined) search.set('folderId', String(params.folderId))
   const query = search.toString()
   return request(`/api/trainings/history${query ? `?${query}` : ''}`)
 }
@@ -1244,4 +1273,14 @@ export function fetchFormulaChartSources(input: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   })
+}
+
+import type { FavoriteBook } from './trainingFavorites'
+
+const favoritesUrl = '/api/settings/training-favorites'
+export function fetchTrainingFavorites(): Promise<FavoriteBook> {
+  return request(favoritesUrl)
+}
+export function saveTrainingFavorites(book: FavoriteBook): Promise<FavoriteBook> {
+  return request(favoritesUrl, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(book) })
 }

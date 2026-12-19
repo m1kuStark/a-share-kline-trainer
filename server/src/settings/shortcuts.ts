@@ -5,7 +5,7 @@ import { HttpError } from '../train/engine.js'
 export const SHORTCUT_SETTINGS_VERSION = 1
 export const SHORTCUT_ACTIONS = [
   'advance', 'timeframePrev', 'timeframeNext', 'undo', 'redo', 'deleteDrawing',
-  'buy', 'sell', 'zoomIn', 'zoomOut', 'crosshairLeft', 'crosshairRight', 'panLeft', 'panRight', 'resetView',
+  'buy', 'sell', 'zoomIn', 'zoomOut', 'crosshairLeft', 'crosshairRight', 'panLeft', 'panRight', 'resetView', 'advanceWeek',
 ] as const
 export type ShortcutAction = typeof SHORTCUT_ACTIONS[number]
 export type Shortcut = string[]
@@ -16,7 +16,7 @@ const DEFAULT_SHORTCUTS: ShortcutPreferences = {
   undo: [['Control', 'KeyZ']], redo: [['Control', 'KeyY']], deleteDrawing: [['Delete']],
   buy: [['KeyB']], sell: [['KeyS']], zoomIn: [['ArrowUp']], zoomOut: [['ArrowDown']],
   crosshairLeft: [['ArrowLeft']], crosshairRight: [['ArrowRight']],
-  panLeft: [['Shift', 'ArrowLeft']], panRight: [['Shift', 'ArrowRight']], resetView: [['Home']],
+  panLeft: [['Shift', 'ArrowLeft']], panRight: [['Shift', 'ArrowRight']], resetView: [['Home']], advanceWeek: [['KeyF']],
 }
 const SETTING_KEY = 'keyboard_shortcuts_v1'
 
@@ -53,6 +53,11 @@ export function parseShortcutPreferences(value: unknown): ShortcutPreferences | 
   const result = clone(DEFAULT_SHORTCUTS)
   const used = new Set<string>()
   for (const action of SHORTCUT_ACTIONS) {
+    // Older profiles contain exactly the original 15 actions. Never steal a custom F.
+    if (action === 'advanceWeek' && !Object.hasOwn(input, action)) {
+      if (used.has('KeyF')) result.advanceWeek = []
+      continue
+    }
     const raw = input[action]
     if (!Array.isArray(raw) || raw.length > 2) return null
     const bindings: Shortcut[] = []

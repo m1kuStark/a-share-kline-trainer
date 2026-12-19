@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 
 test('UIUX navigation identifies the current page and settles without moving repeated targets', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  const history = page.getByRole('button', { name: '历史训练', exact: true })
+  const history = page.getByRole('button', { name: '收藏', exact: true })
   const railBefore = await history.boundingBox()
   await history.click()
   await expect(history).toHaveAttribute('aria-current', 'page')
@@ -33,7 +33,7 @@ test('UIUX navigation identifies the current page and settles without moving rep
 
 test('UIUX reduced motion preserves navigation and settings keyboard recovery', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const history = page.getByRole('button', { name: '历史训练', exact: true })
+  const history = page.getByRole('button', { name: '收藏', exact: true })
   await history.click()
   await expect(history).toHaveAttribute('aria-current', 'page')
   expect(await page.locator('.history-page').evaluate(el => getComputedStyle(el).animationName)).toBe('none')
@@ -49,7 +49,7 @@ test('UIUX reduced motion preserves navigation and settings keyboard recovery', 
 test('UIUX fixed navigation targets accept reverse actions while entry motion is running', async ({ page }) => {
   await page.setViewportSize({ width: 1008, height: 641 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  const history = page.getByRole('button', { name: '历史训练', exact: true })
+  const history = page.getByRole('button', { name: '收藏', exact: true })
   const rankings = page.getByRole('button', { name: '历史排行', exact: true })
   const settings = page.getByRole('button', { name: '训练默认设置', exact: true })
   const positions = await Promise.all([history, rankings, settings].map(el => el.boundingBox()))

@@ -3,11 +3,31 @@ import { HttpError } from './engine.js'
 
 const MAX_NOTE_LENGTH = 4000
 
-function requireTrade(database: DatabaseSync, trainingId: number, seq: number): void {
-  if (!Number.isSafeInteger(trainingId) || trainingId < 1 || !Number.isSafeInteger(seq) || seq < 1) {
+function requireTraining(database: DatabaseSync, trainingId: number): void {
+  if (!Number.isSafeInteger(trainingId) || trainingId < 1) {
     throw new HttpError(400, 'training id and trade sequence must be positive integers')
   }
   if (!database.prepare('SELECT id FROM trainings WHERE id = ?').get(trainingId)) throw new HttpError(404, 'Training not found')
+}
+
+// Only presence crosses the API boundary. JS trim, unlike SQLite's default TRIM,
+// also treats tabs, newlines and ideographic spaces as empty (same as the editor).
+export function readTradeNoteSeqs(database: DatabaseSync, trainingId: number): { seqs: number[] } {
+  requireTraining(database, trainingId)
+  const rows = database.prepare(`
+    SELECT trade_seq, note FROM trade_notes
+    WHERE training_id = ? AND note <> '' ORDER BY trade_seq
+  `).iterate(trainingId)
+  const seqs: number[] = []
+  for (const row of rows) {
+    if (typeof row.note === 'string' && row.note.trim()) seqs.push(Number(row.trade_seq))
+  }
+  return { seqs }
+}
+
+function requireTrade(database: DatabaseSync, trainingId: number, seq: number): void {
+  if (!Number.isSafeInteger(seq) || seq < 1) throw new HttpError(400, 'training id and trade sequence must be positive integers')
+  requireTraining(database, trainingId)
   if (!database.prepare('SELECT id FROM trades WHERE training_id = ? AND seq = ?').get(trainingId, seq)) throw new HttpError(404, 'Trade not found')
 }
 

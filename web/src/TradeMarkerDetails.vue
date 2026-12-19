@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { fetchTradeNote, saveTradeNote as persistTradeNote, type TradeView } from './api'
-import { buildListRow, buildTradeFacts } from './tradeMarkerDetails'
+import { buildListRow, buildTradeFacts, enqueueNoteSave, pendingNoteSave, type createTradeNoteIndex } from './tradeMarkerDetails'
 
 const props = defineProps<{
   /** 当前聚合内全部成交（单笔时只有一条，不显示列表；标记离屏时为空，仅显示选中事实） */
@@ -12,6 +12,7 @@ const props = defineProps<{
   position: Record<string, string>
   trainingId?: number
   readOnly: boolean
+  noteIndex: ReturnType<typeof createTradeNoteIndex>
   canLocate: boolean
 }>()
 
@@ -47,7 +48,11 @@ async function loadNote(): Promise<void> {
   if (props.readOnly) return
   if (props.trainingId !== undefined) {
     try {
-      const result = await fetchTradeNote(props.trainingId, props.selected.seq)
+      const id = props.trainingId, seq = props.selected.seq
+      const pending = pendingNoteSave(id, seq)
+      if (pending) await pending.catch(() => {})
+      if (revision !== noteRevision) return
+      const result = await fetchTradeNote(id, seq)
       if (revision === noteRevision) draft.value = result.note
       return
     } catch { /* fall back to this trade's local copy only if the draft is untouched */ }
@@ -60,21 +65,30 @@ function showNote(): void {
   activeTab.value = 'note'
   emit('pin')
 }
+function showFacts() { activeTab.value = 'trade' }
+defineExpose({ showNote, showFacts })
 async function saveNote(): Promise<void> {
   if (props.readOnly) return
   const revision = ++noteRevision
   const key = noteStorageKey.value
   const submitted = draft.value
+  // A late success belongs to this trade, even if the user closed the panel
+  // or moved to another fill while the PUT was in flight.
+  const index = props.noteIndex, seq = props.selected.seq
   noteError.value = ''
-  if (props.trainingId !== undefined) {
-    try { await persistTradeNote(props.trainingId, props.selected.seq, submitted) }
-    catch {
-      if (revision === noteRevision) noteError.value = '笔记保存失败，请检查连接后重试'
-      return
-    }
+  const id = props.trainingId
+  async function commit() {
+    if (id !== undefined) await persistTradeNote(id, seq, submitted)
+    index.set(seq, submitted)
+    try { localStorage.setItem(key, submitted) } catch { /* storage unavailable */ }
   }
-  // Cache the acknowledged submission even after switching trades; never unpin the new draft.
-  try { localStorage.setItem(key, submitted) } catch { /* storage unavailable */ }
+  try {
+    if (id === undefined) await commit()
+    else await enqueueNoteSave(id, seq, commit)
+  } catch {
+    if (revision === noteRevision) noteError.value = '笔记保存失败，请检查连接后重试'
+    return
+  }
   if (revision === noteRevision) emit('saveNote', submitted)
 }
 </script>

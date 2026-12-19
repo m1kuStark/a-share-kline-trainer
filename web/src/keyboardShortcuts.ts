@@ -3,7 +3,7 @@ export const KEYBOARD_SHORTCUTS_CHANGED_EVENT = 'trainer:keyboard-shortcuts-chan
 
 export const SHORTCUT_ACTIONS = [
   'advance', 'timeframePrev', 'timeframeNext', 'undo', 'redo', 'deleteDrawing',
-  'buy', 'sell', 'zoomIn', 'zoomOut', 'crosshairLeft', 'crosshairRight', 'panLeft', 'panRight', 'resetView',
+  'buy', 'sell', 'zoomIn', 'zoomOut', 'crosshairLeft', 'crosshairRight', 'panLeft', 'panRight', 'resetView', 'advanceWeek',
 ] as const
 export type ShortcutAction = typeof SHORTCUT_ACTIONS[number]
 
@@ -23,6 +23,7 @@ export const SHORTCUT_ACTION_LABELS: Record<ShortcutAction, string> = {
   panLeft: '向左平移（查看更早 K 线）',
   panRight: '向右平移（查看更新 K 线）',
   resetView: '回到最新位置',
+  advanceWeek: '推进一周',
 }
 
 /** Each action may have two alternate shortcuts; each shortcut is one or two keys held together. */
@@ -45,7 +46,7 @@ const DEFAULTS: KeyboardShortcutPreferences = {
   crosshairRight: [['ArrowRight']],
   panLeft: [['Shift', 'ArrowLeft']],
   panRight: [['Shift', 'ArrowRight']],
-  resetView: [['Home']],
+  resetView: [['Home']], advanceWeek: [['KeyF']],
 }
 
 export const DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcutPreferences = clonePreferences(DEFAULTS)

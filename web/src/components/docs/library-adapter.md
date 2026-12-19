@@ -13,6 +13,7 @@
 | `overrideIndicator({name,paneId,calcParams,styles,visible})` | MA-01通过公开API更新MA参数、颜色和可见性；10.0.3模板regenerateFigures按参数生成图例，calc在完整窗口后输出收盘价等权均值。变更参数触发重算；不重建图表或替换行情。 |
 | `registerIndicator`/`createIndicator`/`overrideIndicator`/`setPaneOptions`（公式指标） | M9-04C：单模板 calc 从 `indicator.extendData.points` 按 timestamp 查表返回 figure `line` 值；`createIndicator({name,paneId:'candle_pane'})` 叠主图、副图首行 `createIndicator(...,false)` 建 pane、后续输出行传首行 paneId 复用窗格；`overrideIndicator({id,extendData})` 更新数据；公式指标名固定 `FORMULA_<id>_<index>`；录像 paneHeights 捕获用 `formulaPaneIdsOf` 跳过公式 pane。升级复核：extendData 透传、override 触发 recalc、paneId 复用、副图最小高度与分隔条拖动。 |
 | `getPaneOptions` / `setPaneOptions` / `getSize('x_axis_pane')` / `styles.separator.size`（密集布局） | 10.0.3 先扣轴/分隔线，再分副图，正常 candle 仅得余高；单设主图 minHeight 无效。组件与 `chartPaneLayout.ts` 分开首选/有效高度并预留主图。原生拖动先同步写 options.height，再异步 layout，松手预算读取实时值。升级复核压缩恢复、两类分隔拖动、全停用和最大化；见[显示规格](../../../../docs/specs/chart/display.md)。 |
+| `setPaneOptions({id:'candle_pane', state:'minimize', minHeight:0})`（训练隐藏主图） | 10.0.3 单设 height=0 不触发调高。最小化时取 minHeight，首个 normal 副图承接余高；仍须按副图个数扣原生分隔线。训练页只临时分配副图高度，恢复和录像沿用原高度。升级用 [主图切换](../../../../e2e/main-pane.spec.ts) 复核实际画布、时间轴、分隔条、画线和价格浮层。 |
 | `_chartStore.getLayoutOptions().barSpaceLimit.min/max` | onMounted 改为 0.1/300；允许窄屏多根和少根放大。实际 840 限制另由 `clampBarSpace` / `enforceVisibleLimit` 执行，范围变化后微任务再校正。 |
 | `yAxis.setAutoCalcTickFlag(false/true)` | 中键前设手动，`restoreYAxisAutoFit` 恢复自动；检查轴拖拽、框选、键盘缩放和复位组合。 |
 | `yAxis.getRange/setRange/valueToRealValue/realValueToDisplayValue` | 已知值域读写接口；getRange 用于只读断言，其余作为历史备用登记，不表示当前主动调用。 |
@@ -27,7 +28,7 @@
 | overlay `createPointFigures` | 注册钩子名不可写成 `createFigures`，否则静默不渲染；检查 [overlays.ts](../../overlays.ts) 与 [drawingOverlays.ts](../../drawingOverlays.ts)。 |
 | overlay `createYAxisFigures` | 阶段价位线用公开回调单独绘制轴标签；线体和标签样式读取 `candle.priceMark.last.line/text`，不在绘图区重复写价格。有有效 `currentPrice` 时隐藏内置 last mark，避免收盘阶段重合绘制。核查 10.0.3 的 OverlayYAxisView、CandleLastPriceView 和默认 latest 样式（1px、dash[4,4]）；主轴位置由 `yAxis.isFromZero()` 决定标签方向。 |
 | `overrideYAxis({createRange})` | 正常主图轴的公开范围回调仅在可视范围包含末根时纳入有效阶段价，随后仍由库添加 gap padding；保证跳空开盘价可见，不伪造 K 线或注入未来 OHLC。10.0.3 的 overrideYAxis 重设自动范围标志，故回调仅在挂载时注册一次，以闭包读取阶段价，主题/订单刷新不重复注册。历史视窗返回原默认范围，手动纵轴和副图范围规则不变；当前仅 normal 单右轴，切换对数轴前须重新评估映射。 |
-| `getBarSpace().gapBar` / `halfGapBar` | 决定蜡烛实体宽和左缘（偶数宽补 1px）；新柱 ghost 同口径绘制，连推中的旧柱按披露日定位后用同一 `convertToPixel({dataIndex})` 重锚遮罩和轨道，不保留上一帧索引；升级复核[奇偶几何](../../../../server/test/kline-pop.test.ts)与[真柱像素边界](../../../../e2e/kline-pop.spec.ts)。 |
+| `getBarSpace().gapBar` / `halfGapBar` | 决定蜡烛实体宽和左缘（偶数宽补 1px）；周推进的每根新柱分别按已确认的披露键投影，同帧播放；连推中的旧柱按披露日定位后用同一 `convertToPixel({dataIndex})` 重锚遮罩和轨道，不保留上一帧索引；升级复核[奇偶几何](../../../../server/test/kline-pop.test.ts)与[真柱像素边界](../../../../e2e/kline-pop.spec.ts)。 |
 | figure `attrs.width` | [indicators.ts](../../indicators.ts) 用它覆盖 MACD 柱宽为 2/5；覆盖主题前核对实际绘制键。 |
 | 数据 forward 前插自锚定 | `loadEarlierBars` 不作额外滚动补偿；验证补历史后时间锚点不漂移。 |
 | `drawText` 强制左上对齐 | bsMark 箭尖锚定成交价；字母通过 text figure 的 align/baseline 定位。按时间戳在当前周期数据二分核对，时间戳不相等不画；缩至多根共用一像素时不能从 x 反推所属 K 线；影线外标记使用 getDataList/getSize/convertToPixel；无常驻轨道。原生 Y 轴 auto 按真实刻度测宽，仅缩减 tickText 边距与 tickLine 长度。 |
