@@ -2,11 +2,11 @@
 // M4-HISTORY-01 只读事实成绩单：事实元信息、冻结规则、逐笔成交与收益率比较图。
 // 请求版本守卫：A→B 切换后 A 的迟到/失败响应不得覆盖 B，也不得留下永续 loading。
 import { computed, ref, watch } from 'vue'
-import { fetchEquityComparison, fetchTrainingReport, type EquityComparisonPayload, type HistoryReportPayload } from '../api'
+import { ApiError, fetchEquityComparison, fetchTrainingReport, type EquityComparisonPayload, type HistoryReportPayload } from '../api'
 import { displayError } from '../errorText'
 
 const props = defineProps<{ id: number }>()
-const emit = defineEmits<{ back: []; close: [] }>()
+const emit = defineEmits<{ back: []; close: []; guard: [] }>()
 
 const report = ref<HistoryReportPayload | null>(null)
 const loading = ref(false)
@@ -38,6 +38,7 @@ async function load(): Promise<void> {
     void loadComparison()
   } catch (error) {
     if (requestVersion !== loadVersion || targetId !== props.id) return
+    if (error instanceof ApiError && error.code === 'HISTORY_ACTIVE_TRAINING') emit('guard')
     errorMessage.value = displayError(error, '无法读取成绩单')
   } finally {
     if (requestVersion === loadVersion && targetId === props.id) loading.value = false

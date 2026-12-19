@@ -2,7 +2,7 @@
 // M4-HISTORY-01 历史训练列表：只读分页查询 + 稳定排序展示。
 // 请求版本守卫：迟到/失败响应不得覆盖新状态，也不得留下永续 loading（FM-014 教训）。
 // 运行中训练存在时服务端 409 HISTORY_ACTIVE_TRAINING：展示守卫说明，可经侧栏返回当前训练。
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError, deleteTrainingHistory, fetchTrainingHistory, type HistoryItem } from '../api'
 import { confirmAction } from '../confirm'
 import { displayError } from '../errorText'
@@ -14,9 +14,16 @@ import { listRecordingLibrary, loadLibraryRecording } from '../recording/recordi
 import { writeRecordingFile } from '../recording/recordingFile'
 import { downloadRecording } from '../recording/useRecording'
 
-const props = defineProps<{ replayError?: string }>()
-const emit = defineEmits<{ create: []; 'replay-recording': [item: RecordingLibraryItem] }>()
+import { Folders, List } from 'lucide-vue-next'
+import CollectionBoard from '../components/CollectionBoard.vue'
+import TrainingFavorites from '../components/TrainingFavorites.vue'
+import type { Favorite } from '../trainingFavorites'
 
+const details = defineModel<boolean>('details', { required: true })
+const props = defineProps<{ replayError?: string; recordingsReady: boolean; initializationError?: string }>()
+const emit = defineEmits<{ 'retry-env': []; apply: [item: Favorite, start: boolean]; create: []; 'replay-recording': [item: RecordingLibraryItem] }>()
+
+const query = ref('')
 const items = ref<HistoryItem[]>([])
 const total = ref(0)
 const limit = ref(20)
@@ -32,26 +39,33 @@ const selectedIds = ref<number[]>([])
 const loaded = ref(false)
 let loadVersion = 0
 
+function guardHistory() {
+  ++loadVersion
+  activeGuard.value = true
+  loading.value = loaded.value = false
+  selectedId.value = null
+  selectedIds.value = []
+  items.value = []
+  total.value = 0
+  query.value = ''
+}
 async function load(): Promise<void> {
+  if (activeGuard.value) return
   const requestVersion = ++loadVersion
   loading.value = true
   errorMessage.value = ''
   try {
-    const payload = await fetchTrainingHistory({ limit: limit.value, offset: offset.value })
+    const payload = await fetchTrainingHistory({ limit: limit.value, offset: offset.value, q: query.value })
     if (requestVersion !== loadVersion) return
     items.value = payload.items
     total.value = payload.total
     limit.value = payload.limit
     offset.value = payload.offset
-    activeGuard.value = false
     loaded.value = true
   } catch (error) {
     if (requestVersion !== loadVersion) return
     if (error instanceof ApiError && error.code === 'HISTORY_ACTIVE_TRAINING') {
-      activeGuard.value = true
-      items.value = []
-      total.value = 0
-      loaded.value = false
+      guardHistory()
     } else {
       errorMessage.value = displayError(error, '无法读取历史训练')
     }
@@ -60,6 +74,15 @@ async function load(): Promise<void> {
   }
 }
 onMounted(() => { void load() })
+function search(value: string) {
+  query.value = value
+  offset.value = 0
+  void load()
+}
+watch(details, () => {
+  selectedIds.value = []
+  if (query.value) search('')
+})
 
 const hasPrev = computed(() => offset.value > 0)
 const hasNext = computed(() => offset.value + limit.value < total.value)
@@ -113,7 +136,8 @@ async function removeHistory(ids: number | number[]): Promise<void> {
     showToast(list.length === 1 ? '已删除 1 条训练记录' : `已删除 ${list.length} 条训练记录`)
     await load()
   } catch (error) {
-    errorMessage.value = displayError(error, '删除历史记录失败')
+    if (error instanceof ApiError && error.code === 'HISTORY_ACTIVE_TRAINING') guardHistory()
+    else errorMessage.value = displayError(error, '删除历史记录失败')
   } finally {
     deleting.value = false
   }
@@ -123,12 +147,11 @@ async function removeHistory(ids: number | number[]): Promise<void> {
 // 有录像可播可导出、无录像置灰加说明）。关联键＝录像侧 trainingKey 的训练 id 段
 // （库主键，见 recording/historyLink.ts）；录像列表一次加载建 Map，行级渲染零查询。
 const recordingLinks = ref(new Map<number, HistoryRecordingLink>())
-const linksLoading = ref(false)
+const linksLoading = ref(true)
 const linksError = ref('')
 const exportingId = ref<number | null>(null)
 const exportError = ref('')
-// 壳层可能先于安装隔离初始化渲染（与 RecordingLibrary 同语义的短重试守卫）；
-// 其余错误原样呈现，不得把读取失败静默当成零录像。
+// 冷启动先等应用确认录像隔离就绪，避免慢启动时提前耗尽重试。就绪后仍保留仓库切换时的短重试。
 async function withNamespaceRetry<T>(action: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try { return await action() }
@@ -151,7 +174,7 @@ async function loadRecordingLinks(): Promise<void> {
     linksError.value = displayError(error, '无法读取本机录像库')
   } finally { linksLoading.value = false }
 }
-onMounted(() => { void loadRecordingLinks() })
+watch(() => props.recordingsReady, ready => { if (ready) void loadRecordingLinks() }, { immediate: true })
 function recordingLinkOf(item: HistoryItem): HistoryRecordingLink | null {
   return recordingLinks.value.get(item.id) ?? null
 }
@@ -190,22 +213,29 @@ const linkedOnPage = computed(() => items.value.filter(item => recordingLinkOf(i
 </script>
 
 <template>
-  <section class="history-page" aria-label="历史训练">
+  <section class="history-page" :class="{ organizing: !details }" aria-label="历史训练">
     <header class="history-header">
-      <div>
-        <h1>历史训练</h1>
-        <p>回看已结算训练，对照成绩与操作记录。</p>
-        <!-- REC-HIST-LINK 存储模型说明（proposed_default 文案）：历史与录像分处两库，
-             「条数对不上」要有解释，不能让用户误以为读错目录。 -->
-        <p class="history-storage-note">训练历史保存在本机数据库，训练录像保存在浏览器的本地录像库，两者分开存储。历史条数多于录像条数属正常现象；没有录像也可查看成绩，有录像的训练可直接播放或导出。</p>
-      </div>
+      <h1>收藏</h1>
+      <nav aria-label="收藏视图">
+        <button :aria-pressed="!details" @click="details = false"><Folders :size="16" />整理分组</button>
+        <button :aria-pressed="details" @click="details = true"><List :size="16" />历史明细</button>
+      </nav>
+      <TrainingFavorites v-if="!activeGuard" :disabled="!loaded || !!errorMessage" @apply="(item, start) => emit('apply', item, start)" />
       <button class="ghost-button" @click="emit('create')">返回创建训练</button>
     </header>
 
+    <p v-if="!props.recordingsReady && props.initializationError" class="history-link-status" role="alert">
+      录像库暂不可用：{{ props.initializationError }} <button @click="emit('retry-env')">重新连接</button>
+    </p>
     <div v-if="activeGuard" class="history-guard" role="status">
       <strong>结束当前训练后可查看历史</strong>
       <p>当前有进行中的训练。为避免旧局相同股票的记录泄漏当前局的未来行情，历史查询在训练进行期间关闭；可经左侧「训练」返回当前训练。</p>
     </div>
+
+    <CollectionBoard v-else-if="!details" :linking="linksLoading && !props.initializationError" :items="items" :total="total" :range="rangeText" :error="errorMessage"
+      :loading="loading" :has-prev="hasPrev" :has-next="hasNext" :query="query" :links="recordingLinks"
+      :replay-error="props.replayError || linksError" @page="turnPage" @search="search" @retry="load"
+      @report="selectedId = $event" @play="playRecording" @guard="guardHistory" />
 
     <div v-else-if="errorMessage" class="history-error" role="alert">
       <p>{{ errorMessage }}</p>
@@ -216,6 +246,8 @@ const linkedOnPage = computed(() => items.value.filter(item => recordingLinkOf(i
     <p v-else-if="loading" class="history-loading" role="status">加载中…</p>
 
     <template v-else>
+      <h2>历史训练</h2>
+      <p class="history-storage-note">训练历史保存在本机数据库，训练录像保存在浏览器的本地录像库，两者分开存储。历史条数多于录像条数属正常现象；没有录像也可查看成绩，有录像的训练可直接播放或导出。</p>
       <p v-if="!total" class="history-empty" role="status"><strong>暂无已结算训练</strong><span>完成并结算一轮训练后，可在这里查看成绩单与对应录像。</span></p>
       <div v-else class="history-content">
         <p v-if="linksError" class="history-link-status" role="alert">本机录像库暂不可读：{{ linksError }}（录像关联暂不可用，不影响历史记录查看）</p>
@@ -264,16 +296,26 @@ const linkedOnPage = computed(() => items.value.filter(item => recordingLinkOf(i
 
     <!-- 详情与列表共存：可在多局间直接切换（A→B 迟到响应由版本守卫丢弃，不留永续 loading） -->
     <div v-if="selectedId !== null" class="report-modal-mask" role="presentation" @click.self="selectedId = null">
-      <HistoryReport :id="selectedId" @close="selectedId = null" @back="selectedId = null" />
+      <HistoryReport :id="selectedId" @guard="guardHistory" @close="selectedId = null" @back="selectedId = null" />
     </div>
   </section>
 </template>
 
 <style scoped>
-.history-header { align-items: flex-start; gap: 24px; }
-.history-header > div { max-width: 800px; }
+.history-page.organizing { padding: 0; height: calc(100dvh - var(--topbar-h) - 24px); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+.history-header { align-items: center; gap: 12px; justify-content: flex-start; flex-wrap: wrap; }
+.organizing .history-header { padding: 15px 20px; border-bottom: 1px solid var(--surface-border); margin: 0; }
+.organizing .history-guard { margin: 20px; }
+.history-header h1 { font-size: 21px; margin: 0 10px 0 0; }
+.history-header nav { display: flex; padding: 3px; border-radius: 8px; background: var(--control-background); border: 1px solid var(--surface-border); }
+.history-header nav button { display: flex; align-items: center; gap: 6px; background: transparent; color: var(--text-secondary); border: none; border-radius: 6px; padding: 7px 12px; font: inherit; }
+.history-header nav button[aria-pressed=true] { background: var(--chart-background); color: var(--color-accent-text); font-weight: 600; box-shadow: 0 1px 3px #0002; }
 .history-header > button { flex-shrink: 0; }
-.history-header h1 { font-size: 24px; letter-spacing: -.02em; }
+@media (max-width: 920px) {
+  .organizing .history-header { padding: 10px; }
+  .history-header { gap: 6px; }
+  .history-header nav button { padding: 6px 8px; }
+}
 .history-empty { display: grid; justify-items: center; gap: 8px; padding: 48px 24px; line-height: 1.6; }
 .history-empty strong { color: var(--text-primary); font-size: var(--font-size-lg); }
 .history-row-title { flex-wrap: wrap; row-gap: 4px; }

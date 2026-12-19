@@ -11,7 +11,7 @@ function monthKey(date: string): string {
   return date.slice(0, 7)
 }
 
-function mondayKey(date: string): string {
+export function mondayKey(date: string): string {
   const day = new Date(`${date}T00:00:00Z`)
   const offset = (day.getUTCDay() + 6) % 7
   day.setUTCDate(day.getUTCDate() - offset)

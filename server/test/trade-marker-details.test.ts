@@ -3,6 +3,7 @@ import type { TradeView } from '../../web/src/api'
 import { groupTradeMarkers, type TradeMarkerCluster } from '../../web/src/tradeMarkerLayout'
 import {
   buildListRow,
+  createTradeNoteIndex,
   disclosedTradeGroup,
   buildTradeFacts,
   markerKeyOf,
@@ -173,4 +174,27 @@ describe('trade marker details integrate with the accepted rail layout', () => {
     expect(state!.markerKey).toBe(markerKeyOf(merged[0]!))
     expect(state!.selectedSeq).toBe(1)
   })
+})
+
+it('C-NOTE a late index cannot undo saves or leak to another training or replay', async () => {
+  let complete!: (value: { seqs: number[] }) => void
+  const pending = new Promise<{ seqs: number[] }>(resolve => { complete = resolve })
+  const calls: number[] = []
+  const fetch = (id: number) => { calls.push(id); return pending }
+  const first = createTradeNoteIndex(1, false)
+  const loading = first.load(fetch)
+  first.set(1, '')
+  first.set(2, '已保存')
+  const other = createTradeNoteIndex(2, false)
+  const replay = createTradeNoteIndex(1, true)
+  await replay.load(fetch)
+  replay.set(1, '不应显示')
+  complete({ seqs: [1, 3] })
+  await loading
+  expect(calls).toEqual([1])
+  expect(first.noted(cluster.trades)).toBe(2)
+  first.set(2, '  ')
+  expect(first.noted(cluster.trades)).toBe(3)
+  expect(other.noted(cluster.trades)).toBeUndefined()
+  expect(replay.noted(cluster.trades)).toBeUndefined()
 })

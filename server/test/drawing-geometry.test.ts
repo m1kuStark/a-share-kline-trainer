@@ -392,6 +392,24 @@ describe('custom overlay figure contracts', () => {
     for (const label of labels) expect(label.attrs.y - label.styles.size).toBeGreaterThanOrEqual(topInset + 2)
   })
 
+  it('draws only a bounded icon and shares its hit box with the subpane without changing the note', () => {
+    const data = Object.freeze({ text: '原文\n'.repeat(250), size: 36, collapsed: true, color: '#44bb99' })
+    const figures = templates.get('textAnnotation').createPointFigures({ ...base, coordinates: [p(95, 75)],
+      bounding: { left: 200, top: 300, width: 100, height: 80 }, overlay: { ...base.overlay, extendData: data },
+    })
+    expect(figures[0]).toMatchObject({ type: 'rect', attrs: { x: 78, y: 58, width: 22, height: 22 } })
+    expect(figures.some((item: any) => item.type === 'text')).toBe(false)
+    expect(JSON.stringify(figures)).not.toContain('原文')
+    const bounds = { left: 200, right: 300, top: 300, bottom: 380 }
+    const geometry = drawingFigureGeometry('textAnnotation', [p(295, 375)], bounds, data)
+    expect(geometry.anchors).toEqual([p(295, 375)])
+    expect(geometry.polygon).toEqual([p(278, 358), p(300, 358), p(300, 380), p(278, 380)])
+    expect(drawingFigureGeometry('textAnnotation', [p(301, 380)], bounds, data)).toEqual({ anchors: [], segs: [] })
+    expect(templates.get('textAnnotation').createPointFigures({ ...base, coordinates: [p(40, 60)],
+      overlay: { ...base.overlay, extendData: { text: '旧标注', collapsed: false } },
+    })[0]).toMatchObject({ type: 'text', attrs: { text: '旧标注' } })
+  })
+
   it('uses canvas text with size, color, bold and italic while preserving markup as literal text', () => {
     const figures = templates.get('textAnnotation').createPointFigures({ ...base, coordinates: [p(20, 40)],
       overlay: { ...base.overlay, extendData: { text: '<b>A</b>\nsecond', color: '#abcdef', size: 18, bold: true, italic: true } },

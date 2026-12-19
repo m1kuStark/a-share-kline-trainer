@@ -122,7 +122,8 @@ test('历史页加载三态与错误重试（真实延迟门闩，FM-015/F2）',
     await route.fulfill({ response })
   })
   const total = (await fetchHistory(page)).total
-  await page.getByRole('button', { name: '历史训练' }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
+  await page.getByRole('button', { name: '历史明细', exact: true }).click()
   const history = page.getByRole('region', { name: '历史训练' })
   await expect(history).toBeVisible()
 
@@ -151,7 +152,8 @@ test('历史页加载三态与错误重试（真实延迟门闩，FM-015/F2）',
     status: 500, contentType: 'application/json', body: JSON.stringify({ error: '注入错误' }),
   }), { times: 1 })
   await railTrainingButton(page).click()
-  await page.getByRole('button', { name: '历史训练' }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
+  await page.getByRole('button', { name: '历史明细', exact: true }).click()
   const alert = page.getByRole('alert')
   await expect(alert).toContainText('注入错误')
   const retry = page.getByRole('button', { name: '重试' })
@@ -245,7 +247,8 @@ test('运行中守卫与放弃不入列表（浅色840）', async ({ page }) => 
 
   // 运行中打开历史：守卫提示、零历史内容，可返回当前训练
   await page.getByRole('button', { name: '切换到浅色主题' }).click()
-  await page.getByRole('button', { name: '历史训练' }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
+  await page.getByRole('button', { name: '历史明细', exact: true }).click()
   const history = page.getByRole('region', { name: '历史训练' })
   await expect(history).toBeVisible()
   await expect(history.getByText('结束当前训练后可查看历史')).toBeVisible()
@@ -257,7 +260,8 @@ test('运行中守卫与放弃不入列表（浅色840）', async ({ page }) => 
 
   // 放弃（清理约定走 API）：自己的行不得出现；既有 settled 记录不受影响
   await page.request.post(`/api/trainings/${runningId}/abandon`)
-  await page.getByRole('button', { name: '历史训练' }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
+  await page.getByRole('button', { name: '历史明细', exact: true }).click()
   await expect(history.locator(`.history-row[data-training-id="${runningId}"]`)).toHaveCount(0)
 
   // 浅色 840：详情成绩单可用（按最新结算行进入，不假设它来自哪个 spec）

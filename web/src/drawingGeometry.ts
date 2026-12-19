@@ -15,6 +15,7 @@ export interface DrawingArc {
 
 export interface TextAnnotationData {
   text: string
+  collapsed?: boolean
   color?: string
   size?: number
   bold?: boolean
@@ -115,6 +116,11 @@ export function boundedTextAnnotationLayout(anchor: DrawingCoordinate, bounds: D
   const availableHeight = bounds.bottom - bounds.top
   if (availableWidth <= 0 || availableHeight < 8 * 1.2) return null
   const original = textAnnotationLayout(extendData)
+  if (original.data.collapsed === true) {
+    const side = Math.min(22, availableWidth, availableHeight)
+    const origin = { x: Math.min(anchor.x, bounds.right - side), y: Math.min(anchor.y, bounds.bottom - side) }
+    return { ...original, lines: [], width: side, height: side, origin, truncated: false }
+  }
   const factor = (original.data.bold ? 1.08 : 1) * (original.data.italic ? 1.05 : 1)
   let size = original.size
   let lines = wrapTextLines(original.lines, size, factor, availableWidth)

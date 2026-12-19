@@ -12,10 +12,11 @@ import { buildArchiveFileName, describeRecordingForArchive } from '../recording/
 import KlineChart from '../components/KlineChart.vue'
 import ToolGlyph from '../components/ToolGlyph.vue'
 import {
-  abandonTraining, advanceTraining, formulaDisclosureOf, cancelTrainingOrder, fetchTrainingBars, fetchTrainingSnapshot, fetchFormulas, fetchFormulaContext, orderTriggerDirection, placeTrainingOrder, revealRandomTraining, retrainTraining, settleTraining, tradeTraining, fetchDrawings, saveDrawings,
+  ApiError, abandonTraining, advanceTraining, advanceWeekPhase, formulaDisclosureOf, cancelTrainingOrder, fetchTrainingBars, fetchTrainingSnapshot, fetchFormulas, fetchFormulaContext, orderTriggerDirection, placeTrainingOrder, revealRandomTraining, retrainTraining, settleTraining, tradeTraining, fetchDrawings, saveDrawings,
   type Bar, type FormulaPreviewContext, type FormulaObservation, type OrderView, type RandomRevealTraining, type Tier, type Timeframe, type TrainingSnapshot,
 } from '../api'
 import OnboardingTaskHint from '../components/OnboardingTaskHint.vue'
+import { weekCheckpoint, orderChanged, matchesWeekTail } from '../advanceWeek'
 import { DRAW_TOOLS } from '../drawTools'
 import { firstPendingIndex, tourStepByIndex, type TourStepId } from '../onboarding/tourSteps'
 import { beginTrainingTour, isTourComplete, markTourSkipped, markTourStepDone, trainingKeyOf, writeTourProgress, writeTrainingHints, type TourProgress } from '../onboarding/onboardingState'
@@ -29,7 +30,7 @@ import { DEFAULT_FAVORITE_TOOLS, loadFavoriteTools, moveFavoriteTool, saveFavori
 import { loadDrawToolbarMode, saveDrawToolbarMode, type DrawToolbarMode } from '../drawToolbarMode'
 import {
   KEYBOARD_SHORTCUTS_CHANGED_EVENT, loadKeyboardShortcuts, matchesActionShortcut,
-  saveKeyboardShortcuts, shortcutId, type KeyboardShortcutPreferences, type ShortcutAction,
+  formatShortcut, saveKeyboardShortcuts, shortcutId, type KeyboardShortcutPreferences, type ShortcutAction,
 } from '../keyboardShortcuts'
 import { fetchKeyboardShortcuts, appOdoMotion } from '../appSettings'
 import { trainingSettingsOpen } from '../settingsPanel'
@@ -63,9 +64,12 @@ const displayedTimeframe = ref<Timeframe>('1D')
 const chartCostPrice = ref<number | null>(null)
 const drawingPriceBasis = ref<DrawingPriceBasis | null>(null)
 const loading = ref(false)
+const weekBusy = ref(false)
+const chartOutOfSync = ref(false)
 // /next 提交后到响应被接管前，周期请求不得抢先解除交易锁。进入 /bars 后仍允许换周期。
 const advancing = ref(false)
-const message = ref(props.snapshot.training.status === 'running' ? '训练就绪' : '已结束')
+type TrainingMessage = string | { full: string; withoutPrice: string }
+const message = ref<TrainingMessage>(props.snapshot.training.status === 'running' ? '训练就绪' : '已结束')
 const errorMessage = ref('')
 const visibleCount = ref(150)
 const chartViewport = ref<{ visibleDate: string | null; latestDate: string | null; atLatest: boolean }>({ visibleDate: null, latestDate: null, atLatest: true })
@@ -77,12 +81,18 @@ const orderSide = ref<'buy' | 'sell'>('buy')
 const orderType = ref<'limit' | 'stop'>('limit')
 const orderTrigger = ref<number | null>(null)
 const orderReason = ref('')
-const marketReason = ref('')
 const orderError = ref('')
 const chartRef = ref<InstanceType<typeof KlineChart> | null>(null)
 // CHART-INVERT-01 多空反转（视图层镜像）：纯视图开关——不影响交易结算/录像/画线持久面；
 // 不持久化（每会话从关开始，防混淆优先）
 const priceMirror = ref(false)
+// 仅本次训练的显示状态，不修改用户的指标选择和录像配置。
+const mainHidden = ref(false)
+const hasSubcharts = ref(false)
+function onSubchartsChange(available: boolean): void {
+  hasSubcharts.value = available
+  if (!available) mainHidden.value = false
+}
 const settledView = ref<TrainingSnapshot | null>(null)
 const endAction = ref<'settle' | 'abandon' | null>(null)
 const keepRecording = ref(true)
@@ -417,7 +427,9 @@ const recording = useRecording({
   readChart: () => chartRef.value?.captureState() ?? null,
   canonicalChart: canonicalRecordingChart,
 })
+let weeklyCapture: ChartCapture | null = null
 function canonicalRecordingChart(): ChartCapture | null {
+  if (weeklyCapture) return weeklyCapture
   if (loading.value || initialDrawings.value === null) return null
   const capture = chartRef.value?.captureState()
   const daily = dailyForRecording.value
@@ -626,10 +638,11 @@ let formulaContextVersion = 0
 const formulaConfigVersion = ref(0)
 const formulaCalendar = computed(() => formulaCalendarPolicy(training.value, displayedTimeframe.value))
 // V14-FORMULA-01：挂载公式求值失败时，状态行必须说清楚哪条公式、哪个缺项（窗格内的常驻提示另由 KlineChart 承担）。
-const formulaPaneFailureText = computed(() => formulaPaneFailures(formulaPaneBindings(chartPaneSelection.value), formulaLines.value).map(failure => failure.text).join('；'))
+const visibleFormulas = computed(() => mainHidden.value ? formulaLines.value.filter(f => f.placement === 'sub') : formulaLines.value)
+const formulaPaneFailureText = computed(() => formulaPaneFailures(formulaPaneBindings(chartPaneSelection.value), visibleFormulas.value).map(failure => failure.text).join('；'))
 // V14-FORMULA-10：含「本机取不到」的专有数据调用时公式照常出图，状态行必须说明哪几行不生效、已留空。
-const formulaPaneNoticeText = computed(() => formulaPaneNotices(formulaPaneBindings(chartPaneSelection.value), formulaLines.value).map(notice => notice.text).join('；'))
-const formulaStatusText = computed(() => formulaError.value || (hasEnabledFormula.value && formulaCalendar.value.blocked) || formulaPaneFailureText.value || formulaPaneNoticeText.value || formulaChartStatus(formulaLines.value))
+const formulaPaneNoticeText = computed(() => formulaPaneNotices(formulaPaneBindings(chartPaneSelection.value), visibleFormulas.value).map(notice => notice.text).join('；'))
+const formulaStatusText = computed(() => formulaError.value || (hasEnabledFormula.value && formulaCalendar.value.blocked) || formulaPaneFailureText.value || formulaPaneNoticeText.value || formulaChartStatus(visibleFormulas.value))
 const formulaObservation = computed<FormulaObservation | null>(() => {
   const info = training.value
   if (!info || info.random || info.blind || !info.currentDate) return null
@@ -684,7 +697,7 @@ async function refreshFormulaChartSources(): Promise<void> {
   }
 }
 
-const advanceHold = shallowRef<{ snapshot: TrainingSnapshot; message: string } | null>(null)
+const advanceHold = shallowRef<{ snapshot: TrainingSnapshot; message: TrainingMessage } | null>(null)
 const displaySnapshot = computed(() => advanceHold.value?.snapshot ?? snapshot.value)
 // /next 已生效，但不能把新轴与旧信号拼成一帧。只在推进已有公式的同周期图时
 // 等待该时点两路资料；第一次挂载、切换指标仍保留可点击的空窗格。
@@ -1051,16 +1064,22 @@ function viewportDateText(date: string | null): string | null {
   return displayedTimeframe.value === '1D' ? withWeekday(presented) : presented
 }
 const statusText = computed(() => {
+  if (chartOutOfSync.value) return '行情未同步，请刷新图表后继续'
+  if (weekBusy.value) return '正在推进至周收盘 · Esc 停止'
   if (multiSelectMode.value) return '多选模式'
-  if (!drawTool.value) return advanceHold.value?.message ?? message.value
+  if (!drawTool.value) {
+    const current = advanceHold.value?.message ?? message.value
+    return typeof current === 'string' ? current : mainHidden.value ? current.withoutPrice : current.full
+  }
   const label = DRAW_TOOLS.find(tool => tool.name === drawTool.value)?.label ?? drawTool.value
   return `画线模式：${label}`
 })
 
 let loadVersion = 0
 type AdvancePhase = TrainingSnapshot['training']['currentPhase']
-let advanceTicket: { trainingId: number; date: string | null; phase: AdvancePhase; blindStep?: string } | null = null
+let advanceTicket: { trainingId: number; date: string | null; phase: AdvancePhase; blindStep?: string; weekCloses?: (string | null)[] } | null = null
 const barAdvanceDate = ref<string | null>(null), barAdvancePhase = ref<AdvancePhase | null>(null)
+const barWeekCloses = shallowRef<readonly string[]>()
 const showAdvanceTicket = computed(() => tf.value === displayedTimeframe.value && training.value.status === 'running')
 async function load(): Promise<void> {
   const ticket = advanceTicket // 归本次请求独占；失败或被替代都不能把票留给下一次刷新。
@@ -1079,6 +1098,11 @@ async function load(): Promise<void> {
     ])
     if (requestVersion !== loadVersion) { recording.finish(recordingOp, 'cancelled', { reason: '已被新请求替代' }); return }
     const canonical = daily ?? payload
+    if (ticket?.weekCloses && (payload.training.id !== ticket.trainingId || canonical.training.id !== ticket.trainingId ||
+        payload.timeframe !== timeframe || canonical.timeframe !== '1D' ||
+        (timeframe === '1W' && canonical.bars.length && !matchesWeekTail(payload.bars.at(-1), canonical.bars)))) {
+      throw new Error('周线与日线时点不一致，请刷新图表')
+    }
     if (canonical.training.currentDate !== payload.training.currentDate || canonical.training.currentPhase !== payload.training.currentPhase ||
       canonical.training.blindStep !== payload.training.blindStep) throw new Error('训练时点已改变，请刷新图表后继续录制')
     const frame = { timeframe, bars: payload.bars, date: payload.training.currentDate, phase: payload.training.currentPhase, blindStep: payload.training.blindStep }
@@ -1089,6 +1113,7 @@ async function load(): Promise<void> {
     }
     formulaBars.value = frame
     stagedBars.value = null
+    const previousDaily = dailyForRecording.value?.bars.at(-1)?.date
     dailyForRecording.value = { date: canonical.training.currentDate, bars: canonical.bars }
     snapshot.value = { training: payload.training, account: payload.account, trades: payload.trades, orders: payload.orders ?? [] }
     drawingPriceBasis.value = payload.drawingPriceBasis ?? null
@@ -1098,9 +1123,24 @@ async function load(): Promise<void> {
     }
     const accepted = ticket && ticket.date !== null && ticket.trainingId === payload.training.id && ticket.date === payload.training.currentDate
       && ticket.phase === payload.training.currentPhase ? ticket : null
-    barAdvanceDate.value = accepted?.date ?? null
-    barAdvancePhase.value = accepted?.phase ?? null
+    const blindAdvance = ticket?.blindStep && ticket.trainingId === payload.training.id && ticket.phase === payload.training.currentPhase
+      && ticket.blindStep === payload.training.blindStep
+    // A week is one visual update. Check its committed closes against the
+    // daily feed even on the weekly tab. Blind steps use only published keys.
+    const closes = ticket?.weekCloses
+    const verified = (accepted || blindAdvance) && closes?.length && ticket?.phase === 'close'
+      && canonical.bars.at(-1 - closes.length)?.date === previousDaily
+      && closes.every((date, i) => date === null ? blindAdvance : date === canonical.bars.at(i - closes.length)?.date)
+    barWeekCloses.value = verified ? canonical.bars.slice(-closes.length).map(bar => bar.date) : undefined
+    // Stopping just after an open may move the phase line, never start a
+    // candle. Preserve the preceding close's animation on the unchanged feed.
+    const openAnchor = blindAdvance && ticket?.phase === 'open' && previousDaily === canonical.bars.at(-1)?.date
+      ? previousDaily : null
+    barAdvanceDate.value = closes && ticket?.phase === 'close'
+      ? barWeekCloses.value?.at(-1) ?? null : accepted?.date ?? openAnchor ?? null
+    barAdvancePhase.value = barAdvanceDate.value ? ticket?.phase ?? null : null
     bars.value = payload.bars
+    chartOutOfSync.value = false
     advanceHold.value = null
     chartCostPrice.value = payload.chartCostPrice ?? null
     hasMoreBars.value = payload.hasMore
@@ -1109,9 +1149,7 @@ async function load(): Promise<void> {
     // 期间仍锁住交易，且必须重新核对请求版本；后台页不依赖 rAF 唤醒。
     if (accepted && payload.training.status === 'running') await new Promise<void>(resolve => window.setTimeout(resolve, 0))
     if (requestVersion !== loadVersion) { recording.finish(recordingOp, 'cancelled'); return }
-    // 只发无载荷的推进事件；盲训核对不透明步骤，不需要也不推断被隐藏的日期。
-    const blindAdvance = ticket?.blindStep && ticket.trainingId === payload.training.id && ticket.phase === payload.training.currentPhase
-      && ticket.blindStep === payload.training.blindStep
+    // 只发无载荷的推进事件；不推断被隐藏的日期。
     if ((accepted || blindAdvance) && payload.training.status === 'running') emit('companion-advance')
     loading.value = false
     recording.finish(recordingOp, 'accepted', { timeframe, bars: payload.bars.length })
@@ -1121,8 +1159,13 @@ async function load(): Promise<void> {
     if (requestVersion !== loadVersion) return
     stagedBars.value = null
     // /bars 失败也不能回滚已成功的推进；过期请求不能释放新请求的展示状态。
-    advanceHold.value = null
-    errorMessage.value = displayError(error, '加载失败')
+    if (weekBusy.value || chartOutOfSync.value) {
+      chartOutOfSync.value = true
+      errorMessage.value = '行情未同步，请刷新图表后继续'
+    } else {
+      advanceHold.value = null
+      errorMessage.value = displayError(error, '加载失败')
+    }
   } finally {
     if (requestVersion === loadVersion) loading.value = false
   }
@@ -1145,7 +1188,127 @@ async function fetchEarlier(before: string, count: number, timeframe: Timeframe)
   return { bars: payload.bars, hasMore: payload.hasMore }
 }
 
+let stopWeek = false
+const weekDisabled = computed(() => chartOutOfSync.value || loading.value || preparingRecording.value || legacyRawLocked.value ||
+  snapshotBlocked.value || training.value.status !== 'running' || onboardingDrawingBlocked.value ||
+  customizingTools.value || onboardingHintVisible.value || endAction.value !== null || revealing.value ||
+  revealDialogOpen.value || trainingSettingsOpen.value || formulaStudioOpen.value || finishingSession.value)
+const weekTitle = computed(() => {
+  const keys = keyboardShortcuts.value.advanceWeek.map(formatShortcut).join(' / ')
+  return '收完本周，已收完则走完下一交易周' + (keys ? `（${keys}）` : '')
+})
+function cancelWeek(): void {
+  if (weekBusy.value) stopWeek = true
+}
+
+async function advanceWeek(): Promise<void> {
+  if (weekBusy.value) { cancelWeek(); return }
+  if (weekDisabled.value || closing) return
+  const id = training.value.id
+  const version = loadVersion
+  const stale = () => version !== loadVersion || id !== training.value.id || closing
+  const held = { snapshot: snapshot.value, message: message.value }
+  let capture: ChartCapture | undefined
+  try { capture = chartRef.value?.captureState() }
+  catch (error) { errorMessage.value = displayError(error, '请先刷新图表'); return }
+  if (!capture) return
+  weekBusy.value = true
+  stopWeek = false
+  advancing.value = loading.value = true
+  errorMessage.value = ''
+  let notice = ''
+  let failure = ''
+  let steps = 0
+  const weekCloses: (string | null)[] = []
+  try {
+    // Never cross another weekly boundary merely to discover this one.
+    // At most seven calendar days, each with at most two phases.
+    while (steps < 14 && !stopWeek && !stale()) {
+      const before = snapshot.value
+      const op = recording.begin('training.advance')
+      let committed = false
+      try {
+        const result = await advanceWeekPhase(before.training)
+        if (stale()) { recording.finish(op, 'cancelled'); return }
+        const next = result.snapshot.training
+        if (next.status !== 'running' || next.id !== id || !result.weekStop ||
+            (before.training.currentPhase === next.currentPhase && before.training.currentDate === next.currentDate &&
+             next.blindStep === before.training.blindStep)) throw new Error('推进时点不一致，请刷新后继续')
+        committed = true
+        steps++
+        if (next.currentPhase === 'close') weekCloses.push(next.currentDate)
+        if (!advanceHold.value) advanceHold.value = held
+        snapshot.value = result.snapshot
+        if (recording.enabled.value) {
+          const [daily] = await Promise.all([
+            fetchTrainingBars(id, '1D', { warmup: maWarmup(appMaSettings.value) }),
+            recording.refreshContext(),
+          ])
+          if (stale()) { recording.finish(op, 'cancelled'); return }
+          if (daily.training.currentDate !== next.currentDate || daily.training.currentPhase !== next.currentPhase ||
+              daily.training.blindStep !== next.blindStep) throw new Error('录像时点已改变，请刷新后继续')
+          weeklyCapture = weekCheckpoint(capture, daily)
+        }
+        recording.finish(op, 'accepted', { settled: false })
+        weeklyCapture = null
+        if (orderChanged(before, result.snapshot)) { notice = '条件单状态已变化，已暂停推进'; break }
+        if (stopWeek || trainingSettingsOpen.value || formulaStudioOpen.value || revealDialogOpen.value) break
+        if (recording.error.value || recording.status.value.error) { notice = '录像异常，已暂停推进'; break }
+        if (result.weekStop !== 'more') {
+          notice = result.weekStop === 'complete' ? '已推进至周收盘' :
+            result.weekStop === 'end' ? '已到训练区间末日，未自动结算' : '已到可用日线末尾，无法确认本周完整'
+          break
+        }
+      } catch (error) {
+        if (committed) {
+          recording.finish(op, 'accepted', { settled: false })
+          recording.fail(error)
+        } else if (error instanceof ApiError && error.code === 'WEEK_END') {
+          recording.finish(op, 'cancelled')
+          notice = error.message
+          break
+        } else if (error instanceof ApiError && error.status < 500) {
+          recording.rejected(op, error)
+        } else {
+          recording.finish(op, 'unknown', { message: '未收到推进确认' })
+          if (recording.enabled.value) recording.fail(new Error('推进结果未确认，本段录像可能不完整。请核对进度。'))
+        }
+        throw error
+      } finally { weeklyCapture = null }
+    }
+  } catch (error) {
+    failure = displayError(error, '周推进中断，请核对当前进度')
+  } finally {
+    try {
+      if (!stale()) {
+        if (steps || failure) {
+          // Never blindly retry an ambiguous POST. Re-read the authoritative frame once.
+          if (failure) {
+            if (!advanceHold.value) advanceHold.value = held
+            try {
+              const recovered = await fetchTrainingSnapshot(id)
+              if (!stale()) applySnapshot(recovered)
+            } catch { /* load() separately verifies both the chart and account. */ }
+          }
+          if (!stale()) {
+            const t = training.value
+            if (steps && !failure) advanceTicket = { trainingId: id, date: t.currentDate, phase: t.currentPhase, blindStep: t.blindStep, weekCloses }
+            await load()
+            if (revealInfo.value !== null) void refreshReveal()
+          }
+        }
+        message.value = notice || '已停止周推进'
+        if (failure && !errorMessage.value) errorMessage.value = failure
+      }
+    } finally {
+      advancing.value = weekBusy.value = false
+      if (version === loadVersion) loading.value = false
+    }
+  }
+}
+
 async function advance(): Promise<void> {
+  if (weekBusy.value || chartOutOfSync.value || snapshotBlocked.value || legacyRawLocked.value) return
   const previousDate = training.value.currentDate
   const previousPhase = training.value.currentPhase
   const previousStep = training.value.blindStep
@@ -1179,7 +1342,10 @@ async function advance(): Promise<void> {
       // 消息只报当前阶段的成交价：开盘阶段报开盘价——当日收盘价尚未发生，报出来是未来数据泄露
       const openPhase = snapshot.value.training.clockMode === 'open_close' && snapshot.value.training.currentPhase === 'open'
       const priceText = result.bar ? (openPhase ? `开盘 ${result.bar.open.toFixed(2)}` : 'close' in result.bar ? `收盘 ${result.bar.close.toFixed(2)}` : '--') : '--'
-      message.value = `推进至 ${snapshot.value.training.currentDate ?? '今日'}，${priceText}`
+      message.value = {
+        full: `推进至 ${snapshot.value.training.currentDate ?? '今日'}，${priceText}`,
+        withoutPrice: `推进至 ${snapshot.value.training.currentDate ?? '今日'}`,
+      }
     }
     const { id, currentDate, currentPhase, blindStep } = result.snapshot.training
     if (version !== loadVersion) return
@@ -1197,6 +1363,7 @@ async function advance(): Promise<void> {
 }
 
 async function trade(side: 'buy' | 'sell'): Promise<void> {
+  if (weekBusy.value || chartOutOfSync.value) return
   if (loading.value || preparingRecording.value || training.value.status !== 'running') return
   if (snapshotBlocked.value) {
     errorMessage.value = '创建时的历史行情快照不可用，已阻断交易；可提前结算或放弃训练'
@@ -1205,18 +1372,14 @@ async function trade(side: 'buy' | 'sell'): Promise<void> {
   loading.value = true
   errorMessage.value = ''
   // 按股数买卖为买卖共用：显式股数优先，留空按比例（买入比例按总权益、卖出按可卖持仓）
-  const draft = marketReason.value
-  const reason = draft.trim()
   const trainingId = training.value.id
   const payload = {
     side,
     ...(customShares.value ? { shares: customShares.value } : { weightPct: customWeight.value ?? weight.value }),
-    ...(reason ? { reason } : {}),
   }
   const recordingOp = recording.begin('training.trade', payload)
   try {
     const result = await tradeTraining(trainingId, payload)
-    if (training.value.id === trainingId && marketReason.value === draft) marketReason.value = ''
     snapshot.value = result.snapshot
     chartCostPrice.value = result.snapshot.account.costPrice
     recording.finish(recordingOp, 'accepted', { plan: result.plan })
@@ -1429,6 +1592,7 @@ async function finishSessionAndOpenHistory(): Promise<void> {
 }
 
 async function placeOrder(): Promise<void> {
+  if (weekBusy.value || chartOutOfSync.value) return
   if (!training.value.ordersEnabled || loading.value || orderTrigger.value === null) return
   if (snapshotBlocked.value) {
     orderError.value = '创建时的历史行情快照不可用，已阻断条件单；可提前结算或放弃训练'
@@ -1462,6 +1626,7 @@ async function placeOrder(): Promise<void> {
 }
 
 async function cancelOrder(orderId: number): Promise<void> {
+  if (weekBusy.value || chartOutOfSync.value) return
   if (loading.value) return
   loading.value = true; orderError.value = ''
   const recordingOp = recording.begin('training.order.cancel', { orderId })
@@ -1548,7 +1713,18 @@ function isShortcut(action: ShortcutAction, event: KeyboardEvent, allowRepeat = 
     event.code === 'KeyZ' && event.ctrlKey && event.shiftKey && !event.isComposing
 }
 
+function onTrainingControlSpace(event: KeyboardEvent): void {
+  // A focused button must not run its native click as well as a user mapping.
+  onKeydown(event)
+  event.stopPropagation()
+  event.preventDefault()
+}
+
 function onKeydown(event: KeyboardEvent): void {
+  if (weekBusy.value) {
+    if (event.key === 'Escape') { event.preventDefault(); cancelWeek() }
+    return
+  }
   // 弹层打开或已处理本次按键时，不能触发训练买卖、推进或画线。
   if ((event.target as HTMLElement)?.closest?.('[data-onboarding-card]')) return
   if (event.defaultPrevented || trainingSettingsOpen.value || formulaStudioOpen.value) return
@@ -1575,6 +1751,7 @@ function onKeydown(event: KeyboardEvent): void {
     if (event.key === 'Escape') { event.preventDefault(); drawTool.value = null; return }
     if (isShortcut('advance', event) || isShortcut('buy', event) || isShortcut('sell', event)) { event.preventDefault(); return }
   }
+  if (isShortcut('advanceWeek', event)) { event.preventDefault(); void advanceWeek(); return }
   if (isShortcut('advance', event)) { event.preventDefault(); void advance(); return }
   if (isShortcut('deleteDrawing', event)) { event.preventDefault(); chartRef.value?.deleteSelected(); return }
   if (isShortcut('buy', event)) { event.preventDefault(); void trade('buy'); return }
@@ -1590,7 +1767,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 window.addEventListener('keydown', onKeydown)
 function onKeyup(event: KeyboardEvent): void { if (event.code) pressedShortcutKeys.delete(event.code) }
-function onWindowBlur(): void { pressedShortcutKeys.clear() }
+function onWindowBlur(): void { pressedShortcutKeys.clear(); cancelWeek() }
 function onShortcutPreferencesChanged(): void { keyboardShortcuts.value = loadKeyboardShortcuts(localStorage) }
 window.addEventListener('keyup', onKeyup)
 window.addEventListener('blur', onWindowBlur)
@@ -1694,11 +1871,15 @@ void load()
           <template v-else>当前 <strong>{{ headerTraining.currentDate }}</strong></template>
           <span v-if="headerTraining.clockMode === 'open_close'" class="phase-tag" :class="{ opening: headerTraining.currentPhase === 'open' }">{{ headerTraining.currentPhase === 'open' ? '开盘阶段' : '收盘阶段' }}</span>
         </div>
-        <div class="timeframe-tabs" role="tablist" aria-label="K线周期">
-          <button v-for="item in (['1D', '1W', '1M'] as Timeframe[])" :key="item" role="tab" :disabled="advancing" :aria-selected="tf === item" :class="{ selected: tf === item }" @click="tf = item">{{ item === '1D' ? '日K' : item === '1W' ? '周K' : '月K' }}</button>
+        <div class="timeframe-tabs" role="tablist" aria-label="K线周期" @keydown.space="mainHidden && onTrainingControlSpace($event)">
+          <button v-for="item in (['1D', '1W', '1M'] as Timeframe[])" :key="item" role="tab" :disabled="advancing || weekBusy" :aria-selected="tf === item" :class="{ selected: tf === item }" @click="tf = item">{{ item === '1D' ? '日K' : item === '1W' ? '周K' : '月K' }}</button>
         </div>
         <!-- CHART-INVERT-01 多空反转：纯视图开关，默认关不持久化；副图窗格由主图/副图左上角切换器管理。 -->
         <div class="indicator-toggles" role="group" aria-label="图表视图开关">
+          <button type="button" class="indicator-toggle main-toggle" :class="{ off: mainHidden }"
+            :disabled="!!drawTool || !hasSubcharts"
+            :title="drawTool ? '请先结束画线' : !hasSubcharts ? '先添加副图，再隐藏主图' : mainHidden ? '恢复主图 K 线和标记' : '隐藏主图，只看副图'"
+            @click="mainHidden = !mainHidden">{{ mainHidden ? '恢复主图' : '隐藏主图' }}</button>
           <button
             class="indicator-toggle"
             :class="{ off: !priceMirror }"
@@ -1727,7 +1908,10 @@ void load()
         <button class="ghost-button data-refresh-btn" :class="{ 'is-updating': dataUpdating, attention: dataStatus?.freshness?.state === 'stale' && !dataUpdating, 'flash-ok': miniFlash === 'ok', 'flash-fail': miniFlash === 'fail' || !!dataRefreshError }" :disabled="dataUpdating" :title="miniTitle" :aria-label="`日线数据更新：${miniTitle}`" @click="onMiniRefresh">{{ miniLabel }}</button>
         <button class="ghost-button compact-icon-button" title="刷新图表" aria-label="刷新图表" :disabled="loading" @click="load"><RefreshCw :size="14" /></button>
         <button class="ghost-button compact-icon-button" title="回到最新K线" aria-label="回到最新K线" :disabled="loading" @click="chartRef?.resetView()"><SkipForward :size="14" /></button>
-        <button class="advance-button" data-tour="training-advance" :disabled="loading || legacyRawLocked || snapshotBlocked || training.status !== 'running'" :title="phaseHint || '推进下一日（空格）'" @click="advance"><StepForward :size="14" />推进下一日</button>
+        <button class="advance-button" data-tour="training-advance" :disabled="loading || legacyRawLocked || snapshotBlocked || chartOutOfSync || training.status !== 'running'" :title="phaseHint || '推进下一日（空格）'" @click="advance"><StepForward :size="14" />推进下一日</button>
+        <button class="ghost-button week-forward" :disabled="!weekBusy && weekDisabled"
+          :title="weekBusy ? '停止后续推进（Esc）' : weekTitle" @click="advanceWeek"
+          @keydown.space="onTrainingControlSpace">{{ weekBusy ? '停止推进' : '推进一周' }}</button>
         <template v-if="training.status === 'running'">
           <button class="ghost-button" data-tour="training-end" :disabled="loading || preparingRecording || legacyRawLocked" @click="requestEnd('settle')">提前结算</button>
           <button class="ghost-button danger" :disabled="loading || preparingRecording" @click="requestEnd('abandon')">放弃训练</button>
@@ -1761,12 +1945,13 @@ void load()
 
 
 
-    <section class="training-grid" :inert="preparingRecording">
+    <section class="training-grid" :inert="preparingRecording || weekBusy || chartOutOfSync">
       <div class="chart-panel" :class="{ 'with-tool-rail': toolbarVisible }">
         <p v-if="formulaStatusText" class="formula-chart-status" role="status">{{ formulaStatusText }}</p>
         <KlineChart
           ref="chartRef" :bars="bars" :trades="displaySnapshot.trades" :orders="displaySnapshot.orders"
           :symbol-code="training.code" :symbol-name="training.name"
+          :week-closes="showAdvanceTicket ? barWeekCloses : undefined" :label-only="training.blind || !!training.random?.hideTime"
           :advance-date="showAdvanceTicket ? barAdvanceDate : null" :advance-phase="showAdvanceTicket ? barAdvancePhase : null" :clock-mode="training.clockMode"
           :cost-price="account.costPrice" :chart-cost-price="chartCostPrice"
           :opening-phase="headerTraining.currentPhase === 'open'"
@@ -1778,6 +1963,7 @@ void load()
           :magnet="magnet" :saved-drawings="initialDrawings" :all-drawings="allDrawings" :training-id="training.id"
           :hide-dates="axisDateHidden" :date-shift-days="axisDateShiftDays"
           :price-mirror="priceMirror"
+          :main-hidden="mainHidden" @subcharts-change="onSubchartsChange"
           :formula-lines="formulaLines" :pane-selection="chartPaneSelection"
           :ruler-request="rulerRequest"
           @bars-extended="onFormulaBarsExtended"
@@ -1834,10 +2020,9 @@ void load()
           <small>留空则按左侧比例</small>
         </div>
         <template v-if="orderTab !== 'conditional' || !training.ordersEnabled">
-          <input v-model="marketReason" type="text" maxlength="500" aria-label="市价成交理由" placeholder="成交理由（选填）" :disabled="loading || legacyRawLocked || training.status !== 'running'" />
           <div class="trade-actions" data-tour="training-trade">
-            <button class="trade-action buy" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('buy')">买入</button>
-            <button class="trade-action sell" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="trade('sell')">卖出</button>
+            <button class="trade-action buy" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || chartOutOfSync || training.status !== 'running'" @click="trade('buy')">买入</button>
+            <button class="trade-action sell" :disabled="loading || preparingRecording || legacyRawLocked || snapshotBlocked || chartOutOfSync || training.status !== 'running'" @click="trade('sell')">卖出</button>
           </div>
         </template>
         <div v-else class="order-form">
@@ -1850,14 +2035,14 @@ void load()
           </div>
           <p v-if="orderTriggerHint" class="order-hint" role="status">{{ orderTriggerHint }}</p>
           <input v-model="orderReason" maxlength="500" placeholder="挂单理由（可选）" aria-label="挂单理由" />
-          <button class="ghost-button order-submit" :disabled="loading || orderTrigger === null || legacyRawLocked || snapshotBlocked || training.status !== 'running'" @click="placeOrder">提交条件单</button>
+          <button class="ghost-button order-submit" :disabled="loading || orderTrigger === null || legacyRawLocked || snapshotBlocked || chartOutOfSync || training.status !== 'running'" @click="placeOrder">提交条件单</button>
         </div>
 
         <div v-if="training.ordersEnabled" class="order-list">
           <div v-for="order in pendingOrders" :key="order.id" class="order-item">
             <span class="order-item-side" :class="order.side">{{ orderTitle(order) }}</span>
             <span class="order-item-detail">{{ orderDirectionLabel(order) }}触发 {{ order.triggerPrice.toFixed(2) }} · {{ order.shares }} 股</span>
-            <button class="ghost-button order-cancel" :disabled="loading" @click="cancelOrder(order.id)">撤单</button>
+            <button class="ghost-button order-cancel" :disabled="loading || chartOutOfSync" @click="cancelOrder(order.id)">撤单</button>
             <span v-if="order.reason" class="order-item-note" :title="order.reason">理由：{{ order.reason }}</span>
           </div>
           <p v-if="!pendingOrders.length && orderTab === 'conditional'" class="order-list-empty">暂无待触发条件单</p>
@@ -1876,7 +2061,7 @@ void load()
         <div v-if="toolbarMode === 'strip' && toolbarVisible" class="draw-toolbar-strip" :style="stripStyle" role="toolbar" aria-label="划线工具条（常用工具）">
           <span class="strip-drag-handle" :title="toolbarPinned ? '已固定，展开后可取消固定' : '拖动移动工具条'" aria-hidden="true" @pointerdown="onStripDragStart" @pointermove="onStripDragMove" @pointerup="onStripDragEnd" @pointercancel="onStripDragEnd"><GripVertical :size="13" /></span>
           <button v-for="tool in favoriteTools" :key="tool.name" class="strip-tool" :class="{ active: drawTool === tool.name }" :title="tool.label" :aria-label="tool.label" :disabled="initialDrawings === null || textPanelOpen" @mousedown.prevent @click="drawTool = drawTool === tool.name ? null : tool.name"><ToolGlyph :tool="tool" /></button>
-          <button class="strip-tool" :class="{ active: rulerActive }" :aria-pressed="rulerActive" title="价格尺：左击主图任意两点；区间统计请按住右键拖动" aria-label="价格尺" :disabled="!!drawTool || multiSelectMode" @click="togglePriceRuler">尺</button>
+          <button class="strip-tool" :class="{ active: rulerActive }" :aria-pressed="rulerActive" title="价格尺：左击主图任意两点；区间统计请按住右键拖动" aria-label="价格尺" :disabled="mainHidden || !!drawTool || multiSelectMode" @click="togglePriceRuler">尺</button>
           <button class="strip-expand" title="展开全部划线工具与常用工具自定义" aria-label="展开全部划线工具" @click="setToolbarMode('panel')"><ChevronDown :size="14" /></button>
         </div>
         <div v-show="toolbarVisible && toolbarMode === 'panel'" class="draw-toolbar is-floating" :class="{ 'is-collapsed': toolbarCollapsed, 'has-other-tools': otherToolsExpanded || customizingTools, 'is-customizing': customizingTools, 'is-pinned': toolbarPinned, 'has-custom-size': !!toolbarSize && !toolbarCollapsed }" :style="toolbarStyle" @keydown="onToolbarKeydown">
@@ -2023,6 +2208,14 @@ void load()
    验收整改：与 KDJ 同色同间距）；本页不再持有独立开关样式 */
 /* Keep the account, trade controls and drawing tools visible together at short desktop heights. */
 .trade-panel { padding: 12px; }
+.main-toggle:disabled { opacity: .55; cursor: not-allowed; }
+/* 双行顶栏有独立空间；紧凑单行优先收按钮留白，保留标的名称。 */
+@media (min-width: 961px) and (max-width: 1180px) {
+  .training-context { gap: 6px; }
+  .training-actions { gap: 4px; }
+  .training-context .timeframe-tabs button, .indicator-toggle { padding-inline: 6px; }
+  .training-actions .ghost-button:not(.compact-icon-button), .training-actions .advance-button { padding-inline: 6px; }
+}
 .equity-block { padding: 10px 0; }
 .account-stats { gap: 8px 10px; padding: 10px 0; }
 .panel-divider { margin-bottom: 8px; }
@@ -2069,7 +2262,7 @@ void load()
 .recording-strip { position: relative; display: flex; align-items: center; gap: 8px; font-size: var(--font-size-xs); white-space: nowrap; }
 .recording-strip label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .recording-strip .ghost-button { padding: 2px 7px; font-size: var(--font-size-xs); }
-.recording-feedback { position: absolute; right: 0; top: 28px; z-index: 30; max-width: min(360px, 70vw); padding: 8px; white-space: normal; overflow-wrap: anywhere; background: var(--surface-background, #fff); border: 1px solid var(--surface-border, #dfe5eb); border-radius: 4px; }
+.recording-feedback { position: absolute; right: 0; top: 92px; pointer-events: none; z-index: 30; max-width: min(360px, 70vw); padding: 8px; white-space: normal; overflow-wrap: anywhere; background: var(--surface-background, #fff); border: 1px solid var(--surface-border, #dfe5eb); border-radius: 4px; }
 /* 窄桌面先收短有完整 title 的快捷键提示，保留推进结果和行情。 */
 .status-message { min-width: min(16em, 25%); }
 .shortcut-hint { flex: 2 1 0; max-width: max-content; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-xs); }

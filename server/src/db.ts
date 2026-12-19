@@ -35,6 +35,16 @@ export function migrateDatabase(database: DatabaseSync): void {
       created_at TEXT NOT NULL, current_date TEXT, current_close REAL,
       settle_date TEXT, early_settle INTEGER NOT NULL DEFAULT 0, note TEXT
     );
+    CREATE TABLE IF NOT EXISTS history_folders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE
+    );
+    CREATE TABLE IF NOT EXISTS history_folder_items (
+      folder_id INTEGER NOT NULL REFERENCES history_folders(id) ON DELETE CASCADE,
+      training_id INTEGER NOT NULL REFERENCES trainings(id) ON DELETE CASCADE,
+      PRIMARY KEY (folder_id, training_id)
+    );
+    CREATE INDEX IF NOT EXISTS history_folder_items_by_training ON history_folder_items(training_id);
     CREATE TABLE IF NOT EXISTS trades (
       id INTEGER PRIMARY KEY AUTOINCREMENT, training_id INTEGER NOT NULL,
       seq INTEGER NOT NULL, trade_date TEXT NOT NULL, side TEXT NOT NULL,

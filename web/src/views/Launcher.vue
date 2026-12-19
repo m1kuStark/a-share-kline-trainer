@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUp } from 'lucide-vue-next'
+import TrainingFavorites from '../components/TrainingFavorites.vue'
+import type { Favorite, FavoriteConfig } from '../trainingFavorites'
 import { ApiError, createRandomTraining, createTraining, fetchTrainingSettings, previewTrainingRange, searchStocks, type RandomDimension, type RandomTrainingRequest, type Stock, type Tier, type TrainingRangePreview, type TrainingRangeRequest, type TrainingSettingsView } from '../api'
 import { displayError } from '../errorText'
 import { minusMonthsShanghai, shanghaiToday } from '../rangeDate'
@@ -10,11 +12,12 @@ import { lastSavedSettings, settingsSavedVersion } from '../settingsPanel'
 // UPD-NOTIFY-01（v1.3.0）：主进程 boot 自动检查发现新版时 App 传入的通知（null＝无新版/
 // 已处理——按钮不渲染，零打扰）；点击上抛 openUpdateSettings 由 App 打开设置并直入
 // 「关于与更新」分栏。
-const props = defineProps<{ guideDates?: boolean; updateNotice?: { latestVersion: string; releaseNotes: string | null } | null }>()
+const props = defineProps<{ fromCollection?: {item: Favorite; start: boolean}; guideDates?: boolean; updateNotice?: { latestVersion: string; releaseNotes: string | null } | null }>()
 const emit = defineEmits<{
   created: [options: { enabled: boolean; params: Record<string, string | number | boolean | TrainingRangeRequest> }]
   openUpdateSettings: []
   ready: []
+  consumed: []
 }>()
 const recordingEnabled = ref(true)
 const clockMode = ref<'close_only' | 'open_close'>('close_only')
@@ -348,6 +351,21 @@ watch([tier, rangeStart, rangeEnd, adjustMode, selected], () => {
 // 开始训练守卫（DATA-05 收敛）：以 freshness 为准——stale/unknown 先弹"建议先更新"，
 // current（官方离线日历判定已最新）零打扰直接创建。needsUpdate 仅为旧服务端兼容回退。
 const showDataConfirm = ref(false)
+let pendingInputs = ''
+function confirmationKey(): string {
+  return JSON.stringify([
+    dataSourceRevision.value, inputVersion, mode.value, selected.value?.market, selected.value?.code,
+    tier.value, startDate.value, rangeStart.value, rangeEnd.value, clockMode.value, adjustMode.value,
+    initialCash.value, ordersEnabled.value, recordingEnabled.value, randomDimension.value,
+    randomTier.value, windowBars.value, limitUpStart.value,
+  ])
+}
+watch(confirmationKey, key => {
+  if (showDataConfirm.value && pendingInputs !== key) {
+    showDataConfirm.value = false
+    errorMessage.value = '训练配置已变化，请重新核对后开始。'
+  }
+})
 // 引导使用已有的起止日校验与 previewId，不用预设档的月份推断实际终点。
 // 在日期确认之前不得提交；切到公式章再回来不丢已填写的区间。
 const confirmedRange = ref('')
@@ -514,10 +532,99 @@ function onTierClick(value: Tier | 'RANGE'): void {
   onRangeInputChanged()
 }
 
+const applyingFavorite = ref(false)
+const favoriteLocked = computed(() => !!props.fromCollection || applyingFavorite.value)
+const favoriteConfig = computed<FavoriteConfig | null>(() => {
+  const stock = selected.value
+  const cash = Number(initialCash.value)
+  const period = tier.value === 'RANGE'
+    ? { tier: tier.value, start: rangeStart.value, end: rangeEnd.value }
+    : { tier: tier.value, start: startDate.value }
+  if (!stock || !period.start || (period.tier === 'RANGE' && (!period.end || period.end < period.start)) ||
+      !Number.isFinite(cash) || cash <= 0) return null
+  return { code: stock.code, market: stock.market, period, clock: clockMode.value, adjust: adjustMode.value, cash, ordersEnabled: ordersEnabled.value }
+})
+
+// Only the newly mounted launcher may consume a saved start, once. Never
+// submit in the background if a user has already moved to another page.
+onBeforeUnmount(() => { searchSeq++; inputVersion++ })
+watch(defaultsState, state => {
+  const request = props.fromCollection
+  if (state === 'loading' || !request) return
+  emit('consumed')
+  if (state === 'ready' && !dataUpdating.value) void applyFavorite(request.item, request.start)
+  else if (dataUpdating.value) errorMessage.value = '日线正在更新，请更新结束后重新选择开局配置。'
+})
+async function applyFavorite(item: Favorite, start: boolean) {
+  if (showDataConfirm.value || applyingFavorite.value || submitting.value || props.guideDates || mode.value !== 'classic' ||
+      defaultsState.value !== 'ready' || dataUpdating.value) return
+  applyingFavorite.value = true
+  const seq = ++searchSeq
+  if (searchTimer) clearTimeout(searchTimer)
+  if (previewTimer) clearTimeout(previewTimer)
+  searching.value = false
+  recheckingSelection.value = false
+  suggestions.value = []
+  clearOtherAndSelection('code')
+  onRangeInputChanged()
+  codeText.value = item.code
+  initialCashDirty.value = adjustModeDirty.value = startDateTouched.value = true
+  initialCash.value = item.cash
+  adjustMode.value = item.adjust
+  clockMode.value = item.clock
+  ordersEnabled.value = item.ordersEnabled
+  tier.value = item.period.tier
+  if (item.period.tier === 'RANGE') {
+    rangeStart.value = item.period.start
+    rangeEnd.value = item.period.end
+  } else startDate.value = item.period.start
+  try {
+    const result = await searchStocks(item.code)
+    if (seq !== searchSeq || props.guideDates || dataUpdating.value) return
+    const stock = result.items.find(s => s.code === item.code && s.market === item.market)
+    if (!stock) {
+      errorMessage.value = '当前行情未找到收藏的股票，请检查数据目录或重新选股。'
+      return
+    }
+    choose(stock)
+    if (!stock.lastDate || !stock.bars || item.period.start > stock.lastDate) {
+      errorMessage.value = '收藏起始日超出当前个股行情范围，请核对数据和日期。'
+      return
+    }
+    if (!start) return
+    const version = inputVersion
+    if (item.period.tier === 'RANGE') {
+      if (!await generateRangePreview()) return
+      const preview = rangePreview.value!.preview
+      if (preview.startDate !== item.period.start || preview.endDate !== item.period.end || preview.barCount < 2) {
+        errorMessage.value = '实际交易区间与收藏不符或日线不足，请核对范围后再开始训练。'
+        return
+      }
+    } else {
+      // 档位创建会向前对齐非交易日；预检覆盖和起点，仍按原档位创建，不能转成 RANGE。
+      const preview = await previewTrainingRange({
+        code: item.code, market: item.market, adjustMode: item.adjust,
+        range: { mode: 'preset', startDate: item.period.start, months: TIER_MONTHS[item.period.tier] },
+      })
+      if (seq !== searchSeq || version !== inputVersion) return
+      if (preview.startDate !== item.period.start || preview.barCount < 2) {
+        errorMessage.value = '收藏起始日无日线或行情不足，请核对起始日后再开始训练。'
+        return
+      }
+    }
+    if (seq === searchSeq && version === inputVersion && !props.guideDates && !selectionBusy.value) await submit()
+  } catch (error) {
+    if (seq === searchSeq) errorMessage.value = displayError(error, '无法核对收藏，请检查行情和日期。')
+  } finally {
+    applyingFavorite.value = false
+  }
+}
+
 async function submit(): Promise<void> {
   if (submitting.value) return
   // 守卫加在提交路径最前端：先等所选股票核对完毕，再判断是否建议更新日线。
-  if (selectionBusy.value) return
+  if (selectionBusy.value || showDataConfirm.value) return
+  pendingInputs = confirmationKey()
   if (shouldSuggestDataUpdate.value) {
     showDataConfirm.value = true
     return
@@ -626,9 +733,18 @@ function confirmUpdateFirst(): void {
   void refreshDataNow()
 }
 
-/** 弹窗次按钮【仍要开始训练】：关弹窗，照常提交创建训练 */
-function confirmStartAnyway(): void {
+/** Only consume a still-visible confirmation for the exact inputs it showed. */
+function consumeConfirmation(): boolean {
+  if (!showDataConfirm.value) return false
   showDataConfirm.value = false
+  if (pendingInputs !== confirmationKey() || dataUpdating.value || selectionBusy.value) {
+    errorMessage.value = '训练配置或行情已变化，请重新核对后开始。'
+    return false
+  }
+  return true
+}
+function confirmStartAnyway(): void {
+  if (!consumeConfirmation()) return
   void performCreate()
 }
 
@@ -733,7 +849,7 @@ function randomCreateErrorMessage(error: unknown): string {
 
 <template>
   <div class="launcher">
-    <header class="launcher-head">
+    <header class="launcher-head" :inert="showDataConfirm">
       <div class="launcher-head-row">
         <h1>创建训练</h1>
         <!-- UPD-NOTIFY-01：首页左上角更新提示（boot 自动检查发现新版；点击跳转设置「关于与更新」） -->
@@ -745,17 +861,20 @@ function randomCreateErrorMessage(error: unknown): string {
     </header>
 
     <!-- M7-02 模式标签：经典模式（原表单）｜随机模式（复用同一面板，按维度显隐） -->
-    <div class="mode-tabs" data-guide="mode" role="tablist" aria-label="训练模式">
+    <div class="mode-tabs" :inert="favoriteLocked || showDataConfirm" data-guide="mode" role="tablist" aria-label="训练模式">
       <button role="tab" :aria-selected="mode === 'classic'" :class="{ selected: mode === 'classic' }" @click="setMode('classic')">经典模式</button>
       <button role="tab" :aria-selected="mode === 'random'" :class="{ selected: mode === 'random' }" @click="setMode('random')">随机模式</button>
     </div>
 
-    <section class="launcher-form" data-tour="launcher-form" aria-label="训练配置">
-      <div class="launcher-workbench">
+    <section class="launcher-form" :inert="showDataConfirm" data-tour="launcher-form" aria-label="训练配置">
+      <div class="launcher-workbench" :inert="favoriteLocked">
       <section class="launcher-subject" aria-labelledby="launcher-subject-title">
         <header class="configuration-heading">
           <h2 id="launcher-subject-title">标的与时间</h2>
           <span>确定这一局的练习范围</span>
+          <TrainingFavorites v-if="mode === 'classic' && !guideDates" :config="favoriteConfig"
+            :disabled="defaultsState !== 'ready' || submitting || applyingFavorite || dataUpdating || selectionBusy"
+            @apply="applyFavorite" />
         </header>
       <!-- 经典选股器（表单顶部原位，RANDOM-PANEL-LAYOUT 零变化）；随机模式的选股输入
            （random_time）移入下方维度条件输入槽——选维度在前、填条件在后，贴合操作顺序 -->
@@ -959,9 +1078,10 @@ function randomCreateErrorMessage(error: unknown): string {
       </p>
       <p v-if="defaultsState === 'loading'" class="form-hint">正在读取训练默认设置…</p>
       <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
-      <p v-if="!customNotice && defaultsState === 'ready' && !errorMessage" class="form-hint">确认配置后开始。训练进度会保留在本机。</p>
+      <p v-if="applyingFavorite && !submitting" class="form-hint" role="status">正在核对收藏的股票和日期…</p>
+      <p v-if="!applyingFavorite && !customNotice && defaultsState === 'ready' && !errorMessage" class="form-hint">确认配置后开始。训练进度会保留在本机。</p>
       </div>
-      <button ref="startButton" class="submit-button" data-tour="launcher-start" :disabled="submitting || selectionBusy || !!guideDateStep || defaultsState !== 'ready'" :title="selectionBusy ? '正在核对所选股票的最新日期' : defaultsState !== 'ready' ? '训练默认设置读取完成后可开始训练' : ''" @click="submit">{{ submitting ? '创建中…' : '开始训练' }}</button>
+      <button ref="startButton" class="submit-button" data-tour="launcher-start" :disabled="favoriteLocked || submitting || selectionBusy || !!guideDateStep || defaultsState !== 'ready'" :title="selectionBusy ? '正在核对所选股票的最新日期' : defaultsState !== 'ready' ? '训练默认设置读取完成后可开始训练' : ''" @click="submit">{{ submitting ? '创建中…' : '开始训练' }}</button>
       </footer>
     </section>
 

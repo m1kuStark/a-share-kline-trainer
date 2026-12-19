@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
-import { KLINE_POP_DURATION, KLINE_POP_Q_FRAMES, burstPlan, burstStrength, closedLimitSide, evolveKeyframes, popGeometry, shouldPopKline, type PopContext } from '../../web/src/klinePop'
+import { popTargets, KLINE_POP_DURATION, KLINE_POP_Q_FRAMES, burstPlan, burstStrength, closedLimitSide, evolveKeyframes, popGeometry, shouldPopKline, type PopContext } from '../../web/src/klinePop'
 import { limitPctFor, limitPriceCents } from '../src/train/limit-up.js'
 
 // 同股同日的两份合成源；价格可全量重算，时间键不能变。
@@ -173,4 +173,53 @@ it('独立偏好默认开，只有 0 关闭，读写真正的存储键', () => {
     prefs.writeKlinePopMotionPref(storage, on)
     expect(values.get('trainer_kline_pop_motion')).toBe(on ? '1' : '0'); expect(prefs.readKlinePopMotionPref(storage)).toBe(on)
   }
+})
+
+describe('周推进的已确认收盘批次', () => {
+  const daily = (...days: string[]) => days.map(date => ({date}))
+  const closes = ['2026-04-16','2026-04-17']
+  const before = daily('2026-04-13','2026-04-14','2026-04-15')
+  const context = { ...feed, advanceDate: closes[1], weekCloses: closes }
+  it('周推进只取已收盘增量，短周、左裁和跨空周不补齐五根', () => {
+    for (const trim of [0,1,2]) {
+      const next = [...before.slice(trim), ...daily(...closes)]
+      expect(popTargets(before,next,feed,context)).toEqual(closes)
+    }
+    const short = ['2026-04-27','2026-04-28','2026-04-29']
+    expect(popTargets(before,[...before,...daily(...short)],feed,{...context,advanceDate:short[2],weekCloses:short})).toEqual(short)
+  })
+  it('周线收完原柱与进入下一周都只动目标柱，普通刷新不复用', () => {
+    const week = { ...feed, timeframe:'1W' as const }
+    const start = [{date:'2026-04-06',periodEndDate:'2026-04-10'},{date:'2026-04-13',periodEndDate:'2026-04-15'}]
+    const finish = [start[0]!,{date:'2026-04-13',periodEndDate:'2026-04-17'}]
+    const ctx = {...context,...week}
+    expect(popTargets(start,finish,week,ctx)).toEqual(['2026-04-17'])
+    expect(popTargets(start,finish,week,{...ctx,weekCloses:undefined})).toEqual([])
+    expect(popTargets(finish,finish,week,ctx)).toEqual([])
+    const end = {date:'2026-04-20',periodEndDate:'2026-04-21'}
+    expect(popTargets(finish,[finish[1]!,end],week,{...ctx,weekCloses:['2026-04-20','2026-04-21'],advanceDate:'2026-04-21'})).toEqual(['2026-04-21'])
+    expect(popTargets(start,[{...start[0]!,periodEndDate:'2026-04-09'},finish[1]!],week,ctx)).toEqual([])
+  })
+  it('时间遮蔽的周线只用披露桶键投影，不把平移日当周界', () => {
+    const week = { ...feed, timeframe:'1W' as const }
+    const ctx = {...week,weekCloses:['2026-07-05','2026-07-06'],advanceDate:'2026-07-06', labelOnly:true}
+    const old = daily('2026-06-27','2026-07-04')
+    expect(popTargets(old,old,week,ctx)).toEqual(['2026-07-04'])
+    expect(popTargets(old,old,week,{...ctx,labelOnly:false})).toEqual([])
+    // Correct console cursor, but a stale displayed weekly tail. Never paint
+    // the last visible week merely because the daily feed advanced.
+    expect(popTargets(old,old,week,{...ctx,weekCloses:['2026-07-13'],advanceDate:'2026-07-13'})).toEqual([])
+    expect(popTargets(old,[...old,...daily('2026-07-11')],week,{...ctx,weekCloses:['2026-07-12'],advanceDate:'2026-07-12'})).toEqual(['2026-07-11'])
+  })
+  it('没有周推进凭据、前缀错位、越界、回放或过期日期时不补播', () => {
+    const next = [...before,...daily(...closes)]
+    for (const row of [{weekCloses:undefined},{weekCloses:[]},{weekCloses:closes.slice(-1)},{advanceDate:closes[0]},
+      {trainingId:44},{readOnly:true},{standalone:true},{priceMirror:true},{replayView:true},{disposed:true},{restoring:true}]) {
+      expect(popTargets(before,next,feed,{...context,...row})).toEqual([])
+    }
+    expect(popTargets(before,[...daily('2026-04-12'),...next.slice(1)],feed,context)).toEqual([])
+    expect(popTargets(before,[...before,...daily(closes[1]!,closes[1]!)],feed,context)).toEqual([])
+    const extra = source(8,2500)
+    expect(popTargets(before,[...before,...extra],feed,{...context,weekCloses:extra.map(x=>x.date),advanceDate:extra.at(-1)!.date})).toEqual([])
+  })
 })

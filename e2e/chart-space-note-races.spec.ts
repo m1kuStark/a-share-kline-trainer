@@ -137,3 +137,38 @@ test('reports a current note save error and releases only its pin after retry', 
   expect(await page.evaluate(key => localStorage.getItem(key), first.key)).toBe('本笔重试成功')
   expect((await (await page.request.get(first.path)).json()).note).toBe('本笔重试成功')
 })
+
+test('C-NOTE saves to the same trade cannot overtake a pending write', async ({ page }) => {
+  test.setTimeout(60000)
+  const {first, openGroup, panel, input} = await prepare(page)
+  const held = await holdResponse(page, first.path, 'PUT', false)
+  const requests: string[] = []
+  page.on('request', r => { if (r.method() === 'PUT' && r.url().endsWith(first.path)) requests.push(r.postDataJSON().note) })
+  await openGroup()
+  await panel.getByRole('tab', { name: '笔记' }).click()
+  const save = panel.getByRole('button', {name:'保存笔记'})
+  try {
+    await input.fill('旧稿')
+    await save.click()
+    await held.pending
+    await input.clear()
+    await save.click()
+    await page.waitForTimeout(200)
+    expect(requests).toEqual(['旧稿'])
+  } finally { held.release() }
+  await expect.poll(() => requests).toEqual(['旧稿',''])
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), first.key)).toBe('')
+  expect((await (await page.request.get(first.path)).json()).note).toBe('')
+  await expect(page.locator('.trade-note-bubble')).toHaveCount(0)
+})
+
+test('C-NOTE bubble opens the noted trade and the badge returns to trade facts', async ({page}) => {
+  const {second, panel, input, openGroup} = await prepare(page)
+  expect((await page.request.put(second.path,{data:{note:'看第二笔'}})).ok()).toBe(true)
+  await page.reload()
+  await page.locator('.trade-note-bubble').click()
+  await expect(input).toHaveValue('看第二笔')
+  await openGroup()
+  await expect(panel.getByRole('tab',{name:'买卖数据'})).toHaveAttribute('aria-selected','true',{timeout:1500})
+  await expect(panel.locator('.details-facts')).toBeVisible()
+})

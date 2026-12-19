@@ -24,6 +24,7 @@ import {
   persistedFactsOf, snapshotEventsOf, snapshotIdOfRow, snapshotMarketDataOf, snapshotViewOf, type TrainingSnapshotMetaView,
 } from './snapshot-access.js'
 import { HttpError } from './http-error.js'
+import { weekStopAfter, type WeekCursor, type WeekStop } from './week.js'
 
 export { HttpError }
 
@@ -1236,6 +1237,7 @@ function isWeekendBridge(from: string, to: string): boolean {
 }
 
 export interface AdvanceOptions {
+  week?: WeekCursor
   /** 测试注入：捕获开始观测（status/current_date）后的等待点（生产不传），用于真实验证
    * "async 行情读取之后进入短事务重查状态/日期"的顺序。 */
   afterObserve?: () => Promise<void>
@@ -1248,7 +1250,7 @@ export async function advanceTraining(
   config: AppConfig,
   id: number,
   options: AdvanceOptions = {},
-): Promise<{ snapshot: TrainingSnapshot; settled: boolean; bar: AdvanceBar }> {
+): Promise<{ snapshot: TrainingSnapshot; settled: boolean; bar: AdvanceBar; weekStop?: WeekStop }> {
   const row = loadTrainingRow(database, id)
   if (row.status !== 'running') throw new HttpError(409, '训练已结束，无法推进')
   // DATA-HISTORY-BINDING：绑定快照的局只读创建时定格的历史行情——来源离线/换源/新数据都不影响；
@@ -1259,11 +1261,20 @@ export async function advanceTraining(
   const rules = trainingRulesOf(row)
   assertTradablePolicy(rules)
   const observation = { status: row.status, currentDate: row.current_date ?? row.start_date, currentPhase: row.current_phase }
+  if (options.week) {
+    const current = toMeta(row)
+    if (current.currentDate !== options.week.date || current.currentPhase !== options.week.phase ||
+        current.blindStep !== options.week.blindStep) {
+      throw new HttpError(409, '训练时点已改变，请刷新后重试', 'TRAIN_STATE_CHANGED')
+    }
+  }
   await options.afterObserve?.()
   const daily = historical ? historical.bars : await reader!.readBars(row.market as TdxMarket, row.code)
   const current = observation.currentDate
   const currentBar = daily.find(bar => bar.date === current)
-  const next = daily.find(bar => bar.date > current && bar.date <= row.planned_end)
+  const nextIndex = daily.findIndex(bar => bar.date > current)
+  const following = daily[nextIndex]
+  const next = following && following.date <= row.planned_end ? following : undefined
   // 权息缓存刷新是 async 只读扫描：留在短事务之外，事务内只做同步入账与提交。
   if (!historical && rules.corporateActionPolicy === 'cash-shares-v1') {
     await reader!.ensureCaches()
@@ -1295,6 +1306,7 @@ export async function advanceTraining(
       //    区间内停牌与数据缺口并存的可能，一律保守等待：保持 running，更新数据后可继续或提前结算。
       // 防未来说明：判定只使用日期元信息与日历，不读取推进日之后的任何价格数据。
       if (current < row.planned_end && !isWeekendBridge(current, row.planned_end)) {
+        if (options.week) throw new HttpError(409, '本局可用日线不足，无法确认周收盘，未结算', 'WEEK_GAP')
         const tail = daily.at(-1)?.date ?? null
         const detail = tail !== null && tail > row.planned_end
           ? `个股日线在 ${current} 之后、计划结束 ${row.planned_end} 之前无记录，但 ${tail} 起又有数据，无法区分长期停牌与区间数据缺口`
@@ -1302,6 +1314,8 @@ export async function advanceTraining(
         if (historical) throw new HttpError(409, `等待日线数据：本局行情快照不覆盖到期日，可选择「提前结算」或另开训练。刷新不会改变本局快照。${detail}`)
         throw new HttpError(409, `等待日线数据：${detail}；更新数据后可继续推进，也可提前结算`)
       }
+      // 周推进不能隐式结算，最后一次收盘仍允许交易。空格走原到期路径。
+      if (options.week) throw new HttpError(409, '已到本局末日，可单步结算', 'WEEK_END')
       // 到期结算：个股在到期日前没有更多可证明的交易日时，取最后推进日结算
       database.prepare(
         "UPDATE trainings SET status = 'settled', settle_date = ?, early_settle = 0 WHERE id = ?",
@@ -1332,16 +1346,23 @@ export async function advanceTraining(
     throw error
   }
   // 快照在提交之后读取（读事务与写事务分离，规则已校验有效）
-  return { snapshot: trainingSnapshot(database, id, config), ...outcome }
+  const snapshot = trainingSnapshot(database, id, config)
+  if (options.week && outcome.bar) {
+    const after = outcome.bar.date === current ? following : daily[nextIndex + 1]
+    const weekStop = weekStopAfter(snapshot.training.currentPhase, outcome.bar.date, after?.date, row.planned_end)
+    return { snapshot, ...outcome, weekStop }
+  }
+  return { snapshot, ...outcome }
 }
 
 export interface TradeInput {
   side?: string
   shares?: number
   weightPct?: number
-  reason?: string
   price?: number
   executionType?: 'market' | 'conditional'
+  /** Only a conditional fill may inherit an order's original instruction. */
+  reason?: string
   orderId?: number
 }
 
@@ -1353,7 +1374,8 @@ export async function tradeTraining(database: DatabaseSync, id: number, input: T
   const marketPrice = row.current_phase === 'open' ? row.current_open : row.current_close
   if (marketPrice === null || marketPrice === undefined) throw new HttpError(500, '训练缺少当前阶段成交价')
   const close = input.price ?? marketPrice
-  if (input.reason !== undefined && (typeof input.reason !== 'string' || input.reason.length > 500)) throw new HttpError(400, 'reason 必须是 500 字以内文本')
+  const reason = input.executionType === 'conditional' ? input.reason : undefined
+  if (reason !== undefined && (typeof reason !== 'string' || reason.length > 500)) throw new HttpError(400, 'reason 必须是 500 字以内文本')
   // 费用/T+1/费率/手数只读本局冻结快照（返修 F1：被认可的数值供实际计算），不读全局 settings 或常量
   const rules = trainingRulesOf(row)
   assertTradablePolicy(rules)
@@ -1385,7 +1407,7 @@ export async function tradeTraining(database: DatabaseSync, id: number, input: T
   database.prepare(`
     INSERT INTO trades (training_id, seq, trade_date, side, price, shares, amount, fee, cash_after, shares_after, cost_after, trade_phase, execution_type, reason, order_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, seqRow.seq, row.current_date ?? row.start_date, plan.side, plan.price, plan.shares, plan.amount, plan.fee, after.cash, after.shares, after.costTotal, row.current_phase, input.executionType ?? 'market', input.reason ?? null, input.orderId ?? null)
+  `).run(id, seqRow.seq, row.current_date ?? row.start_date, plan.side, plan.price, plan.shares, plan.amount, plan.fee, after.cash, after.shares, after.costTotal, row.current_phase, input.executionType ?? 'market', reason ?? null, input.orderId ?? null)
   database.prepare(`
     INSERT INTO equity_curve (training_id, date, equity) VALUES (?, ?, ?)
     ON CONFLICT(training_id, date) DO UPDATE SET equity = excluded.equity
@@ -1506,7 +1528,7 @@ export async function retrainTraining(database: DatabaseSync, config: AppConfig,
       fresh.clock_mode, fresh.orders_enabled, fresh.clock_mode === 'open_close' ? null : startBar.close, newId,
     )
     database.prepare('INSERT INTO equity_curve (training_id, date, equity) VALUES (?, ?, ?)').run(newId, fresh.start_date, fresh.initial_cash)
-    for (const table of ['drawings', 'trades', 'trade_notes', 'orders', 'equity_curve', 'position_events']) {
+    for (const table of ['history_folder_items', 'drawings', 'trades', 'trade_notes', 'orders', 'equity_curve', 'position_events']) {
       database.prepare(`DELETE FROM ${table} WHERE training_id = ?`).run(id)
     }
     database.prepare('DELETE FROM trainings WHERE id = ?').run(id)

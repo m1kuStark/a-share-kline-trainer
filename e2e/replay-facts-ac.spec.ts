@@ -94,9 +94,11 @@ test('AC producer journey: 隔离训练 API 的真实开收成交与挂撤快照
   }
   const initial = await page.request.get(base); expect(initial.ok()).toBe(true)
   await recorder.start('AC 真实接口', await capture(await initial.json()))
-  const market = async (reason: string) => {
-    const params = {side:'buy', shares:100, reason}, op = recorder.begin('training.trade',params)!
-    const trade = await post(`${base}/trade`, params); recorder.finish(op,'accepted',{plan:trade.plan},await capture(trade.snapshot)); return trade.snapshot as TrainingSnapshot
+  const market = async (legacyReason: string) => {
+    const params = {side:'buy', shares:100}, op = recorder.begin('training.trade',params)!
+    const trade = await post(`${base}/trade`, { ...params, reason: legacyReason })
+    expect(trade.snapshot.trades.at(-1).reason).toBeNull()
+    recorder.finish(op,'accepted',{plan:trade.plan},await capture(trade.snapshot)); return trade.snapshot as TrainingSnapshot
   }
   const opening = await market('真实开盘市价理由'); expect(opening.training.currentPhase).toBe('open')
   const params = {side:'buy',orderType:'limit',triggerPrice:0.01,shares:100,reason:'远离市价，观察撤单'}
@@ -109,8 +111,8 @@ test('AC producer journey: 隔离训练 API 的真实开收成交与挂撤快照
   const cancel = recorder.begin('training.order.cancel',{orderId:id})!, cancelled = await post(`${base}/orders/${id}/cancel`)
   recorder.finish(cancel,'accepted',{order:{id,side,orderType,shares,triggerPrice,expiresDate}},await capture(cancelled.snapshot))
   const file = recorder.getFile(); await post(`${base}/abandon`); await open(page,file)
-  const facts = page.getByRole('region',{name:'录像事实'}); await expect(facts).toContainText('真实开盘市价理由'); await expect(facts).toContainText('待触发'); await expect(facts).not.toContainText('真实收盘市价理由')
+  const facts = page.getByRole('region',{name:'录像事实'}); await expect(facts).toContainText('成交理由：未记录'); await expect(facts).not.toContainText('真实开盘市价理由'); await expect(facts).toContainText('待触发'); await expect(facts).not.toContainText('真实收盘市价理由')
   await page.locator('.replay-event-list').getByRole('button',{name:/挂条件单/}).click(); await expect(page.locator('.submission-reason')).toHaveText('提交理由：远离市价，观察撤单')
-  await page.locator('.replay-head h2').click(); await page.keyboard.press('PageDown'); await facts.getByLabel('查看成交').selectOption(String(closing.trades.at(-1)!.seq)); await expect(facts).toContainText('真实收盘市价理由'); await expect(facts).toContainText('已撤单')
+  await page.locator('.replay-head h2').click(); await page.keyboard.press('PageDown'); await facts.getByLabel('查看成交').selectOption(String(closing.trades.at(-1)!.seq)); await expect(facts).toContainText('成交理由：未记录'); await expect(facts).not.toContainText('真实收盘市价理由'); await expect(facts).toContainText('已撤单')
   await page.screenshot({path:evidencePath('ac-api-close.png')}); expect(api).toEqual([])
 })

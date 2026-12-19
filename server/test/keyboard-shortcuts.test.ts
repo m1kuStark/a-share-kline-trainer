@@ -59,3 +59,10 @@ describe('keyboard shortcut preferences', () => {
     }
   })
 })
+
+it('preserves a shortcut bound to F when adding the weekly action',()=>{
+  const {advanceWeek: prior, ...legacy}= DEFAULT_KEYBOARD_SHORTCUTS
+  expect(prior).toEqual([['KeyF']])
+  const existing={...legacy,buy:[['KeyF']]}
+  expect(loadKeyboardShortcuts({getItem:()=>JSON.stringify(existing)})).toMatchObject({advanceWeek:[],buy:[['KeyF']]})
+})

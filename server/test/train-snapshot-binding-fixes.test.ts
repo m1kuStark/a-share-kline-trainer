@@ -101,8 +101,13 @@ describe('DATA-HISTORY-BINDING 返修回归', () => {
         tier: '2Y', code: BENCH_CODE, start_date: BENCH_DATES[0], initial_cash: 1_000_000, adjust_mode: 'forward',
       })
       settleTraining(database, meta.id, config)
+      database.exec("PRAGMA foreign_keys=OFF; INSERT INTO history_folders(name) VALUES ('练习')")
+      database.prepare('INSERT INTO history_folder_items(folder_id,training_id) VALUES (1,?)').run(meta.id)
       source.setDataset(DATASET_B)
       const retrained = await retrainTraining(database, config, meta.id)
+      expect(database.prepare('SELECT * FROM history_folder_items').all()).toEqual([])
+      expect(database.prepare('SELECT name FROM history_folders').all()).toEqual([{ name: '练习' }])
+      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([])
       const view = snapshotView(retrained.training)
       expect(view).toMatchObject({ state: 'ok', rows: DATASET_B.bars.length, contentSha256: contentHashOf(DATASET_B) })
       expect((await trainingBars(database, config, retrained.training.id, '1D')).at(-1)?.close).toBe(90)

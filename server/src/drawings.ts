@@ -73,6 +73,8 @@ function validateDrawings(payload: unknown): Drawing[] {
     }
     if (drawing.groupId !== undefined && !isIdentifier(drawing.groupId)) invalid('invalid groupId')
     if (isRecord(drawing.extendData) && drawing.extendData.text !== undefined && typeof drawing.extendData.text !== 'string') invalid('annotation text must be a plain string')
+    if (drawing.name === 'textAnnotation' && isRecord(drawing.extendData) &&
+        drawing.extendData.collapsed !== undefined && typeof drawing.extendData.collapsed !== 'boolean') invalid('annotation collapsed must be boolean')
     if (drawing.styles !== undefined) validateJson(drawing.styles)
     if (drawing.extendData !== undefined) validateJson(drawing.extendData)
     if (drawing.priceBasis !== undefined) {

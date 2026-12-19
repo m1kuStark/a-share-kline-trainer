@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { migrateDatabase } from '../src/db.js'
-import { readTradeNote, writeTradeNote } from '../src/train/trade-notes.js'
+import { readTradeNote, writeTradeNote, readTradeNoteSeqs } from '../src/train/trade-notes.js'
 
 function fixture(): DatabaseSync {
   const database = new DatabaseSync(':memory:')
@@ -33,4 +33,25 @@ describe('trade notes', () => {
       expect(() => writeTradeNote(database, 1, 1, 'x'.repeat(4001))).toThrow('at most 4000')
     } finally { database.close() }
   })
+})
+
+it('C-NOTE lists only nonblank trade seqs for this training with no note payload', () => {
+  const db = fixture()
+  try {
+    db.exec("INSERT INTO trainings (tier, code, name, market, start_date, planned_end, status, initial_cash, created_at) SELECT tier, '000001', name, market, start_date, planned_end, status, initial_cash, created_at FROM trainings WHERE id=1")
+    const add = db.prepare("INSERT INTO trades (training_id, seq, trade_date, side, price, shares, amount, fee, cash_after, shares_after, cost_after) VALUES (?, ?, '2026-01-02', 'buy', 100, 100, 10000, 0, 990000, 100, 10000)")
+    add.run(1, 2); add.run(1, 3); add.run(2, 1)
+    writeTradeNote(db, 2, 1, 'another session')
+    writeTradeNote(db, 1, 3, ' \t\n　')
+    writeTradeNote(db, 1, 2, ' 第二笔 ')
+    expect(readTradeNoteSeqs(db, 1)).toEqual({ seqs: [2] })
+    writeTradeNote(db, 1, 1, '第一笔')
+    expect(readTradeNoteSeqs(db, 1)).toEqual({ seqs: [1, 2] })
+    writeTradeNote(db, 1, 1, '')
+    writeTradeNote(db, 1, 2, '  ')
+    expect(readTradeNoteSeqs(db, 1)).toEqual({ seqs: [] })
+    expect(readTradeNoteSeqs(db, 2)).toEqual({ seqs: [1] })
+    expect(() => readTradeNoteSeqs(db, 0)).toThrow('positive')
+    expect(() => readTradeNoteSeqs(db, 88)).toThrow('Training not found')
+  } finally { db.close() }
 })

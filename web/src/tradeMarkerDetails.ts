@@ -121,3 +121,44 @@ export function buildTradeFacts(trade: TradeView): TradeFact[] {
 export function buildListRow(trade: TradeView): string {
   return `${tradeDisplayDate(trade)} · #${trade.seq} · ${trade.shares.toLocaleString('zh-CN')}股 · ${money(trade.price)}`
 }
+
+// Serialize a trade's writes even when its floating editor is remounted.
+// A new request must not overtake an earlier write or its acknowledgement.
+const pendingNotes = new Map<number, Map<number, Promise<void>>>()
+
+export async function enqueueNoteSave(id: number, seq: number, save: () => Promise<void>) {
+  const pending = pendingNotes.get(id) ?? new Map<number, Promise<void>>()
+  pendingNotes.set(id, pending)
+  const last = pending.get(seq)
+  const next = last ? last.then(save, save) : save()
+  pending.set(seq, next)
+  try { await next }
+  finally {
+    if (pending.get(seq) === next) pending.delete(seq)
+    if (!pending.size) pendingNotes.delete(id)
+  }
+}
+
+export function pendingNoteSave(id: number, seq: number) {
+  return pendingNotes.get(id)?.get(seq)
+}
+
+/** One instance per training. A local false is an explicit clear, not a missing entry. */
+export function createTradeNoteIndex(trainingId: number | undefined, readOnly: boolean) {
+  return {
+    flags: new Map<number, boolean>(),
+    async load(fetchIndex: (id: number) => Promise<{ seqs: number[] }>) {
+      if (readOnly || trainingId === undefined) return
+      const pending = pendingNotes.get(trainingId)
+      if (pending) await Promise.allSettled(pending.values())
+      const { seqs } = await fetchIndex(trainingId)
+      for (const seq of seqs) if (!this.flags.has(seq)) this.flags.set(seq, true)
+    },
+    set(seq: number, note: string) {
+      if (!readOnly) this.flags.set(seq, !!note.trim())
+    },
+    noted(trades: readonly TradeView[]) {
+      return trades.find(trade => this.flags.get(trade.seq))?.seq
+    },
+  }
+}

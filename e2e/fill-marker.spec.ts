@@ -1,3 +1,4 @@
+import { readRecordingArtifact } from './recording-file'
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 import type { TradeView } from '../web/src/api'
@@ -39,8 +40,20 @@ async function outsideWick(page:Page, timestamp:number, trade:TradeView) {
     if (!bar) return false
     const host=document.querySelector('.chart-host')!.getBoundingClientRect(), rect=el.getBoundingClientRect()
     const p=h.pointToPixel(timestamp,side==='buy'?bar.low:bar.high)
-    const gap=side==='buy'?rect.top-host.top-p.y:p.y-(rect.bottom-host.top)
-    return Math.abs(rect.left+rect.width/2-host.left-p.x)<1 && gap>=6 && gap<=8
+    const pane = h.panes().find((item:any) => item.name === 'candle_pane')
+    const line = el.querySelector('line'), matrix = line?.getScreenCTM()
+    if (!line || !matrix) return false
+    const anchor = new DOMPoint(line.x1.baseVal.value, line.y1.baseVal.value).matrixTransform(matrix)
+    const end = new DOMPoint(line.x2.baseVal.value, line.y2.baseVal.value).matrixTransform(matrix)
+    const near = (x:number, y:number) => Math.abs(x - y) < .51
+    const onEdge = ((near(end.x, rect.left) || near(end.x, rect.right)) && end.y >= rect.top && end.y <= rect.bottom)
+      || ((near(end.y, rect.top) || near(end.y, rect.bottom)) && end.x >= rect.left && end.x <= rect.right)
+    return rect.height === 20 && rect.left >= host.left && rect.right <= host.left + h.viewportMetrics().width
+      && rect.top >= host.top + pane.top && rect.bottom <= host.top + pane.top + pane.height
+      && near(anchor.x, p.x + host.left) && near(anchor.y, p.y + host.top) && onEdge
+      && Math.hypot(anchor.x - end.x, anchor.y - end.y) >= 1
+      && getComputedStyle(line).strokeWidth === '1px' && getComputedStyle(line).strokeDasharray !== 'none'
+      && (rect.right < anchor.x || rect.left > anchor.x || (side === 'buy' ? rect.top > anchor.y : rect.bottom < anchor.y))
   },{timestamp,side:trade.side})
 }
 test('shows labeled markers outside confirmed wicks by default and opens details from the marker', async ({ page }) => {
@@ -93,6 +106,141 @@ test('shows labeled markers outside confirmed wicks by default and opens details
   expect(await page.evaluate(() => (window as any).__trainerChart.drawings())).toHaveLength(0)
 })
 
+test('1218 translucent B and S keep high contrast and distinct hover and keyboard rings', async ({ page }) => {
+  const id = await start(page)
+  for (const [path, data] of [['trade',{side:'buy',weightPct:10}],['next',{}],['trade',{side:'sell',shares:100}]] as const) {
+    expect((await page.request.post(`/api/trainings/${id}/${path}`, {data})).ok()).toBe(true)
+  }
+  await page.goto('/')
+  await expect(rail(page)).toHaveCount(2)
+  for (const theme of ['dark','light']) {
+    if (theme === 'light') await page.getByRole('button', { name: '切换到浅色主题' }).click()
+    await page.mouse.move(10, 10)
+    await page.screenshot({ path: evidencePath(`1218-badges-${theme}.png`) })
+    for (const badge of await rail(page).all()) {
+      const ink = await badge.evaluate((el, dark) => {
+        const style = getComputedStyle(el), line = el.querySelector('line')
+        const stroke = line && getComputedStyle(line)
+        const rgb = stroke?.stroke.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0]
+        const [lr, lg, lb] = rgb.map(c => c <= 10 ? c / 3294.6 : ((c / 255 + .055) / 1.055) ** 2.4)
+        const lum = .2126 * lr + .7152 * lg + .0722 * lb
+        const [r, g, b, alpha = 1] = style.backgroundColor.match(/[\d.]+/g)!.map(Number)
+        // A white chart is the worst background for white lettering on a translucent chip.
+        const linear = (value: number) => ((1 - alpha + alpha * value / 255 + .055) / 1.055) ** 2.4
+        const luminance = .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b)
+        return { alpha, contrast: 1.05 / (luminance + .05), color: style.color, opacity: style.opacity,
+          stroke: stroke?.strokeWidth, pattern: stroke?.strokeDasharray, height: line?.getTotalLength(),
+          lineContrast: dark ? (lum + .05) / .05 : 1.05 / (lum + .05) }
+      }, theme === 'dark')
+      expect(ink.alpha).toBeLessThan(1)
+      expect(ink.contrast).toBeGreaterThanOrEqual(4.5)
+      expect(ink).toMatchObject({ color: 'rgb(255, 255, 255)', opacity: '1', stroke: '1px' })
+      expect(ink.pattern).toMatch(/^[\d.]+px, [\d.]+px$/)
+      expect(ink.lineContrast).toBeGreaterThanOrEqual(4.5)
+      expect(ink.height).toBeGreaterThanOrEqual(4)
+      const background = () => badge.evaluate(el => getComputedStyle(el).backgroundColor)
+      const resting = await background()
+      await badge.hover()
+      expect(await background()).toBe(resting.replace(/^rgba/, 'rgb').replace(/, [\d.]+\)$/, ')'))
+      if (await badge.getAttribute('data-side') === 'buy') await page.screenshot({ path: evidencePath(`1218-hover-${theme}.png`) })
+      await page.mouse.move(10, 10)
+      await expect(page.locator('.trade-marker-details')).toHaveCount(0)
+      expect(await background()).toBe(resting)
+    }
+    const buy = rail(page).first()
+    const ring = () => buy.evaluate(el => getComputedStyle(el).boxShadow)
+    const idle = await ring()
+    await buy.hover()
+    await expect(page.locator('.trade-marker-details')).toBeVisible()
+    expect(await ring()).not.toBe(idle)
+    await page.mouse.move(10, 10)
+    await expect(page.locator('.trade-marker-details')).toHaveCount(0)
+    await rail(page).last().focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(buy).toBeFocused()
+    expect(await buy.evaluate(el => el.matches(':focus-visible') && !el.matches(':hover'))).toBe(true)
+    await expect(buy).toHaveCSS('background-color', 'rgb(145, 50, 21)')
+    expect(await ring()).not.toBe(idle)
+    await page.screenshot({ path: evidencePath(`1218-focus-${theme}.png`) })
+    await page.keyboard.press('Tab')
+    const sell = rail(page).last()
+    await expect(sell).toBeFocused()
+    expect(await sell.evaluate(el => el.matches(':focus-visible') && !el.matches(':hover'))).toBe(true)
+    await expect(sell).toHaveCSS('background-color', 'rgb(29, 79, 157)')
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('C-BADGE keeps both dashed leaders legible against the actual custom chart background', async ({ page }) => {
+  const id = await start(page)
+  for (const [path, data] of [['trade', { side: 'buy', shares: 200 }], ['next', {}], ['trade', { side: 'sell', shares: 100 }]] as const) {
+    expect((await page.request.post(`/api/trainings/${id}/${path}`, { data })).ok()).toBe(true)
+  }
+  // Seed the isolated browser's saved settings. Include the old dark buy / light sell
+  // strokes themselves, plus a midtone where neither fixed palette is safe.
+  await page.goto('/')
+  for (const [mode, background] of [['dark', '#ff966c'], ['light', '#245baa'], ['dark', '#757575']] as const) {
+    await page.evaluate(({ mode, background }) => {
+      localStorage.setItem('trainer_theme_state', JSON.stringify({
+        version: 1, presetId: 'classic-' + mode, overrides: { chart: { background } },
+      }))
+    }, { mode, background })
+    await page.reload()
+    const rgb = background.slice(1).match(/../g)!.map(hex => parseInt(hex, 16))
+    await expect(page.locator('.chart-host')).toHaveCSS('background-color', `rgb(${rgb.join(', ')})`)
+    await expect(rail(page)).toHaveCount(2)
+    for (const side of ['buy', 'sell']) {
+      const line = page.locator(`.trade-marker-badge[data-side="${side}"] line`)
+      await expect(line).toHaveCSS('stroke-width', '1px')
+      await expect(line).toHaveCSS('stroke-dasharray', '4px, 2px')
+      const stroke = await line.evaluate(el => getComputedStyle(el).stroke)
+      expect(stroke).toMatch(/^rgb\(/)
+      const luminance = (channels: number[]) => {
+        const [r, g, b] = channels.map(n => n <= 10 ? n / 3294.6 : ((n / 255 + .055) / 1.055) ** 2.4)
+        return .2126 * r + .7152 * g + .0722 * b
+      }
+      const a = luminance(rgb), b = luminance(stroke.match(/\d+/g)!.map(Number))
+      const contrast = (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
+      expect.soft(contrast, `${mode} ${side}: ${stroke} on ${background}`).toBeGreaterThanOrEqual(4.5)
+    }
+    await page.screenshot({ path: evidencePath(`1219-leaders-${background.slice(1)}.png`) })
+  }
+})
+
+test('1218 keeps a clickable badge connected to the wick at the bottom pane edge', async ({ page }) => {
+  const id = await start(page)
+  expect((await page.request.post(`/api/trainings/${id}/trade`, { data: { side: 'buy', shares: 100 } })).ok()).toBe(true)
+  await page.goto('/')
+  const badge = rail(page).first()
+  await expect(badge).toBeVisible()
+  const wick = () => page.evaluate(() => {
+    const chart = (window as any).__trainerChart, bar = chart.bars().at(-1)
+    const { x, y } = chart.pointToPixel(bar.timestamp, bar.low)
+    const host = document.querySelector('.chart-host')!.getBoundingClientRect()
+    const pane = chart.panes().find((item:any) => item.name === 'candle_pane')
+    return { x: host.x + x, y: host.y + y, bottom: host.y + pane.top + pane.height }
+  })
+  const startPoint = await wick()
+  await page.mouse.move(startPoint.x - 260, startPoint.y - 40)
+  await page.mouse.down({ button: 'middle' })
+  await page.mouse.move(startPoint.x - 260, startPoint.bottom - 49, { steps: 12 })
+  await page.mouse.up({ button: 'middle' })
+  await page.mouse.move(10, 10)
+  await expect.poll(async () => (await wick()).bottom - (await wick()).y).toBeLessThan(20)
+  const target = await wick()
+  expect(target.y).toBeLessThanOrEqual(target.bottom)
+  await expect(badge).toBeVisible()
+  const box = await badge.boundingBox()
+  expect(box!.y + box!.height).toBeLessThanOrEqual(target.bottom)
+  expect(box!.x + box!.width < target.x || box!.x > target.x).toBe(true)
+  const trade: TradeView = (await (await page.request.get('/api/trainings/'+id+'/bars?tf=1D')).json()).trades[0]
+  expect(await outsideWick(page, Date.parse(trade.date + 'T00:00:00Z'), trade)).toBe(true)
+  expect(await geometryConflicts(page)).toEqual([])
+  await page.screenshot({ path: evidencePath('1218-wick-edge.png') })
+  await badge.click()
+  await expect(page.getByRole('dialog', { name: '成交详情' })).toBeVisible()
+})
+
 test('replay paints only fills already present in the current frame', async ({ page }) => {
   test.setTimeout(120_000)
   const id = await start(page); await page.goto('/')
@@ -100,8 +248,26 @@ test('replay paints only fills already present in the current frame', async ({ p
   await expect(page.locator('.training-current-date')).toContainText('2025-01-03')
   await page.getByRole('button',{ name:'买入',exact:true }).click(); await expect(rail(page)).toHaveCount(1)
   const trade: TradeView = (await (await page.request.get(`/api/trainings/${id}/bars?tf=1D`)).json()).trades[0]
+  const secret = 'REPLAY_PRIVATE_NOTE_1219'
+  await rail(page).click()
+  await page.getByRole('tab',{ name:'笔记' }).click()
+  await page.getByLabel('本次交易笔记').fill(secret)
+  await page.getByRole('button',{ name:'保存笔记' }).click()
+  await expect(page.locator('.trade-note-bubble')).toHaveCount(1)
+  await page.keyboard.press('Escape')
   const done = page.waitForEvent('download'); await page.getByRole('button',{ name:'导出录制',exact:true }).click()
   const file = evidencePath('fill-recording.json.gz'); await (await done).saveAs(file)
+  expect(JSON.stringify(await readRecordingArtifact(file))).not.toContain(secret)
+  const noteReads: string[] = []
+  page.on('request', req => { if (/\/trade-note-seqs|\/trades\/\d+\/note/.test(req.url())) noteReads.push(req.url()) })
+  await page.evaluate(() => {
+    const get = Storage.prototype.getItem
+    ;(window as any).noteCacheReads = []
+    Storage.prototype.getItem = function (key) {
+      if (key.startsWith('trainer.trade-note.')) (window as any).noteCacheReads.push(key)
+      return get.call(this, key)
+    }
+  })
   await page.getByRole('button',{ name:'训练录像',exact:true }).click(); await page.getByLabel('导入录制',{exact:true}).setInputFiles(file)
   await expect(page.getByRole('button',{name:'关闭回放'})).toBeVisible()
   const firstDay = page.getByRole('button',{name:'回到第一天'})
@@ -112,9 +278,14 @@ test('replay paints only fills already present in the current frame', async ({ p
   await page.getByRole('button',{name:'跳到最后一天'}).click(); await expect(rail(page)).toHaveCount(1)
   const ts = Date.parse('2025-01-03T00:00:00Z')
   await expect.poll(() => outsideWick(page,ts,trade)).toBe(true)
+  await expect(page.locator('.trade-note-bubble')).toHaveCount(0)
   await rail(page).click(); const panel=page.locator('.trade-marker-details'); await panel.getByRole('tab',{name:'笔记'}).click(); await expect(panel.getByText(/只读回放/)).toBeVisible(); await expect(panel.locator('textarea')).toHaveCount(0)
   await page.getByRole('button',{name:'回到第一天'}).click(); await expect(rail(page)).toHaveCount(0)
   await expect.poll(() => outsideWick(page,ts,trade)).toBe(false)
+  await expect(page.locator('.trade-note-bubble')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText(secret)
+  expect(noteReads).toEqual([])
+  expect(await page.evaluate(() => (window as any).noteCacheReads)).toEqual([])
 })
 
 test('uses the adjusted chart price after a dividend on demand and keeps the raw fill price in details', async ({ page }) => {
@@ -138,4 +309,68 @@ test('uses the adjusted chart price after a dividend on demand and keeps the raw
   await layer.evaluate(el => { (el as HTMLElement).style.visibility = '' })
   const price = page.locator('.trade-marker-details .details-facts div', { hasText: '成交价' }).locator('dd')
   await expect(price).toHaveText(`${trade.price.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} 元`)
+})
+
+// Independent oracle: intersect the rendered hit targets with each visible high-low
+// segment and the middle half of each candle body, not the layout function's boxes.
+async function geometryConflicts(page: Page) {
+  return page.evaluate(() => {
+    const chart = (window as any).__trainerChart, host = document.querySelector('.chart-host')!.getBoundingClientRect()
+    const { bar, width, range } = chart.viewportMetrics()
+    const pane = chart.panes().find((p:any) => p.name === 'candle_pane')
+    const boxes = [...document.querySelectorAll('.trade-marker-badge,.trade-note-bubble')].map(el => el.getBoundingClientRect())
+    const issues: string[] = []
+    for (const [i, a] of boxes.entries()) {
+      if (a.left < host.left || a.right > host.left + width || a.top < host.top + pane.top
+        || a.bottom > host.top + pane.top + pane.height) issues.push('clipped ' + i)
+      for (const b of boxes.slice(i + 1)) {
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) issues.push('overlap ' + i)
+      }
+      for (const c of chart.bars().slice(range.from, range.to)) {
+        const p = (v:number) => chart.pointToPixel(c.timestamp, v)
+        const x = host.x + p(c.close).x
+        const hits = (r:number, high:number, low:number) => a.left < x + r && a.right > x - r
+          && a.top <= host.y + p(low).y && a.bottom >= host.y + p(high).y
+        if (hits(.5, c.high, c.low) || hits(bar * .25, Math.max(c.open,c.close), Math.min(c.open,c.close))) {
+          issues.push(i + ' x ' + c.date)
+        }
+      }
+    }
+    return issues
+  })
+}
+
+test('C-BADGE avoids visible candles and noted neighbours through real zoom changes', async ({ page }) => {
+  const id = await start(page)
+  for (let i = 0; i < 6; i++) {
+    if (i) expect((await page.request.post('/api/trainings/'+id+'/next')).ok()).toBe(true)
+    const data = { side: i % 3 === 2 ? 'sell' : 'buy', shares: 100 }
+    expect((await page.request.post('/api/trainings/'+id+'/trade', { data })).ok()).toBe(true)
+  }
+  // Leave disclosed bars on the right: zoom may pin the last candle directly
+  // to the axis, which intentionally clips badges narrower than half a chip.
+  for (let i = 0; i < 10; i++) expect((await page.request.post('/api/trainings/'+id+'/next')).ok()).toBe(true)
+  for (const seq of [2, 3, 6]) {
+    expect((await page.request.put('/api/trainings/'+id+'/trades/'+seq+'/note', { data: { note: '有笔记' } })).ok()).toBe(true)
+  }
+  await page.goto('/')
+  await expect(rail(page)).toHaveCount(6)
+  await page.locator('.chart-host').focus()
+  const count = () => page.evaluate(() => { const r = (window as any).__trainerChart.visibleRange(); return r.to - r.from })
+  for (const [key, presses] of [['ArrowDown', 4], ['ArrowUp', 10]] as const) {
+    const before = await count()
+    const started = performance.now()
+    for (let i = 0; i < presses; i++) await page.keyboard.press(key)
+    await expect.poll(count).not.toBe(before)
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+    const metrics = await page.evaluate(() => {
+      const h = (window as any).__trainerChart
+      return { ...h.viewportMetrics(), xs: h.bars().slice(-16, -10).map((bar:any) => h.pointToPixel(bar.timestamp,bar.close).x) }
+    })
+    console.log('1219 zoom', key, { presses, journeyMs: Math.round(performance.now() - started), ...metrics })
+    await expect(rail(page)).toHaveCount(6)
+    await page.screenshot({ path: evidencePath('1219-markers-' + key + '.png') })
+    expect.soft(await geometryConflicts(page)).toEqual([])
+    expect.soft(await page.locator('.trade-note-bubble').count()).toBe(3)
+  }
 })
