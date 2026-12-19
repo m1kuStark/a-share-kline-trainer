@@ -1,3 +1,4 @@
+import { confirmRandomRequest } from './training-flow'
 import { expect, test, type Page, type Locator, type Request } from '@playwright/test'
 import { evidencePath } from './runtime'
 import { clickLockedStudioEntry, closeStudio, openStudio, studioEntry, studioRegion } from './support/formula-studio'
@@ -69,7 +70,7 @@ test('训练与活动状态不明时不提供外部行情文件入口',async({pa
   await page.unroute('**/api/trainings/active')
   await closeStudio(page)
   const r = await page.request.post('/api/trainings/random', { data: { dimension: 'random_both', window_months: 3, initial_cash: 1_000_000 } })
-  expect(r.status()).toBe(201)
+  await confirmRandomRequest(page, r)
   await page.goto('/')
   // 训练进行中公式 IDE 被锁定：入口只留提示，工作台不挂载，外部行情文件入口（只对首页开放）也就不存在。
   await expect(studioEntry(page)).toHaveAttribute('aria-disabled', 'true')
@@ -120,7 +121,7 @@ test('另窗开训时无需鼠标或再次比较也撤销已显示的对照',asy
  const s=await library(page);await draft(s,'练习','X:C;');const p=await open(s);await choose(p,fake());await configure(p,'2025-01-02');await expect(p.getByRole('region',{name:'逐柱结果'})).toBeVisible();const r=await page.request.post('/api/trainings',{data:{code:'600519',tier:'1M',start_date:'2025-01-02',initial_cash:1_000_000}});expect(r.status()).toBe(201);await expect(s.getByLabel('导出文件',{exact:true})).toHaveCount(0,{timeout:4500});await expect(s.getByRole('region',{name:'逐柱结果'})).toHaveCount(0);await expect(s.getByRole('alert')).toContainText('训练进行中')
 })
 test('读文件期间在另窗开训不可提交迟到字节',async({page})=>{
- await page.addInitScript(()=>{const raw=File.prototype.arrayBuffer;File.prototype.arrayBuffer=async function(){if(this.name==='日线.txt'){(window as any).__compareReadHeld=true;await new Promise<void>(r=>{(window as any).__compareReadResume=r})}return raw.call(this)}});const s=await library(page),p=await open(s);await p.getByLabel('导出文件',{exact:true}).setInputFiles({name:'日线.txt',mimeType:'text/plain',buffer:fake()});await expect.poll(()=>page.evaluate(()=>(window as any).__compareReadHeld)).toBe(true);const r=await page.request.post('/api/trainings/random',{data:{dimension:'random_both',window_months:3,initial_cash:1_000_000}});expect(r.status()).toBe(201);await page.evaluate(()=>(window as any).__compareReadResume());await expect(s.getByRole('alert')).toContainText('训练进行中',{timeout:4500});await expect(s.getByLabel('原生证券代码')).toHaveCount(0)
+ await page.addInitScript(()=>{const raw=File.prototype.arrayBuffer;File.prototype.arrayBuffer=async function(){if(this.name==='日线.txt'){(window as any).__compareReadHeld=true;await new Promise<void>(r=>{(window as any).__compareReadResume=r})}return raw.call(this)}});const s=await library(page),p=await open(s);await p.getByLabel('导出文件',{exact:true}).setInputFiles({name:'日线.txt',mimeType:'text/plain',buffer:fake()});await expect.poll(()=>page.evaluate(()=>(window as any).__compareReadHeld)).toBe(true);const r=await page.request.post('/api/trainings/random',{data:{dimension:'random_both',window_months:3,initial_cash:1_000_000}});await confirmRandomRequest(page, r);await page.evaluate(()=>(window as any).__compareReadResume());await expect(s.getByRole('alert')).toContainText('训练进行中',{timeout:4500});await expect(s.getByLabel('原生证券代码')).toHaveCount(0)
 })
 test('活动状态请求一直挂起时自动到期撤销对照，不等返回或下一次点击',async({page})=>{
  const s=await library(page);await draft(s,'练习','X:C;');const p=await open(s);await choose(p,fake());await configure(p,'2025-01-02');await expect(p.getByRole('region',{name:'逐柱结果'})).toBeVisible();let seen!:()=>void,release!:()=>void;const observed=new Promise<void>(r=>seen=r),hold=new Promise<void>(r=>release=r);await page.route('**/api/trainings/active',async route=>{seen();await hold;await route.abort().catch(()=>{})});try{await observed;await expect(s.getByRole('alert')).toContainText('不能确认无活动训练',{timeout:5500});await expect(s.getByRole('region',{name:'逐柱结果'})).toHaveCount(0);await expect(s.getByLabel('导出文件',{exact:true})).toHaveCount(0)}finally{release();await page.unroute('**/api/trainings/active')}

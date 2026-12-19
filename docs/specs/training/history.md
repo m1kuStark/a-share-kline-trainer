@@ -11,7 +11,9 @@
 
 ## 历史列表
 
-- `GET /api/trainings/history`：只返回 `status='settled'` 的训练；abandoned 与 running 不出现。
+- `GET /api/trainings/history`：只返回 `status='settled'` 的训练，abandoned 与 running 不出现。
+- 列表在计数和分页前排除零成交的随机训练，包含 `random_stock`、`random_both`、`random_time` 和涨停起点，提前结算与自然到期一致。经典训练即使没有成交仍显示。有成交的随机训练照常列出。只影响 `total` 与 `items`，不删除事实、不改变按 ID 查询、成绩单或排行。
+- 待确认、重新随机及丢弃的候选不会产生训练记录。只有已成交的服务器随机选股训练结束才计入[冷却场次](rules.md)，放弃也计入冷却但不进列表。
 - `classification` 只描述**结算方式**：`complete`（到期结算）/`early-settled`（提前结算）；它不认证历史数据完整性——完整性由 `integrity` 表达。
 - 排序：`settle_date DESC, id DESC` 稳定排序；分页 `limit` 默认 20（正整数 1..100）、`offset` 默认 0（非负整数），非法返回 400；响应含 `total/items/limit/offset`。
 - 每行：id、代码/名称、tier、`rangeMode`（RANGE 训练如实标注 preset/latest/bars；旧五档训练为 tier，不并入五档）、classification、起止日期、初始资金、`finalEquity`、`returnRate`、成交笔数、`integrity`。

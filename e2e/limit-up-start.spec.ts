@@ -1,3 +1,4 @@
+import { confirmRandomCandidate } from './training-flow'
 // 涨停起点（2026-11-28 用户拍板）：随机模式的可选条件，不新增独立模式。
 // 覆盖：勾选后只替换起点，训练周期仍可选；创建载荷带 limitUpStart 与用户选择的
 // window_months；训练页常驻「涨停起点」徽标、元信息保留标签；取消勾选恢复起始日。
@@ -59,6 +60,8 @@ test('limit-up start keeps the period controls and uses the selected window', as
   await page.getByRole('button', { name: '开始训练' }).click()
   const creationResponse = await creation
   expect(creationResponse.status()).toBe(201)
+  expect((await creationResponse.json()).training.random.dimension).toBe('random_time')
+  await expect(page.getByTestId('random-candidate')).toHaveCount(0)
   const body = creationResponse.request().postDataJSON() as Record<string, unknown>
   expect(body).toMatchObject({ dimension: 'random_time', code: STOCK_CODE, limitUpStart: true, window_months: 6 })
   expect(body).not.toHaveProperty('window_bars')
@@ -87,4 +90,23 @@ test('unchecking restores the start date and keeps the period controls', async (
   await page.getByLabel('涨停起点（从涨停日收盘开始）').uncheck()
   await expect(page.getByText('训练周期', { exact: true })).toBeVisible()
   await expect(page.getByText('起始日', { exact: true })).toBeVisible()
+})
+
+test('服务器选股的涨停起点先确认，预览不含涨停日', async ({ page }) => {
+  await openLauncher(page)
+  await page.getByRole('tab', { name: '随机模式' }).click()
+  await page.getByLabel('涨停起点（从涨停日收盘开始）').check()
+  const draft = page.waitForResponse('**/api/trainings/random')
+  const preview = page.waitForResponse('**/api/trainings/random/*/bars')
+  await page.getByRole('button', { name: '开始训练', exact: true }).click()
+  const { pending } = await (await draft).json()
+  expect(pending).toMatchObject({ limitUpStart: true, tierLabel: '3个月' })
+  await expect(page.getByTestId('random-candidate')).toContainText('涨停起点')
+  const { bars } = await (await preview).json()
+  expect(bars.length).toBeGreaterThanOrEqual(200)
+  expect(bars.at(-1).date < pending.startDate).toBe(true)
+  await confirmRandomCandidate(page)
+  await expect(page.locator('.random-mode-badge').filter({ hasText: '涨停起点' })).toBeVisible()
+  const { training } = await (await page.request.get('/api/trainings/active')).json()
+  expect(training).toMatchObject({ code: null, startDate: pending.startDate, limitUpStart: true })
 })

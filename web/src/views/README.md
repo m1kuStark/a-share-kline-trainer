@@ -4,6 +4,7 @@
 
 | 修改范围 | 需要理解的接线 |
 |---|---|
+| 随机训练开局 | [Launcher](./Launcher.vue) 按响应分流。`pending` 交给 [App](../App.vue) 显示 [待确认页](./PendingTraining.vue)，只读图表仅取草稿日线。重抽保留参数，确认成功或 `random_time` 直接创建后才刷新 active、交接录像和新手引导。冷却场数在[训练默认设置](../components/TrainingSettings.vue)保存。 |
 | 周期与刷新 | `loadVersion` 拒绝过期响应；动态历史传入图表后再由 `dataVersion` 守卫。刷新按训练边界读取，回到最新只调用图表 resetView。 |
 | 交易与推进 | 成功响应立即同步账户和 chartCostPrice，再加载行情；后续 GET 失败也不能让清仓成本线残留。历史成交仍使用 chartPrice。 |
 | 日期与布局 | 图表 `viewportDates` 返回可见末根/载入末根；日K日期与周/月周期明确区分。当前训练日常驻，次要信息浮层不挤动图表；顶部控件 Space 保留原生操作。 |

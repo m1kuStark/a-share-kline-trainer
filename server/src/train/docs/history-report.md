@@ -6,10 +6,11 @@ M4-HISTORY-01 交付：训练真实结算（提前/到期）后，提供历史�
 |---|---|
 | API 参数/错误契约 | [api.ts](../../api.ts)：`GET /api/trainings/history`、`GET /api/trainings/:id/report` |
 | 列表/报告事实口径 | [history-report.ts](../history-report.ts)：`historyList`、`historyReport`、`settledFact` |
-| 回归 | [history-report.test.ts](../../../test/history-report.test.ts)（23 项：分类/稳定排序/分页/冻结手算/损坏行隔离/no-future oracle） |
+| 回归 | [history-report.test.ts](../../../test/history-report.test.ts)（分类/稳定排序/分页/冻结手算/损坏行隔离/no-future oracle） |
 
 ## 事实口径（冻结）
 
+- `historyList` 的计数与分页共用条件，随机模式须存在至少一条 `trades` 成交。零成交经典训练保留，按 ID 的 `historyReport` 和排行不使用此条件。候选草稿没有训练记录。
 - **结算方式 vs 数据完整性**：`classification`（complete/early-settled）只描述结算方式；`integrity` 才描述该行事实是否可认证。两者互不冒充。
 - **finalEquity** 唯一取 `equity_curve` 中 `date === settle_date` 的持久点；不从末笔 `cash_after`、最新价格或今日规则重算。缺失/非有限、`settle_date` 缺失、`initial_cash` 非正有限 → `integrity=unavailable`，`finalEquity/returnRate=null` 并给中文原因，不以 0/前一日代补。
 - **一行损坏不影响其他行**：坏 `rules_json` 与 `legacy-raw-unverified` 行在列表中仅标不可用（保留基本标识与原因）；报告侧分别 409 `TRAIN_RULES_UNREADABLE` / `LEGACY_RAW_ACCOUNTING_UNVERIFIED`。合法新 raw（`adjust_mode=raw` 且规则 `cash-shares-v1`）不受否定。

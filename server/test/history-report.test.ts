@@ -171,6 +171,33 @@ describe('HISTORY-list GET /api/trainings/history', () => {
     })
   })
 
+  it('随机零成交在分页前剔除，保留按 ID 读取的事实与报告，经典零成交照列', async () => {
+    await withApp(async ({ app, database }) => {
+      const classic = insertTraining(database)
+      const ids = [classic]
+      for (const mode of ['random_stock', 'random_both', 'random_time']) {
+        for (const early_settle of [0, 1]) {
+          const id = insertTraining(database, { early_settle, tier: 'RANGE', range: {
+            mode: 'random', start: '2026-08-03', end: '2026-08-28', count: 20,
+          } })
+          database.prepare('UPDATE trainings SET random_mode=?, limit_up_start=1 WHERE id=?').run(mode, id)
+          insertEquity(database, id, '2026-08-28', 100000)
+          expect((await app.inject({ url: `/api/trainings/${id}/report` })).json()).toMatchObject({ tradeCount: 0 })
+          if (early_settle) {
+            insertTrade(database, id, 1, '2026-08-04', 'buy', 10, 100, 1000, 0, 99000)
+            ids.unshift(id)
+          }
+        }
+      }
+      const before = dumpDatabase(database)
+      for (const [offset, id] of ids.entries()) {
+        const result = await app.inject({ url: `/api/trainings/history?limit=1&offset=${offset}` })
+        expect(result.json()).toMatchObject({ total: ids.length, items: [{ id, tradeCount: id === classic ? 0 : 1 }] })
+      }
+      expect(dumpDatabase(database)).toBe(before)
+    })
+  })
+
   it('稳定排序 settle_date DESC、id DESC：同结算日按 id 降序，早结算日在前', async () => {
     await withApp(async ({ app, database }) => {
       const early = insertTraining(database, { settle_date: '2026-08-20' })

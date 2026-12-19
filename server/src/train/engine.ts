@@ -455,6 +455,12 @@ export async function industrySnapshot(config: AppConfig, code: string): Promise
   return entry ? { id: entry.id, name: entry.name, sha256: catalog.catalog.sha256 } : null
 }
 
+export function assertNoRunningTraining(database: DatabaseSync): void {
+  if (database.prepare("SELECT 1 FROM trainings WHERE status = 'running' LIMIT 1").get()) {
+    throw new HttpError(409, '已有进行中的训练，请先结算或放弃', 'TRAINING_ACTIVE')
+  }
+}
+
 // 并发与原子性边界（GPT-WAKE-02）：所有异步读取都已完成，从这里到 COMMIT 是同步段。
 // BEGIN IMMEDIATE 先取写锁，同步重查"单活动训练"后再落库；训练行与初始权益同事务，
 // 任一失败整体回滚，不留孤儿训练行。旧tier与范围模式路径共用。
@@ -463,8 +469,7 @@ export async function industrySnapshot(config: AppConfig, code: string): Promise
 export function commitTrainingCreation(database: DatabaseSync, row: TrainingCreationRow): number {
   database.exec('BEGIN IMMEDIATE')
   try {
-    const active = database.prepare("SELECT id FROM trainings WHERE status = 'running'").get()
-    if (active) throw new HttpError(409, '已有进行中的训练，请先结算或放弃')
+    assertNoRunningTraining(database)
     // TRAIN-FEE-01：费率默认与资金/复权同口径——三键任一损坏即 409 零写，禁止静默回退内建常量。
     const feeFields = readFeeDefaultsFields(database)
     const feeCorruptKeys: string[] = []
@@ -905,14 +910,22 @@ async function buildTrainingSeries(database: DatabaseSync, config: AppConfig, id
       events = await reader.readActions(row.market as TdxMarket, row.code)
     }
   }
-  const upto = daily.filter(bar => row.current_phase === 'open' ? bar.date < current : bar.date <= current)
-  const adjusted = row.adjust_mode === 'forward' ? applyForwardAdjustment(upto, events, current) : upto
   // Supply a period's observed final day only after the phase cutoff. Do not add a
   // constituent-to-group information to a time-hidden chart.
   const hiddenTime = row.status === 'running' && (row.random_mode === 'random_time' || row.random_mode === 'random_both')
   if (hiddenTime && !hasTrainingDateOffset(row.random_time_offset_days)) throw new HttpError(409, '训练时间遮蔽不可用，无法读取行情')
   const publishedLabelOnly = hiddenTime || (row.status === 'running' && row.blind === 1)
-  return aggregateBars(adjusted, timeframe, !publishedLabelOnly)
+  return visibleTrainingBars(daily, events, current, row.current_phase === 'open', row.adjust_mode === 'forward' ? current : null, timeframe, !publishedLabelOnly)
+}
+
+/** 训练与候选共用。先截断，候选用截断后的末日作复权基准，排除起始日权息。 */
+export function visibleTrainingBars(
+  daily: DayBar[], events: AdjustmentEvent[], current: string, exclusive: boolean,
+  forwardBase: string | null | undefined, timeframe: Timeframe, includePeriodEnd = false,
+): KlineBar[] {
+  const upto = daily.filter(bar => exclusive ? bar.date < current : bar.date <= current)
+  const adjusted = forwardBase === null ? upto : applyForwardAdjustment(upto, events, forwardBase)
+  return aggregateBars(adjusted, timeframe, includePeriodEnd)
 }
 
 export function trainingLoadBars(warmup = MA_WARMUP_BARS): number {

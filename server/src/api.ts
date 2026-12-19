@@ -287,6 +287,7 @@ export async function registerApi(
     const changes = new Set([
       'POST /api/setup/save-choice', 'PUT /api/settings/tdx-path',
       'POST /api/trainings', 'POST /api/trainings/random', 'POST /api/trainings/:id/retrain',
+      'POST /api/trainings/random/:draftId/reroll', 'POST /api/trainings/random/:draftId/confirm',
     ])
     let busy = false
     app.addHook('onRoute', route => {

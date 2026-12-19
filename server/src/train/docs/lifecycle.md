@@ -19,6 +19,22 @@ V1 页面不启用盲测；引擎仍接受 blind 并保留遮蔽逻辑供存量�
 
 训练结束后推进和交易返回 409。查询已结束训练不重开记录，更新行情也不延长原 plannedEnd。当前多条业务 SQL 并未统一包在命令事务中；文档不把一次命令描述为已具备完整原子提交。
 
+## 随机候选与确认
+
+[随机服务](../random-mode.ts)按 Fastify 实例保存内存草稿。以下相对路径均在 `/api/trainings/random` 下。
+
+| 请求 | 结果 |
+|---|---|
+| POST 根路径 | 指定股票的 `random_time` 直接创建并返回 201 `{ training }`。另两维度含涨停起点返回 201 `{ pending }`，没有训练行、初始权益或持久行情快照。 |
+| GET `/:draftId/bars` | `{ bars, hasMore }`。与训练共用 `visibleTrainingBars`，严格截断到 `date < startDate`，按截断后末根前复权，再聚合为日线，默认最多 1040 根。 |
+| POST `/:draftId/reroll` | 200 `{ pending }`。保留草稿 ID、设置、逐股核实过的股票池与本轮已抽集合。当前可用股票都抽过才整轮放回。 |
+| POST `/:draftId/confirm` | 201 `{ training }`。沿用展示候选的选窗、原始日线、权息与来源版本，成功后立即消费草稿。响应经 `maskedMetaOf` 处理一次。 |
+| DELETE `/:draftId` | 200 `{ discarded: true }`，丢弃草稿。 |
+
+`pending` 提供 `draftId/dimension/code/name/market/marketLabel/board/boardLabel/industryName/startDate/plannedEnd/tierLabel/limitUpStart/notices`。仅候选展示真实信息，确认后的训练沿用运行中遮蔽和显式揭示。草稿自抽取或上次成功重抽起有效 30 分钟，服务重启、过期、已消费、被丢弃或行情目录已切换时返回 404 `RANDOM_DRAFT_NOT_FOUND`。重抽期间并发操作返回 409 `RANDOM_DRAFT_BUSY`。存在进行中训练时抽取、读候选行情与确认返回 409 `TRAINING_ACTIVE`，最终创建仍由 `commitTrainingCreation` 在写锁内复核。
+
+[抽取逻辑](../random-selection.ts)只对可行股票应用当前冷却场数。异步加载后在 `BEGIN IMMEDIATE` 内复核选择并删除超限的最早记录，选股结果已改变时返回 409 `RANDOM_POOL_CHANGED`。两种放回提示均写入 `notices`。自然到期、提前结算和放弃由 [SQLite 迁移](../../db.ts) 中的状态触发器统一记账，只有 `running` 转入终态且有成交的服务器随机选股局才更新 `random_session_counter` 和 `random_stock_cooldowns`。同一 SQL 语句失败一起回滚，不追溯旧终态。
+
 ## 训练范围预览与创建复核（TRAIN-02 第一片）
 
 `previewTrainingRange` 以 Asia/Shanghai 当前完整数据日期作为 today（当日 15:00 前视为未完整，回退前一日），对目标股票日线与权息基准做单次字节读取：剔除未完整日线、计算 `sourceFingerprint`（SHA-256，覆盖完整日线与权息事件）、并用 [RANGE-01 纯规划器](../range.ts)生成请求/实际起止、根数与 notes。预览只返回元信息，不含任何OHLC、收益或账户结果；预览有效期 10 分钟（`RANGE_PREVIEW_TTL_MS`），`previewId` 存进程内存。
@@ -31,7 +47,7 @@ V1 页面不启用盲测；引擎仍接受 blind 并保留遮蔽逻辑供存量�
 
 数据库迁移沿 [db.ts](../../db.ts) `addColumnIfMissing` 兼容增列，不重建表、不清理旧训练；旧行默认 `range_version=0`/`range_mode='tier'`，其余范围列为 NULL。
 
-创建的并发与原子性（GPT-WAKE-02 修复）：`commitTrainingCreation` 在全部异步读取完成后以 `BEGIN IMMEDIATE` 取写锁，同步段内重查"单活动训练"再落库，训练行与初始权益同事务提交，任一失败整体回滚。旧tier与范围模式路径共用该边界；在此之前的提前校验只做请求形状检查，不做 running 判定。
+创建的并发与原子性（GPT-WAKE-02 修复）：`commitTrainingCreation` 在全部异步读取完成后以 `BEGIN IMMEDIATE` 取写锁，同步段内重查"单活动训练"再落库，训练行与初始权益同事务提交，任一失败整体回滚。旧tier与范围模式路径共用该边界；随机抽取也会提前检查 running，提交边界仍独立复核。
 
 ## 数据尾与结算缺口
 

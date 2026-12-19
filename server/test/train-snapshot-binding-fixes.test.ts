@@ -14,7 +14,7 @@ import { retainTrainingSnapshot } from '../src/data/history/binding.js'
 import {
   createTraining, retrainTraining, settleTraining, trainingBars, trainingSnapshot,
 } from '../src/train/engine.js'
-import { createRandomTraining } from '../src/train/random-mode.js'
+import { createConfirmedRandomTraining } from './confirmed-random.js'
 import {
   BENCH_CODE, BENCH_DATES, DATASET_A, DATASET_B, benchConfig, contentHashOf, createBenchSource,
   memoryDatabase, registerBenchSource, weekdayDates, type BenchDataset,
@@ -74,7 +74,7 @@ describe('DATA-HISTORY-BINDING 返修回归', () => {
     const database = memoryDatabase()
     const config = benchConfig()
     try {
-      const meta = await createRandomTraining(database, config, {
+      const meta = await createConfirmedRandomTraining(database, config, {
         dimension: 'random_time', code: BENCH_CODE, window_months: 1,
         initial_cash: 1_000_000, adjust_mode: 'forward', random: () => 0,
       })

@@ -1,3 +1,4 @@
+import { createConfirmedRandomTraining } from './confirmed-random.js'
 import { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerApi } from '../src/api.js'
 import { migrateDatabase } from '../src/db.js'
+import { auditTrainingSnapshotBindings } from '../src/data/history/binding.js'
 import type { AppConfig } from '../src/config.js'
 
 // M7-01 随机训练模式·服务端核心。合成 TDX 夹具，不通真实网络、不碰 8787/8791。
@@ -200,16 +202,27 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+async function confirmPoolDraw(app: Fixture['app'], payload: Record<string, unknown>) {
+  const response = await app.inject({ method: 'POST', url: '/api/trainings/random', payload })
+  expect(response.statusCode, response.body).toBe(201)
+  expect(response.json()).not.toHaveProperty('training')
+  const { pending } = response.json()
+  expect(pending).toMatchObject({ dimension: payload.dimension, draftId: expect.any(String) })
+  return app.inject({ method: 'POST', url: `/api/trainings/random/${pending.draftId}/confirm` })
+}
+
+async function buy(app: Fixture['app'], id: number) {
+  const response = await app.inject({ method: 'POST', url: `/api/trainings/${id}/trade`, payload: { side: 'buy', weightPct: 50 } })
+  expect(response.statusCode, response.body).toBe(200)
+}
+
 describe('POST /api/trainings/random creation', () => {
   it('creates a random_stock training from a valid date window and hides code and name while running', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
       const pool = contractRangePool('2025-06-02', '2025-09-30')
       expect(pool.sort()).toEqual(['000002', '600001']) // 夹具自证：池恰为两只长历史股票
-      const response = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_stock', start_date: '2025-06-02', end_date: '2025-09-30' },
-      })
+      const response = await confirmPoolDraw(app, { dimension: 'random_stock', start_date: '2025-06-02', end_date: '2025-09-30' })
       expect(response.statusCode).toBe(201)
       const training = response.json().training
       expect(training.code).toBeNull()
@@ -277,10 +290,7 @@ describe('POST /api/trainings/random creation', () => {
   it('creates a random_both training hiding both stock identity and time', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const response = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_both', window_bars: 10 },
-      })
+      const response = await confirmPoolDraw(app, { dimension: 'random_both', window_bars: 10 })
       expect(response.statusCode).toBe(201)
       const training = response.json().training
       expect(training.code).toBeNull()
@@ -379,8 +389,7 @@ describe('RF-04 random window by classic tier months (window_months)', () => {
   it('picks window_months start deterministically from the injectable rng across the feasible set', async () => {
     await withFixture(async ({ database, config }) => {
       vi.setSystemTime(FIXED_NOW)
-      const { createRandomTraining } = await import('../src/train/random-mode.js')
-      const first = await createRandomTraining(database, config, {
+      const first = await createConfirmedRandomTraining(database, config, {
         dimension: 'random_time', code: '600001', window_months: 3, random: () => 0,
       })
       expect(first.code).toBe('600001')
@@ -389,7 +398,7 @@ describe('RF-04 random window by classic tier months (window_months)', () => {
       expect(firstRow.start_date).toBe(starts[0]) // rng=0 → 首个可行起点（预热边界之后首个完整跨度起点）
       expect(contractMonthWindow(LONG_DATES, firstRow.start_date, 3).length).toBe(firstRow.range_bar_count)
       await database.prepare('UPDATE trainings SET status = ?').run('settled')
-      const tail = await createRandomTraining(database, config, {
+      const tail = await createConfirmedRandomTraining(database, config, {
         dimension: 'random_time', code: '600001', window_months: 3, random: () => 0.999999,
       })
       expect(tail.code).toBe('600001')
@@ -408,10 +417,7 @@ describe('RF-04 random window by classic tier months (window_months)', () => {
   it('creates a random_both training with window_months picking from stocks that fit the span', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const response = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_both', window_months: 1 },
-      })
+      const response = await confirmPoolDraw(app, { dimension: 'random_both', window_months: 1 })
       expect(response.statusCode).toBe(201)
       const training = response.json().training
       expect(training.code).toBeNull()
@@ -531,10 +537,7 @@ describe('RF2-01 random stock by classic tier months (window_months)', () => {
   it('creates a random_stock tier training whose window is the most recent 3 natural months anchored at data end', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const response = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_stock', window_months: 3 },
-      })
+      const response = await confirmPoolDraw(app, { dimension: 'random_stock', window_months: 3 })
       expect(response.statusCode).toBe(201)
       const training = response.json().training
       expect(training.random).toEqual({ dimension: 'random_stock', hideStock: true, hideTime: false, remainingBars: expect.any(Number) })
@@ -563,9 +566,8 @@ describe('RF2-01 random stock by classic tier months (window_months)', () => {
   it('picks the tier pool stock deterministically from the injectable rng', async () => {
     await withFixture(async ({ database, config }) => {
       vi.setSystemTime(FIXED_NOW)
-      const { createRandomTraining } = await import('../src/train/random-mode.js')
       // 档位池按目录代码排序为 [000002, 600001]（均止于锚点）：rng=0 取首位、rng=0.9 取末位
-      const first = await createRandomTraining(database, config, {
+      const first = await createConfirmedRandomTraining(database, config, {
         dimension: 'random_stock', window_months: 3, random: () => 0,
       })
       expect(first.code).toBeNull()
@@ -576,7 +578,7 @@ describe('RF2-01 random stock by classic tier months (window_months)', () => {
       expect(firstRow.start_date).toBe(expected.start)
       expect(firstRow.planned_end).toBe(expected.window[expected.window.length - 1])
       await database.prepare('UPDATE trainings SET status = ?').run('settled')
-      const tail = await createRandomTraining(database, config, {
+      const tail = await createConfirmedRandomTraining(database, config, {
         dimension: 'random_stock', window_months: 3, random: () => 0.9,
       })
       expect(tail.code).toBeNull()
@@ -592,10 +594,7 @@ describe('RF2-01 random stock by classic tier months (window_months)', () => {
   it('settles a random_stock tier training into range rankings under its exact window key', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const created = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_stock', window_months: 1 },
-      })
+      const created = await confirmPoolDraw(app, { dimension: 'random_stock', window_months: 1 })
       expect(created.statusCode).toBe(201)
       const row = singleTraining(database)
       await app.inject({ method: 'POST', url: `/api/trainings/${row.id}/settle` })
@@ -660,10 +659,7 @@ describe('RF3-01 random stock tier with user start date (window_months + start_d
   it('creates a random_stock tier training whose window spans 3 natural months from the user start date', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const response = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_stock', window_months: 3, start_date: '2025-03-03' },
-      })
+      const response = await confirmPoolDraw(app, { dimension: 'random_stock', window_months: 3, start_date: '2025-03-03' })
       expect(response.statusCode).toBe(201)
       const training = response.json().training
       expect(training.random).toEqual({ dimension: 'random_stock', hideStock: true, hideTime: false, remainingBars: expect.any(Number) })
@@ -690,10 +686,7 @@ describe('RF3-01 random stock tier with user start date (window_months + start_d
   it('keeps the RF2-01 data-end anchor default when start_date is absent', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const response = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_stock', window_months: 3 },
-      })
+      const response = await confirmPoolDraw(app, { dimension: 'random_stock', window_months: 3 })
       expect(response.statusCode).toBe(201)
       const row = singleTraining(database)
       // 默认行为向后兼容：锚点＝数据末日回退 3 自然月（RF2-01 口径原样）
@@ -735,10 +728,7 @@ describe('random session hiding while running', () => {
   it('keeps every running random session response free of stock code and name substrings via deep walk', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const created = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_both', window_bars: 12, orders_enabled: true },
-      })
+      const created = await confirmPoolDraw(app, { dimension: 'random_both', window_bars: 12, orders_enabled: true })
       expect(created.statusCode).toBe(201)
       const row = singleTraining(database)
       const realCode = row.code
@@ -887,10 +877,7 @@ describe('RF-05 remaining bars, on-demand reveal, date no-leak and random tag', 
       expect(active.json().training.random.remainingBars).toBe(8)
       // random_stock 同样携带（时间未隐藏，前端不消费该字段也不得报错）
       await database.prepare('UPDATE trainings SET status = ?').run('settled')
-      const stockMode = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_stock', start_date: '2025-06-02', end_date: '2025-09-30' },
-      })
+      const stockMode = await confirmPoolDraw(app, { dimension: 'random_stock', start_date: '2025-06-02', end_date: '2025-09-30' })
       expect(stockMode.statusCode).toBe(201)
       const stockRow = trainingRows(database).at(-1) as TrainingDbRow
       expect(stockMode.json().training.random.remainingBars).toBe(stockRow.range_bar_count - 1)
@@ -900,10 +887,7 @@ describe('RF-05 remaining bars, on-demand reveal, date no-leak and random tag', 
   it('reveals real identity on demand for running random sessions while other endpoints stay masked', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const created = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_both', window_bars: 10 },
-      })
+      const created = await confirmPoolDraw(app, { dimension: 'random_both', window_bars: 10 })
       expect(created.statusCode).toBe(201)
       const row = singleTraining(database)
       // 揭示端点返回真实身份与真实日期区间（确认弹窗后的显式动作）
@@ -944,10 +928,7 @@ describe('RF-05 remaining bars, on-demand reveal, date no-leak and random tag', 
   it('keeps every running hideTime response free of unshifted real market dates via deep walk', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const created = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_both', window_bars: 12, orders_enabled: true },
-      })
+      const created = await confirmPoolDraw(app, { dimension: 'random_both', window_bars: 12, orders_enabled: true })
       expect(created.statusCode).toBe(201)
       const row = singleTraining(database)
       const offset = row.random_time_offset_days as number
@@ -1002,6 +983,7 @@ describe('RF-05 remaining bars, on-demand reveal, date no-leak and random tag', 
       })
       expect(created.statusCode).toBe(201)
       const row = singleTraining(database)
+      await buy(app, row.id)
       await app.inject({ method: 'POST', url: `/api/trainings/${row.id}/settle` })
       // 范围排行：随机训练行携带 rangeMode='random'（前端据此打「随机模式」tag）
       const rankings = await app.inject({ method: 'GET', url: '/api/rankings?view=range' })
@@ -1025,16 +1007,14 @@ describe('random session reveal and classic compatibility', () => {
   it('reveals real stock and dates after settle and abandon and in history endpoints', async () => {
     await withFixture(async ({ app, database }) => {
       vi.setSystemTime(FIXED_NOW)
-      const created = await app.inject({
-        method: 'POST', url: '/api/trainings/random',
-        payload: { dimension: 'random_both', window_bars: 10 },
-      })
+      const created = await confirmPoolDraw(app, { dimension: 'random_both', window_bars: 10 })
       expect(created.statusCode).toBe(201)
       const row = singleTraining(database)
       const id = row.id
       // 运行中历史端点 409（既有防未来守卫，同时构成“运行中不返回”约束）
       const historyWhileRunning = await app.inject({ method: 'GET', url: '/api/trainings/history' })
       expect(historyWhileRunning.statusCode).toBe(409)
+      await buy(app, id)
       const settled = await app.inject({ method: 'POST', url: `/api/trainings/${id}/settle` })
       expect(settled.statusCode).toBe(200)
       const settleBody = settled.json()
@@ -1071,9 +1051,8 @@ describe('random session reveal and classic compatibility', () => {
   it('abandon 返回完整快照：random_both 下 meta 与成交同属真实日，不再混入平移日', async () => {
     await withFixture(async ({ app, database, config }) => {
       vi.setSystemTime(FIXED_NOW)
-      const { createRandomTraining } = await import('../src/train/random-mode.js')
       // rng 恒 0.9：偏移正负号位是 rng() < 0.5，故偏移恒为正（1..3650 天），两套日历必然错开
-      const created = await createRandomTraining(database, config, {
+      const created = await createConfirmedRandomTraining(database, config, {
         dimension: 'random_both', window_bars: 10, random: () => 0.9,
       })
       const row = singleTraining(database)
@@ -1139,9 +1118,8 @@ describe('random selection determinism and input validation', () => {
   it('derives every random decision from the injectable rng deterministically', async () => {
     await withFixture(async ({ database: firstDb, config: firstConfig }) => {
       vi.setSystemTime(FIXED_NOW)
-      const { createRandomTraining } = await import('../src/train/random-mode.js')
       // random_stock：池按目录代码排序为 [000002, 600001]，rng=0 取首位、rng=0.9 取末位
-      const firstStock = await createRandomTraining(firstDb, firstConfig, {
+      const firstStock = await createConfirmedRandomTraining(firstDb, firstConfig, {
         dimension: 'random_stock', start_date: '2025-06-02', end_date: '2025-09-30', random: () => 0,
       })
       expect(firstStock.code).toBeNull()
@@ -1149,7 +1127,7 @@ describe('random selection determinism and input validation', () => {
       expect(firstRow.code).toBe('000002')
       expect(firstRow.random_time_offset_days).toBeNull()
       await withFixture(async ({ database: secondDb, config: secondConfig }) => {
-        const secondStock = await createRandomTraining(secondDb, secondConfig, {
+        const secondStock = await createConfirmedRandomTraining(secondDb, secondConfig, {
           dimension: 'random_stock', start_date: '2025-06-02', end_date: '2025-09-30', random: () => 0,
         })
         expect(secondStock.code).toBeNull()
@@ -1160,7 +1138,7 @@ describe('random selection determinism and input validation', () => {
       })
       // 先结束首局（单活动训练约束），再验证 rng=0.9 取池末位
       await firstDb.prepare('UPDATE trainings SET status = ?').run('settled')
-      const highRoll = await createRandomTraining(firstDb, firstConfig, {
+      const highRoll = await createConfirmedRandomTraining(firstDb, firstConfig, {
         dimension: 'random_stock', start_date: '2025-06-02', end_date: '2025-09-30', random: () => 0.9,
       })
       expect(highRoll.code).toBeNull()
@@ -1168,7 +1146,7 @@ describe('random selection determinism and input validation', () => {
       expect(highRow.code).toBe('600001')
       // random_time：rng=0 → 起点恰为第 201 根（含 200 根预热）；rng≈1 → 最后一个可行起点
       await firstDb.prepare('UPDATE trainings SET status = ?').run('settled')
-      const zeroWindow = await createRandomTraining(firstDb, firstConfig, {
+      const zeroWindow = await createConfirmedRandomTraining(firstDb, firstConfig, {
         dimension: 'random_time', code: '600001', window_bars: 10, random: () => 0,
       })
       expect(zeroWindow.code).toBe('600001')
@@ -1176,7 +1154,7 @@ describe('random selection determinism and input validation', () => {
       expect(zeroRow.start_date).toBe(LONG_DATES[200])
       expect(zeroRow.planned_end).toBe(LONG_DATES[209])
       await firstDb.prepare('UPDATE trainings SET status = ? WHERE id = ?').run('settled', zeroRow.id)
-      const tailWindow = await createRandomTraining(firstDb, firstConfig, {
+      const tailWindow = await createConfirmedRandomTraining(firstDb, firstConfig, {
         dimension: 'random_time', code: '600001', window_bars: 10, random: () => 0.999999,
       })
       const tailRow = trainingRows(firstDb).at(-1) as TrainingDbRow
@@ -1241,5 +1219,153 @@ describe('random selection determinism and input validation', () => {
     expect(iso).toBe('created 2025-03-10T08:00:00.000Z and 2026-10-05T07:01:00.000Z')
     const negative = shiftDateSubstrings('尾日 2025-12-31', -400)
     expect(negative).toBe(`尾日 ${addDays('2025-12-31', -400)}`)
+  })
+})
+
+describe('随机选股候选、确认与冷却', () => {
+  const random = '/api/trainings/random'
+  const input = { dimension: 'random_both', window_bars: 80, initial_cash: 480000, adjust_mode: 'raw', clock_mode: 'open_close', orders_enabled: true }
+  const counter = (db: DatabaseSync) => db.prepare('SELECT sessions FROM random_session_counter').get()?.sessions
+  const cooldown = (db: DatabaseSync) => db.prepare('SELECT code, last_session FROM random_stock_cooldowns ORDER BY last_session').all()
+
+  it('候选只读，换股不重复，抽空整轮放回，确认同一份配置与选窗且只能消费一次', async () => {
+    await withFixture(async ({ app, database, config, root }) => {
+      const response = await app.inject({ method: 'POST', url: random, payload: input })
+      expect(response.statusCode).toBe(201)
+      const { pending } = response.json()
+      expect(pending).toMatchObject({ dimension: 'random_both', name: expect.any(String), code: expect.any(String),
+        boardLabel: '主板', marketLabel: expect.stringMatching(/沪市|深市/), limitUpStart: false, notices: [], tierLabel: expect.stringMatching(/自定义根数.*80/) })
+      const base = `${random}/${pending.draftId}`
+      expect((await app.inject({ url: '/api/trainings/active' })).json()).toEqual({ training: null })
+      const next = (await app.inject({ method: 'POST', url: base + '/reroll' })).json().pending
+      expect(next.draftId).toBe(pending.draftId)
+      expect([pending.code, next.code].sort()).toEqual(['000002', '600001'])
+      expect(next.notices).toEqual([])
+      const last = (await app.inject({ method: 'POST', url: base + '/reroll' })).json().pending
+      expect(last.notices.join('')).toMatch(/本轮.*放回/)
+      expect(trainingCount(database)).toBe(0)
+      expect(auditTrainingSnapshotBindings(database, config).snapshotRows).toBe(0)
+      expect(cooldown(database)).toEqual([])
+      expect((await app.inject({ url: '/api/trainings/history' })).json()).toMatchObject({ total: 0, items: [] })
+      const bars = (await app.inject({ url: base + '/bars' })).json()
+      expect(bars.bars.map((bar: { date: string }) => bar.date)).toEqual(LONG_DATES.filter(d => d < last.startDate))
+      expect(bars.hasMore).toBe(false)
+      // 同股同日切换到价格不同的 B 源，确认仍绑定展示 A 的日线与原始窗口。
+      const dayFile = join(root, 'vipdoc', last.market, 'lday', `${last.market}${last.code}.day`)
+      await writeFile(dayFile, Buffer.concat(LONG_DATES.map(date => dayRecord(Number(date.replaceAll('-', '')), 88, 88))))
+      expect((await app.inject({ url: base + '/bars' })).json()).toEqual(bars)
+      const confirmations = await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url: base + '/confirm' })))
+      expect(confirmations.filter(r => r.statusCode === 201)).toHaveLength(1)
+      expect(confirmations.find(r => r.statusCode === 201)!.json().training).toMatchObject({
+        code: null, name: null, random: { hideStock: true, hideTime: true }, ordersEnabled: true, currentPhase: 'open',
+      })
+      const stored = singleTraining(database)
+      expect(stored).toMatchObject({ code: last.code, name: last.name, start_date: last.startDate, planned_end: last.plannedEnd,
+        initial_cash: 480000, adjust_mode: 'raw', clock_mode: 'open_close', orders_enabled: 1, range_bar_count: 80 })
+      const chart = (await app.inject({ url: `/api/trainings/${stored.id}/bars` })).json().bars
+      expect(chart.at(-1).close).toBe(bars.bars.at(-1).close)
+      expect(auditTrainingSnapshotBindings(database, config)).toMatchObject({ snapshotRows: 1, ok: 1 })
+      expect((await app.inject({ url: base + '/bars' })).statusCode).toBe(404)
+      expect((await app.inject({ method: 'POST', url: random, payload: input })).json().code).toBe('TRAINING_ACTIVE')
+    })
+  })
+
+  it('另一局抢先开局时拒绝确认，丢弃、超时和单股整轮放回均不留训练', async () => {
+    await withFixture(async ({ app, database }) => {
+      vi.setSystemTime(FIXED_NOW)
+      const draft = async () => (await app.inject({ method: 'POST', url: random, payload: input })).json().pending
+      const first = await draft()
+      expect(first).toBeDefined()
+      const base = `${random}/${first.draftId}`
+      const again = (await app.inject({ method: 'POST', url: base + '/reroll' })).json().pending
+      expect(again.code).toBe(first.code)
+      expect(again.notices.join('')).toMatch(/1 只.*放回/)
+      const expired = await draft()
+      vi.setSystemTime(new Date(FIXED_NOW.getTime() + 31 * 60000))
+      expect((await app.inject({ url: `${random}/${expired.draftId}/bars` })).json()).toMatchObject({ code: 'RANDOM_DRAFT_NOT_FOUND', error: expect.stringContaining('过期') })
+      const activeDraft = await draft()
+      const path = `${random}/${activeDraft.draftId}`
+      const direct = await app.inject({ method: 'POST', url: random, payload: { dimension: 'random_time', code: '600001', window_bars: 2 } })
+      expect(direct.json().training.id).toBe(1)
+      const blocked = await app.inject({ method: 'POST', url: path + '/confirm' })
+      expect(blocked.statusCode).toBe(409)
+      expect(blocked.json().code).toBe('TRAINING_ACTIVE')
+      expect((await app.inject({ method: 'DELETE', url: path })).statusCode).toBe(200)
+      expect((await app.inject({ method: 'POST', url: path + '/reroll' })).statusCode).toBe(404)
+      expect(trainingCount(database)).toBe(1)
+      expect(counter(database)).toBe(0)
+    }, [STOCKS[0]])
+  })
+
+  it('仅有成交的选股终态计数；无成交、随机时间和经典不消耗；先逐股验窗再按最早场次放回', async () => {
+    // 第三股目录覆盖和根数达标，却只有一根落在指定区间，不得计入 C。
+    const gap = { ...STOCKS[2], dates: LONG_DATES.filter(date => date <= '2025-06-02' || date >= '2025-07-01') }
+    await withFixture(async ({ app, database }) => {
+      const range = { dimension: 'random_stock', start_date: '2025-06-02', end_date: '2025-06-03' }
+      const draw = async (payload: Record<string, unknown> = range) => {
+        const response = await app.inject({ method: 'POST', url: random, payload })
+        expect(response.statusCode, response.body).toBe(201)
+        expect(response.json().pending).toBeDefined()
+        return response.json().pending
+      }
+      async function finish(id: number, action: string, trade = true) {
+        const url = `/api/trainings/${id}/${action}`
+        if (trade) await buy(app, id)
+        if (action === 'next') expect((await app.inject({ method: 'POST', url })).json().settled).toBe(false)
+        expect((await app.inject({ method: 'POST', url })).statusCode).toBe(200)
+        expect((await app.inject({ method: 'POST', url })).statusCode).toBe(409)
+      }
+      const start = async (draft: { draftId: string }) => (await app.inject({ method: 'POST', url: `${random}/${draft.draftId}/confirm` })).json().training.id
+      const a = await draw()
+      expect(a.tierLabel).toContain('自定义范围')
+      await finish(await start(a), 'next')
+      expect(counter(database)).toBe(1)
+      expect(cooldown(database)).toEqual([{ code: a.code, last_session: 1 }])
+      migrateDatabase(database)
+      const b = await draw()
+      expect([a.code, b.code].sort()).toEqual(['000002', '600001'])
+      const empty = await start(b)
+      await finish(empty, 'settle', false)
+      const zeroNatural = await start(await draw())
+      await finish(zeroNatural, 'next', false)
+      const history = (await app.inject({ url: '/api/trainings/history' })).json()
+      expect(history).toMatchObject({ total: 1, items: [{ code: a.code, tradeCount: 1 }] })
+      for (const id of [empty, zeroNatural]) expect((await app.inject({ url: `/api/trainings/${id}/report` })).statusCode).toBe(200)
+      for (const [url, payload] of [
+        [random, { dimension: 'random_time', code: a.code, window_bars: 2 }],
+        ['/api/trainings', { tier: '1M', code: a.code, start_date: range.start_date }],
+      ] as const) {
+        const direct = (await app.inject({ method: 'POST', url, payload })).json().training
+        expect(direct.code).toBe(a.code)
+        await finish(direct.id, 'settle')
+      }
+      expect(counter(database)).toBe(1)
+      expect(cooldown(database)).toEqual([{ code: a.code, last_session: 1 }])
+      const both = await draw({ dimension: 'random_both', window_bars: 310 })
+      expect(both.code).toBe(b.code)
+      await finish(await start(both), 'abandon')
+      expect(counter(database)).toBe(2)
+      const earliest = await draw()
+      expect(earliest.code).toBe(a.code)
+      expect(earliest.notices.join('')).toMatch(/冷却.*放回/)
+      expect(cooldown(database)).toEqual([{ code: b.code, last_session: 2 }])
+      await finish(await start(earliest), 'settle')
+      expect(counter(database)).toBe(3)
+      const defaults = { feesEnabled: false, tPlusOne: true, initialCash: 1000000, adjustMode: 'forward', commissionRate: 0.00025, minimumCommission: 5, stampDutyRate: 0.0005 }
+      const setN = async (randomCooldownSessions: number) => {
+        expect((await app.inject({ method: 'PUT', url: '/api/settings/training', payload: { ...defaults, randomCooldownSessions } })).statusCode).toBe(200)
+      }
+      await setN(1)
+      const available = await draw()
+      expect(available).toMatchObject({ code: b.code, notices: [] })
+      await setN(0)
+      const unlocked = (await app.inject({ method: 'POST', url: `${random}/${available.draftId}/reroll` })).json().pending
+      expect(unlocked).toMatchObject({ code: a.code, notices: [] })
+      expect(cooldown(database)).toHaveLength(2)
+      await setN(10)
+      const restored = await draw()
+      expect(restored.code).toBe(b.code)
+      expect(restored.notices.join('')).toContain('放回')
+    }, [STOCKS[0], STOCKS[1], gap])
   })
 })

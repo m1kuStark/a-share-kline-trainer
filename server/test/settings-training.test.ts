@@ -238,6 +238,54 @@ describe('M5-DEFAULTS：四字段训练默认设置（control-handoff-20260928-5
   })
 })
 
+describe('随机冷却场数', () => {
+  it('缺省 10，完整八字段才可更新，旧请求保留已保存值', async () => {
+    const fixture = await createApp()
+    const { app, database } = fixture
+    const url = '/api/settings/training'
+    const two = { feesEnabled: false, tPlusOne: true }
+    const four = { ...two, initialCash: 500000, adjustMode: 'raw' }
+    const seven = { ...four, commissionRate: 0.0001, minimumCommission: 0, stampDutyRate: 0.0005 }
+    try {
+      expect((await app.inject({ url })).json().randomCooldownSessions).toBe(10)
+      for (const randomCooldownSessions of [0, 1000, 7]) {
+        const response = await app.inject({ method: 'PUT', url, payload: { ...seven, randomCooldownSessions } })
+        expect(response.statusCode).toBe(200)
+        expect(response.json()).toMatchObject({ ...seven, randomCooldownSessions })
+      }
+      for (const payload of [two, four, seven]) {
+        const response = await app.inject({ method: 'PUT', url, payload })
+        expect(response.statusCode).toBe(200)
+        expect(response.json().randomCooldownSessions).toBe(7)
+      }
+      const before = settingsRows(database)
+      for (const bad of ['2', 1.5, -1, 1001, null, true, NaN, Infinity]) {
+        const response = await app.inject({ method: 'PUT', url, payload: { ...seven, feesEnabled: true, randomCooldownSessions: bad } })
+        expect(response.statusCode).toBe(400)
+        expect(settingsRows(database)).toEqual(before)
+      }
+      for (const payload of [two, four, { ...four, commissionRate: 0, minimumCommission: 0 }]) {
+        expect((await app.inject({ method: 'PUT', url, payload: { ...payload, randomCooldownSessions: 1 } })).statusCode).toBe(400)
+      }
+      database.exec(`CREATE TRIGGER reject_cooldown BEFORE UPDATE OF value ON settings
+        WHEN NEW.key='training_random_cooldown_sessions' BEGIN SELECT RAISE(ABORT, 'rollback'); END`)
+      expect((await app.inject({ method: 'PUT', url, payload: { ...seven, feesEnabled: true, randomCooldownSessions: 6 } })).statusCode).toBe(500)
+      expect(settingsRows(database)).toEqual(before)
+      database.exec('DROP TRIGGER reject_cooldown')
+      for (const bad of ['oops', '', '1.5', '-1', '1001']) {
+        database.prepare("UPDATE settings SET value=? WHERE key='training_random_cooldown_sessions'").run(bad)
+        const get = await app.inject({ url })
+        expect(get.statusCode).toBe(409)
+        expect(get.json()).toMatchObject({ code: 'TRAINING_DEFAULTS_UNREADABLE', error: expect.stringMatching(/冷却.*保存/) })
+        expect((await app.inject({ method: 'PUT', url, payload: two })).json()).not.toHaveProperty('randomCooldownSessions')
+      }
+      const repaired = await app.inject({ method: 'PUT', url, payload: { ...seven, randomCooldownSessions: 12 } })
+      expect(repaired.json().randomCooldownSessions).toBe(12)
+      expect((await app.inject({ url })).json().randomCooldownSessions).toBe(12)
+    } finally { await closeApp(fixture) }
+  })
+})
+
 describe('M5-DEFAULTS 返修 F2/F3（control-handoff-20260928-51）', () => {
   it('F2 旧两布尔 PUT 响应不伪造损坏新键：损坏字段整体缺席于响应', async () => {
     const context = await createApp()

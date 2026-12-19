@@ -1,4 +1,6 @@
-// M7-01 随机训练模式·服务端核心（docs/verification/2026-10/M7-01/design.md §2 为契约）。
+// 随机训练契约见 docs/specs/training/rules.md。random_stock / random_both（含涨停起点）
+// 只返回真实 pending，重抽沿用草稿、排除本轮已抽股票。逐股验窗后应用有成交场次冷却。
+// 确认才定格行情、创建训练并遮蔽；random_time 直接创建，不参与冷却。草稿无交易权限。
 // 三种维度：random_stock（用户起止日期＋服务器随机选股）/ random_time（用户股票＋服务器
 // 随机时间窗）/ random_both（全随机）。随机决定全部经可注入 rng；股票池按
 // 窗口需求（含 200 根指标预热）过滤，池空 422 RANDOM_STOCK_UNIVERSE_EMPTY、无可行起点
@@ -36,6 +38,10 @@
 // 窗末＝起始交易日＋N 自然月；无 start_date 时维持数据末日锚点默认（向后兼容）；
 // end_date+window_months 仍 400；random_time/random_both 带 start_date 仍 400（口径已正确）。
 
+import { randomUUID } from 'node:crypto'
+import { drawFromPool } from './random-selection.js'
+import { readCreationDefaultsFields, DEFAULT_INITIAL_CASH } from '../settings/creation-defaults.js'
+import { trainingDefaultsUnreadableError } from '../settings/training.js'
 import type { FastifyInstance } from 'fastify'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AppConfig } from '../config.js'
@@ -47,7 +53,7 @@ import type { MarketDataReader, ReaderCatalogEntry } from '../data/reader.js'
 import { releaseUnusedSnapshot, retainTrainingSnapshot } from '../data/history/binding.js'
 import {
   HttpError, MA_WARMUP_BARS, RANGE_TIER_SENTINEL, TIER_MONTHS, addMonths, commitTrainingCreation, industrySnapshot, marketReader,
-  rangeFingerprint, shanghaiCompleteDataDate, toMeta,
+  rangeFingerprint, shanghaiCompleteDataDate, toMeta, assertNoRunningTraining, trainingLoadBars, visibleTrainingBars,
   type RandomDimension, type TrainingCreationRow, type TrainingMeta, type TrainingRow,
 } from './engine.js'
 import { snapshotViewOf, type TrainingSnapshotMetaView } from './snapshot-access.js'
@@ -257,7 +263,7 @@ export interface CreateRandomTrainingInput {
   tier?: unknown
   range?: unknown
   previewId?: unknown
-  /** 涨停起点模式：随机模式下的可选条件，true＝起点为随机涨停日 E 的下一交易日 S 收盘；训练时长按用户选择的训练周期 */
+  /** 涨停起点模式：随机模式下的可选条件，true＝起点为随机涨停日 E 收盘；训练时长按用户选择的训练周期 */
   limitUpStart?: unknown
   /** 可注入随机源（缺省 Math.random）；全部随机决定只经此函数 */
   random?: () => number
@@ -275,6 +281,8 @@ interface PickedWindow {
   sourceEvents: AdjustmentEvent[]
   fingerprint: string
   notes: string[]
+  industry: TrainingCreationRow['industry']
+  sourceVersion: string | null
 }
 
 function universeEmpty(message: string): HttpError {
@@ -303,14 +311,17 @@ function windowMonthsNotFit(available: number, months: number): HttpError {
  * （窗末日期不超出数据末日，杜绝截断残窗）、且窗口至少 2 个交易日。addMonths 对起点
  * 单调不减，故窗末一旦越过数据末日即可提前终止。
  */
-function monthWindowStarts(bars: DayBar[], months: number): number[] {
+function monthWindowStarts(bars: DayBar[], months: number, firstOnly = false): number[] {
   if (bars.length === 0) return []
   const lastDate = bars[bars.length - 1].date
   const starts: number[] = []
   for (let i = MA_WARMUP_BARS; i < bars.length - 1; i++) {
     const windowEnd = addMonths(bars[i].date, months)
     if (windowEnd > lastDate) break
-    if (bars[i + 1].date <= windowEnd) starts.push(i)
+    if (bars[i + 1].date <= windowEnd) {
+      starts.push(i)
+      if (firstOnly) break
+    }
   }
   return starts
 }
@@ -335,110 +346,67 @@ function isLimitUpExcludedName(name: string): boolean {
   return /ST/i.test(name) || name.includes('退')
 }
 
-/**
- * 涨停起点随机选窗（用户 2026-11-28 拍板：随机模式的可选条件，不新增独立模式）。
- * 三种随机维度复用各自选股入口：random_time 固定用户股票，另外两种服务器选股；涨停口径按
- * 股票代码所属板块（主板 10%、创业板 2020-08-24 后 20%、科创板 20%）。事件取最近 5 年、
- * E 收盘封板，起点为 E 收盘；E 的下一交易日仅作可交易性校验。起点确定后按用户选择的训练周期
- * （自然月档或自定义根数）截取完整窗口，不设固定根数上限，也不截短残窗。
- */
-async function pickLimitUpWindow(
-  reader: MarketDataReader,
-  dimension: RandomDimension,
-  codeInput: unknown,
-  windowMonths: number | null,
-  windowBars: number | null,
-  rng: () => number,
-  now: Date,
-): Promise<PickedWindow> {
-  const cutoff = shanghaiCompleteDataDate(now)
-  const fromDate = addMonths(cutoff, -60)
-  const stocks = await reader.readCatalog()
-  let pool: Array<ReaderCatalogEntry & { market: TdxMarket }>
-  if (dimension === 'random_time') {
-    if (typeof codeInput !== 'string' || codeInput.trim() === '') {
-      throw new HttpError(400, 'random_time 必须提供 code')
-    }
-    let parsed: ReturnType<typeof parseTdxSymbol>
-    try {
-      parsed = parseTdxSymbol(codeInput)
-    } catch (error) {
-      throw new HttpError(400, error instanceof Error ? error.message : 'Invalid symbol')
-    }
-    const stock = stocks.find(item => item.market === parsed.market && item.code === parsed.code)
-    if (!stock) throw new HttpError(400, `代码 ${parsed.code} 不在 A 股目录中`)
-    pool = [stock]
-  } else {
-    if (codeInput !== undefined) throw new HttpError(400, `${dimension} 不接受 code（股票由服务器随机选取）`)
-    pool = stocks as Array<ReaderCatalogEntry & { market: TdxMarket }>
-  }
-  const eligible = pool.filter(stock =>
-    stock.market !== 'bj'
-    && boardOf(stock.code) !== 'bse'
-    && boardOf(stock.code) !== 'other'
-    && !isLimitUpExcludedName(stock.name))
-  if (eligible.length === 0) {
-    throw limitUpPoolEmpty('本地数据中没有可用于涨停起点训练的股票（已排除北交所、ST/*ST 与退市整理股票），请先补充本地数据')
-  }
-  const remaining = [...eligible]
-  let attempts = 0
-  while (remaining.length > 0 && attempts < 400) {
-    attempts += 1
-    const index = Math.floor(rng() * remaining.length)
-    const candidate = remaining.splice(index, 1)[0] as ReaderCatalogEntry & { market: TdxMarket }
-    const rawBars = await reader.readBars(candidate.market, candidate.code)
-    const bars = rawBars.filter(bar => bar.date <= cutoff)
-    const events = await reader.readActions(candidate.market, candidate.code)
-    const found = findLimitUpEvents(candidate.code, bars, events, { fromDate, minHistory: LIMIT_UP_MIN_HISTORY })
-    if (found.length === 0) continue
-    const lastDate = bars[bars.length - 1]?.date ?? ''
-    const windows: Array<{ event: (typeof found)[number]; window: DayBar[] }> = []
-    for (const event of found) {
-      if (windowBars !== null) {
-        const end = event.startIndex + windowBars
-        if (end > bars.length) continue
-        const window = bars.slice(event.startIndex, end)
-        if (window.length >= 2) windows.push({ event, window })
-        continue
-      }
-      const months = windowMonths ?? 3
-      const endDate = addMonths(event.startDate, months)
-      if (lastDate === '' || endDate > lastDate) continue
-      let endIndex = event.startIndex
-      while (endIndex + 1 < bars.length && bars[endIndex + 1].date <= endDate) endIndex += 1
-      const window = bars.slice(event.startIndex, endIndex + 1)
-      if (window.length >= 2) windows.push({ event, window })
-    }
-    if (windows.length === 0) continue
-    const chosen = windows[Math.floor(rng() * windows.length)] as (typeof windows)[number]
-    const durationNote = windowBars !== null ? `${windowBars} 根 K 线` : `${windowMonths ?? 3} 个自然月`
-    return {
-      market: candidate.market,
-      code: candidate.code,
-      name: candidate.name,
-      window: chosen.window,
-      sourceBars: rawBars,
-      sourceEvents: events,
-      fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
-      notes: [
-        `涨停起点模式：从涨停日 ${chosen.event.eventDate} 收盘开始（次一交易日 ${chosen.event.nextDate} 收盘通过可交易性校验），训练周期 ${durationNote}`,
-        `涨停口径：收盘封板且涨幅限制 ${chosen.event.limitPct}%${chosen.event.oneWord ? '（一字板）' : ''}；起点为涨停日 E 收盘；次一交易日 S 非收盘封板、非停牌、非权息日；事件范围最近 5 年（${fromDate} 起）`,
-      ],
-    }
-  }
-  throw limitUpPoolEmpty(`最近 5 年（${fromDate} 起）没有找到满足涨停起点定义的可用事件（已排除北交所、ST/*ST 与退市整理股票），请补充本地数据或稍后再试`)
+type WindowChoice = Pick<PickedWindow, 'window' | 'notes'>
+type WindowFinder = (stock: ReaderCatalogEntry, bars: DayBar[], events: AdjustmentEvent[], probe: boolean) => WindowChoice | null
+
+interface DrawPlan {
+  dimension: RandomDimension
+  reader: MarketDataReader
+  pool: ReaderCatalogEntry[]
+  find: WindowFinder
+  cutoff: string
+  limitUpStart: boolean
+  tierLabel: string
+  adjustMode: TrainingCreationRow['adjustMode']
+  initialCash: number | null
+  clockMode: TrainingCreationRow['clockMode']
+  ordersEnabled: boolean
+  rng: () => number
+  tdxRoot: AppConfig['tdxRoot']
 }
 
-/** 指纹必须与快照使用同一批 bars/events（不再另开读数，防止源在两次读取之间变化）。 */
-function fingerprintOf(market: TdxMarket, code: string, visibleBars: DayBar[], events: AdjustmentEvent[]): string {
-  return rangeFingerprint(market, code, visibleBars, events)
+function limitUpFinder(fromDate: string, history: number, months: number, count: number | null, rng: () => number): WindowFinder {
+  return (stock, bars, events, probe) => {
+    const found = findLimitUpEvents(stock.code, bars, events, { fromDate, minHistory: history })
+    const fits = (event: (typeof found)[number]) => {
+      if (count !== null) return count >= 2 && event.startIndex + count <= bars.length
+      const end = addMonths(event.startDate, months)
+      return end <= bars[bars.length - 1].date && bars[event.startIndex + 1].date <= end
+    }
+    const choices = found.filter(fits)
+    if (!choices.length) return null
+    const event = probe ? choices[0] : choices[Math.floor(rng() * choices.length)]
+    const window = count === null ? monthWindowSlice(bars, event.startIndex, months) : bars.slice(event.startIndex, event.startIndex + count)
+    const duration = count !== null ? `${count} 根 K 线` : `${months} 个自然月`
+    return { window, notes: [
+      `涨停起点模式：从涨停日 ${event.eventDate} 收盘开始（次一交易日 ${event.nextDate} 收盘通过可交易性校验），训练周期 ${duration}`,
+      `涨停口径：收盘封板且涨幅限制 ${event.limitPct}%${event.oneWord ? '（一字板）' : ''}；起点为涨停日 E 收盘；次一交易日 S 非收盘封板、非停牌、非权息日；事件范围最近 5 年（${fromDate} 起）`,
+    ] }
+  }
 }
 
-export async function createRandomTraining(
-  database: DatabaseSync,
-  config: AppConfig,
-  input: CreateRandomTrainingInput,
-): Promise<TrainingMeta> {
+function tierLabel(months: number): string {
+  return months >= 12 ? `${months / 12}年` : `${months}个月`
+}
+
+/** 全池仅保留通过检查的证券标识。探测不消耗随机数，也不把全市场日线留在内存中。 */
+async function feasibleStocks(plan: DrawPlan): Promise<ReaderCatalogEntry[]> {
+  const eligible: ReaderCatalogEntry[] = []
+  for (let i = 0; i < plan.pool.length; i += 8) {
+    const batch = plan.pool.slice(i, i + 8)
+    const pass = await Promise.all(batch.map(async stock => {
+      const bars = await plan.reader.readBars(stock.market, stock.code, { to: plan.cutoff })
+      const events = plan.limitUpStart ? await plan.reader.readActions(stock.market, stock.code) : []
+      return !!plan.find(stock, bars, events, true)
+    }))
+    eligible.push(...batch.filter((_, j) => pass[j]))
+  }
+  return eligible
+}
+
+async function prepareDraw(
+  database: DatabaseSync, config: AppConfig, input: CreateRandomTrainingInput,
+): Promise<DrawPlan> {
   const now = input?.now ?? new Date()
   const rng = typeof input?.random === 'function' ? input.random : Math.random
   const dimension = input?.dimension
@@ -477,9 +445,6 @@ export async function createRandomTraining(
   }
   const ordersEnabled = input?.orders_enabled === true
 
-  const reader = await marketReader(database, config)
-  await reader.ensureCaches()
-
   let windowBars: number | null = null
   if (input?.window_bars !== undefined) {
     if (typeof input.window_bars !== 'number' || !Number.isSafeInteger(input.window_bars) || input.window_bars < 1) {
@@ -498,26 +463,57 @@ export async function createRandomTraining(
     windowMonths = input.window_months
   }
 
-  let picked: PickedWindow | null = null
-
-  if (limitUpStart) {
-    if (dimension === 'random_stock' && windowBars !== null) {
-      throw new HttpError(400, '涨停起点 + random_stock 不接受 window_bars（随机股票无根数口径，训练周期按档位月跨度）')
+  if (dimension === 'random_stock' && windowBars !== null) {
+    throw new HttpError(400, 'random_stock 不接受 window_bars（随机股票无根数口径，训练周期按档位月跨度或自定义起止日期）')
+  }
+  if (dimension !== 'random_stock' && (input.start_date !== undefined || input.end_date !== undefined)) {
+    throw new HttpError(400, `${dimension} 不接受 start_date / end_date（时间窗由服务器随机选取）`)
+  }
+  if (dimension !== 'random_time' && input.code !== undefined) throw new HttpError(400, `${dimension} 不接受 code（股票由服务器随机选取）`)
+  assertNoRunningTraining(database)
+  const reader = await marketReader(database, config)
+  await reader.ensureCaches()
+  const stocks = await reader.readCatalog()
+  let pool = stocks
+  if (dimension === 'random_time') {
+    if (typeof input.code !== 'string' || input.code.trim() === '') {
+      throw new HttpError(400, 'random_time 必须提供 code')
     }
-    const limitUpMonths = windowMonths ?? (windowBars === null ? 3 : null)
-    picked = await pickLimitUpWindow(reader, dimension, input?.code, limitUpMonths, windowBars, rng, now)
+    let parsed: ReturnType<typeof parseTdxSymbol>
+    try {
+      parsed = parseTdxSymbol(input.code)
+    } catch (error) {
+      throw new HttpError(400, error instanceof Error ? error.message : 'Invalid symbol')
+    }
+    const stock = stocks.find(item => item.market === parsed.market && item.code === parsed.code)
+    if (!stock) throw new HttpError(400, `代码 ${parsed.code} 不在 A 股目录中`)
+    pool = [stock]
+  } else {
+    // 服务器选股在抽取时固定本次设置，后续改默认资金、复权不改变已有草稿。
+    const defaults = readCreationDefaultsFields(database)
+    if (initialCash === null) {
+      if (defaults.cash.state === 'corrupt') throw trainingDefaultsUnreadableError(['training_initial_cash'])
+      initialCash = defaults.cash.state === 'ok' ? defaults.cash.value : DEFAULT_INITIAL_CASH
+    }
+    if (adjustMode === null) {
+      if (defaults.mode.state === 'corrupt') throw trainingDefaultsUnreadableError(['training_adjust_mode'])
+      adjustMode = defaults.mode.state === 'ok' ? defaults.mode.value : 'forward'
+    }
+  }
+
+  const cutoff = shanghaiCompleteDataDate(now)
+  let find: WindowFinder
+  let label: string
+  let empty: HttpError
+  if (limitUpStart) {
+    const fromDate = addMonths(cutoff, -60)
+    pool = pool.filter(stock => stock.market !== 'bj' && !['bse', 'other'].includes(boardOf(stock.code)) && !isLimitUpExcludedName(stock.name))
+    if (!pool.length) throw limitUpPoolEmpty('本地数据中没有可用于涨停起点训练的股票（已排除北交所、ST/*ST 与退市整理股票），请先补充本地数据')
+    const months = windowMonths ?? 3
+    label = windowBars === null ? tierLabel(months) : `自定义根数 · ${windowBars} 根`
+    find = limitUpFinder(fromDate, dimension === 'random_time' ? LIMIT_UP_MIN_HISTORY : MA_WARMUP_BARS, months, windowBars, rng)
+    empty = limitUpPoolEmpty(`最近 5 年（${fromDate} 起）没有找到满足涨停起点定义的可用事件（已排除北交所、ST/*ST 与退市整理股票），请补充本地数据或稍后再试`)
   } else if (dimension === 'random_stock') {
-    if (input?.code !== undefined) throw new HttpError(400, 'random_stock 不接受 code（股票由服务器随机选取）')
-    if (windowBars !== null) throw new HttpError(400, 'random_stock 不接受 window_bars（随机股票无根数口径，训练周期按档位月跨度或自定义起止日期）')
-    const stocks = await reader.readCatalog()
-    // RF2-01 档位口径：window_months＝最近 N 个自然月，锚点＝数据可用末日（目录 lastDate
-    // 最大值，与经典面板 anchorDate＝dataStatus.sourceMaxDate 同源——tdxSource 对全部
-    // day 文件取 max）；起始日＝锚点回退 N 自然月、对齐前方最近交易日，窗末＝起始交易日
-    // ＋N 自然月（经典 tier 服务端 plannedEnd 同式，恒 ≤ 锚点，杜绝截断残窗）。
-    // RF3-01（2026-10-09 用户报告）：random_stock 档位可携带 start_date（用户起始日，
-    // 与经典 preset start 同控件同行为）——起始日对齐前方最近交易日起窗、窗末＝起始交易
-    // 日＋N 自然月；未提供 start_date 时维持数据末日锚点默认行为（向后兼容）。
-    // end_date 与 window_months 仍互斥（档位窗口末缘由起始日＋N 自然月决定）。
     let tierMonths: number | null = null
     let startDateInput: string
     let endDate: string
@@ -555,30 +551,19 @@ export async function createRandomTraining(
       endDate = input.end_date
       if (startDateInput > endDate) throw new HttpError(400, 'start_date 不得晚于 end_date')
     }
-    // 目录预筛：数据覆盖到窗末（档位口径窗末＝数据可用末日）；再逐股核验预热与窗口可推进（拒绝采样）
-    const candidates = stocks.filter(stock => typeof stock.lastDate === 'string' && stock.lastDate >= endDate)
-    const remaining = [...candidates]
-    while (remaining.length > 0) {
-      const index = Math.floor(rng() * remaining.length)
-      const candidate = remaining.splice(index, 1)[0] as ReaderCatalogEntry & { market: TdxMarket }
-      const all = await reader.readBars(candidate.market, candidate.code)
+    label = tierMonths !== null ? tierLabel(tierMonths) : `自定义范围 · ${startDateInput} 至 ${endDate}`
+    pool = stocks.filter(stock => stock.lastDate !== null && stock.lastDate >= endDate)
+    find = (_stock, all) => {
+      if (!all.length || all[all.length - 1].date < endDate) return null
       const prefix = all.filter(bar => bar.date <= startDateInput)
-      if (prefix.length < MA_WARMUP_BARS + 1) continue
+      if (prefix.length < MA_WARMUP_BARS + 1) return null
       const startBar = prefix[prefix.length - 1]
       const windowEnd = tierMonths !== null ? addMonths(startBar.date, tierMonths) : endDate
-      if (startBar.date >= windowEnd) continue
+      if (startBar.date >= windowEnd) return null
       const window = all.filter(bar => bar.date >= startBar.date && bar.date <= windowEnd)
-      if (window.length < 2) continue
-      const cutoff = shanghaiCompleteDataDate(now)
-      const events = await reader.readActions(candidate.market, candidate.code)
-      picked = {
-        market: candidate.market,
-        code: candidate.code,
-        name: candidate.name,
+      if (window.length < 2) return null
+      return {
         window,
-        sourceBars: all,
-        sourceEvents: events,
-        fingerprint: fingerprintOf(candidate.market, candidate.code, all.filter(bar => bar.date <= cutoff), events),
         notes: tierMonths !== null
           ? [
               userStartDate !== null
@@ -591,122 +576,84 @@ export async function createRandomTraining(
               `请求窗口 ${startDateInput} 至 ${endDate}`,
             ],
       }
-      break
     }
-    if (!picked) {
-      throw universeEmpty(tierMonths !== null
-        ? `本地数据中没有满足${userStartDate !== null ? `起始日 ${userStartDate} 起 ${tierMonths} 个自然月窗口` : `最近 ${tierMonths} 个自然月窗口`}需求（含 ${MA_WARMUP_BARS} 根指标预热且数据覆盖窗末）的股票，请换更短档位或补充本地数据`
-        : `请求时间段 ${startDateInput} 至 ${endDate} 内没有满足窗口需求（含 ${MA_WARMUP_BARS} 根指标预热且数据覆盖窗末）的股票，请调整起止日期或补充本地数据`)
-    }
+    empty = universeEmpty(tierMonths !== null
+      ? `本地数据中没有满足${userStartDate !== null ? `起始日 ${userStartDate} 起 ${tierMonths} 个自然月窗口` : `最近 ${tierMonths} 个自然月窗口`}需求（含 ${MA_WARMUP_BARS} 根指标预热且数据覆盖窗末）的股票，请换更短档位或补充本地数据`
+      : `请求时间段 ${startDateInput} 至 ${endDate} 内没有满足窗口需求（含 ${MA_WARMUP_BARS} 根指标预热且数据覆盖窗末）的股票，请调整起止日期或补充本地数据`)
   } else {
-    // random_time / random_both：服务器选 window_bars 根窗口（闭包内使用需 const 收窄）
-    const effectiveWindowBars = windowBars ?? RANDOM_DEFAULT_WINDOW_BARS
-    if (input?.start_date !== undefined || input?.end_date !== undefined) {
-      throw new HttpError(400, `${dimension} 不接受 start_date / end_date（时间窗由服务器随机选取）`)
+    const count = windowBars ?? RANDOM_DEFAULT_WINDOW_BARS
+    const months = windowMonths
+    const fixed = dimension === 'random_time'
+    label = months === null ? `自定义根数 · ${count} 根` : tierLabel(months)
+    if (!fixed) {
+      const minimum = MA_WARMUP_BARS + (months !== null ? 2 : count)
+      pool = stocks.filter(stock => stock.bars !== null && stock.bars >= minimum)
     }
-    const cutoff = shanghaiCompleteDataDate(now)
-    if (dimension === 'random_time') {
-      if (typeof input?.code !== 'string' || input.code.trim() === '') {
-        throw new HttpError(400, 'random_time 必须提供 code')
-      }
-      let parsed: ReturnType<typeof parseTdxSymbol>
-      try {
-        parsed = parseTdxSymbol(input.code)
-      } catch (error) {
-        throw new HttpError(400, error instanceof Error ? error.message : 'Invalid symbol')
-      }
-      const stocks = await reader.readCatalog()
-      const stock = stocks.find(item => item.market === parsed.market && item.code === parsed.code)
-      if (!stock) throw new HttpError(400, `代码 ${parsed.code} 不在 A 股目录中`)
-      const rawBars = await reader.readBars(parsed.market, parsed.code)
-      const bars = rawBars.filter(bar => bar.date <= cutoff)
-      const events = await reader.readActions(parsed.market, parsed.code)
-      if (windowMonths !== null) {
-        // RF-04 档位口径：N 个自然月跨度、起点在可行集合内均匀随机（不换算固定根数）
-        const feasibleStarts = monthWindowStarts(bars, windowMonths)
-        if (feasibleStarts.length === 0) throw windowMonthsNotFit(bars.length, windowMonths)
-        const startIndex = feasibleStarts[Math.floor(rng() * feasibleStarts.length)]
-        picked = {
-          market: parsed.market,
-          code: parsed.code,
-          name: stock.name,
-          window: monthWindowSlice(bars, startIndex, windowMonths),
-          sourceBars: rawBars,
-          sourceEvents: events,
-          fingerprint: fingerprintOf(parsed.market, parsed.code, bars, events),
-          notes: [`随机窗口模式（档位口径）：起点由服务器在可行起点集合中随机选取（预热 ${MA_WARMUP_BARS} 根，窗口为 ${windowMonths} 个自然月跨度，与经典训练周期同口径）`],
+    find = (_stock, bars, _events, probe) => {
+      const selection = fixed ? '起点由服务器在可行起点集合中随机选取' : '股票与起点均由服务器随机选取'
+      if (months !== null) {
+        const starts = monthWindowStarts(bars, months, probe)
+        if (!starts.length) {
+          if (fixed) throw windowMonthsNotFit(bars.length, months)
+          return null
         }
-      } else {
-        const feasible = bars.length - effectiveWindowBars - MA_WARMUP_BARS + 1
-        if (feasible < 1) throw windowNotFit(bars.length, effectiveWindowBars)
-        const startIndex = MA_WARMUP_BARS + Math.floor(rng() * feasible)
-        picked = {
-          market: parsed.market,
-          code: parsed.code,
-          name: stock.name,
-          window: bars.slice(startIndex, startIndex + effectiveWindowBars),
-          sourceBars: rawBars,
-          sourceEvents: events,
-          fingerprint: fingerprintOf(parsed.market, parsed.code, bars, events),
-          notes: [`随机窗口模式：起点由服务器在可行起点集合中随机选取（预热 ${MA_WARMUP_BARS} 根，窗口 ${effectiveWindowBars} 根）`],
+        const start = probe ? starts[0] : starts[Math.floor(rng() * starts.length)]
+        return {
+          window: monthWindowSlice(bars, start, months),
+          notes: [`随机窗口模式（档位口径）：${selection}（预热 ${MA_WARMUP_BARS} 根，窗口为 ${months} 个自然月跨度，与经典训练周期同口径）`],
         }
       }
-    } else {
-      if (input?.code !== undefined) throw new HttpError(400, 'random_both 不接受 code（股票由服务器随机选取）')
-      const stocks = await reader.readCatalog()
-      // 目录预筛仅为省 IO：档位口径最低要求＝预热 200 根＋窗口 ≥2 根（能否容纳完整跨度逐股核验）
-      const minimumBars = windowMonths !== null ? MA_WARMUP_BARS + 2 : effectiveWindowBars + MA_WARMUP_BARS
-      const remaining = stocks.filter(stock =>
-        typeof stock.bars === 'number' && stock.bars >= minimumBars) as Array<ReaderCatalogEntry & { market: TdxMarket }>
-      while (remaining.length > 0) {
-        const index = Math.floor(rng() * remaining.length)
-        const candidate = remaining.splice(index, 1)[0]
-        const rawBars = await reader.readBars(candidate.market, candidate.code)
-        const bars = rawBars.filter(bar => bar.date <= cutoff)
-        const events = await reader.readActions(candidate.market, candidate.code)
-        if (windowMonths !== null) {
-          const feasibleStarts = monthWindowStarts(bars, windowMonths)
-          if (feasibleStarts.length === 0) continue
-          const startIndex = feasibleStarts[Math.floor(rng() * feasibleStarts.length)]
-          picked = {
-            market: candidate.market,
-            code: candidate.code,
-            name: candidate.name,
-            window: monthWindowSlice(bars, startIndex, windowMonths),
-            sourceBars: rawBars,
-            sourceEvents: events,
-            fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
-            notes: [`随机窗口模式（档位口径）：股票与起点均由服务器随机选取（预热 ${MA_WARMUP_BARS} 根，窗口为 ${windowMonths} 个自然月跨度，与经典训练周期同口径）`],
-          }
-        } else {
-          const feasible = bars.length - effectiveWindowBars - MA_WARMUP_BARS + 1
-          if (feasible < 1) continue
-          const startIndex = MA_WARMUP_BARS + Math.floor(rng() * feasible)
-          picked = {
-            market: candidate.market,
-            code: candidate.code,
-            name: candidate.name,
-            window: bars.slice(startIndex, startIndex + effectiveWindowBars),
-            sourceBars: rawBars,
-            sourceEvents: events,
-            fingerprint: fingerprintOf(candidate.market, candidate.code, bars, events),
-            notes: [`随机窗口模式：股票与起点均由服务器随机选取（预热 ${MA_WARMUP_BARS} 根，窗口 ${effectiveWindowBars} 根）`],
-          }
-        }
-        break
+      const feasible = bars.length - count - MA_WARMUP_BARS + 1
+      if (feasible < 1) {
+        if (fixed) throw windowNotFit(bars.length, count)
+        return null
       }
-      if (!picked) {
-        throw universeEmpty(windowMonths !== null
-          ? `本地数据中没有能容纳完整 ${windowMonths} 个自然月跨度窗口（含 ${MA_WARMUP_BARS} 根指标预热）的股票，请换更短档位或补充本地数据`
-          : `本地数据中没有可用 K 线根数满足 ${effectiveWindowBars} 根窗口（含 ${MA_WARMUP_BARS} 根指标预热）的股票，请减小窗口或补充本地数据`)
+      const start = MA_WARMUP_BARS + (probe ? 0 : Math.floor(rng() * feasible))
+      return {
+        window: bars.slice(start, start + count),
+        notes: [`随机窗口模式：${selection}（预热 ${MA_WARMUP_BARS} 根，窗口 ${count} 根）`],
       }
     }
+    empty = universeEmpty(months !== null
+      ? `本地数据中没有能容纳完整 ${months} 个自然月跨度窗口（含 ${MA_WARMUP_BARS} 根指标预热）的股票，请换更短档位或补充本地数据`
+      : `本地数据中没有可用 K 线根数满足 ${count} 根窗口（含 ${MA_WARMUP_BARS} 根指标预热）的股票，请减小窗口或补充本地数据`)
   }
+  const plan: DrawPlan = {
+    dimension, reader, pool, find, cutoff, limitUpStart, tierLabel: label,
+    initialCash, adjustMode, clockMode, ordersEnabled, rng, tdxRoot: config.tdxRoot,
+  }
+  if (dimension !== 'random_time') {
+    plan.pool = await feasibleStocks(plan)
+    if (!plan.pool.length) throw empty
+  }
+  return plan
+}
 
+async function loadPick(plan: DrawPlan, config: AppConfig, stock: ReaderCatalogEntry): Promise<PickedWindow> {
+  const { market, code, name } = stock
+  const sourceBars = await plan.reader.readBars(market, code)
+  const bars = sourceBars.filter(bar => bar.date <= plan.cutoff)
+  const sourceEvents = await plan.reader.readActions(market, code)
+  // 正式选窗、指纹、预览和确认均来自这一次读取。探测后数据变动时禁止截短或偷偷换股。
+  const choice = plan.find(stock, bars, sourceEvents, false)
+  if (!choice) {
+    if (plan.dimension === 'random_time') throw limitUpPoolEmpty('最近 5 年没有找到满足涨停起点定义的可用事件，请调整训练周期')
+    throw new HttpError(409, '候选行情已变化，请返回首页重新抽取', 'RANDOM_POOL_CHANGED')
+  }
+  return {
+    market, code, name, ...choice, sourceBars, sourceEvents,
+    fingerprint: rangeFingerprint(market, code, bars, sourceEvents),
+    industry: await industrySnapshot(config, code), sourceVersion: await plan.reader.readVersion(),
+  }
+}
+
+function commitPick(database: DatabaseSync, config: AppConfig, plan: DrawPlan, picked: PickedWindow, now: Date): TrainingMeta {
+  assertNoRunningTraining(database)
+  const { dimension, adjustMode, initialCash, clockMode, ordersEnabled, limitUpStart, rng, reader } = plan
   const startBar = picked.window[0]
   const endBar = picked.window[picked.window.length - 1]
-  const offsetDays = picked !== null && dimension !== 'random_stock' ? drawOffsetDays(rng) : null
-  const industry = await industrySnapshot(config, picked.code)
+  const offsetDays = dimension !== 'random_stock' ? drawOffsetDays(rng) : null
+  const { industry, sourceVersion } = picked
   // 历史行情绑定：随机会话与经典训练同口径——创建时对选中股票定格日线原始数据＋权息事件，
   // 训练行只持久化快照 ID；此后一切行情派生读取按该快照，不回落现势来源。
   const retained = retainTrainingSnapshot(database, config, {
@@ -714,7 +661,7 @@ export async function createRandomTraining(
     code: picked.code,
     createdAt: now.toISOString(),
     sourceKind: reader.kind,
-    sourceVersion: await reader.readVersion(),
+    sourceVersion,
     bars: picked.sourceBars,
     events: picked.sourceEvents,
   })
@@ -752,14 +699,118 @@ export async function createRandomTraining(
   return maskedMetaOf(database, row, snapshotViewOf(database, row, config))
 }
 
+const DRAFT_TTL = 30 * 60_000
+interface RandomDraft {
+  draftId: string
+  plan: DrawPlan
+  picked: PickedWindow
+  notices: string[]
+  seen: Set<string>
+  expires: number
+  busy: boolean
+}
+
+function pendingView({ draftId, plan, picked, notices }: RandomDraft) {
+  const { code, name, market, window } = picked
+  const board = boardOf(code)
+  const marketLabel = { sh: '沪市', sz: '深市', bj: '北交所' }[market]
+  const boardLabel = { sh_main: '主板', sz_main: '主板', star: '科创板', chinext: '创业板', bse: '北交所', other: '其他' }[board]
+  return {
+    draftId, dimension: plan.dimension, code, name, market, marketLabel, board, boardLabel,
+    industryName: picked.industry?.name ?? null, startDate: window[0].date, plannedEnd: window[window.length - 1].date,
+    tierLabel: plan.tierLabel, limitUpStart: plan.limitUpStart, notices,
+  }
+}
+
+/** 每个服务实例独立管理草稿。确认从取出、提交到删除没有 await，重抽期间互斥。 */
+export class RandomTrainingService {
+  private readonly drafts = new Map<string, RandomDraft>()
+
+  constructor(private readonly database: DatabaseSync, private readonly config: AppConfig) {}
+
+  prune() {
+    for (const [id, draft] of this.drafts) if (draft.expires <= Date.now()) this.drafts.delete(id)
+  }
+
+  private lookup(id: string) {
+    const draft = this.drafts.get(id)
+    if (!draft || draft.expires <= Date.now() || draft.plan.tdxRoot !== this.config.tdxRoot) {
+      this.drafts.delete(id)
+      throw new HttpError(404, '候选已过期或不存在，请返回首页重新抽取', 'RANDOM_DRAFT_NOT_FOUND')
+    }
+    if (draft.busy) throw new HttpError(409, '正在重新随机，请稍后再试', 'RANDOM_DRAFT_BUSY')
+    return draft
+  }
+
+  private async draw(plan: DrawPlan, previous?: RandomDraft) {
+    const draftId = previous?.draftId ?? randomUUID()
+    const result = await drawFromPool(this.database, plan.pool, previous?.seen ?? new Set<string>(), plan.rng(),
+      stock => loadPick(plan, this.config, stock), () => {
+        if (previous && (previous.expires <= Date.now() || this.drafts.get(draftId) !== previous)) {
+          throw new HttpError(404, '候选已过期或不存在，请返回首页重新抽取', 'RANDOM_DRAFT_NOT_FOUND')
+        }
+      })
+    const draft = { draftId, plan, ...result, expires: Date.now() + DRAFT_TTL, busy: false }
+    this.drafts.set(draftId, draft)
+    return { pending: pendingView(draft) }
+  }
+
+  async create(input: CreateRandomTrainingInput) {
+    this.prune()
+    const plan = await prepareDraw(this.database, this.config, input)
+    if (plan.dimension !== 'random_time') return this.draw(plan)
+    const picked = await loadPick(plan, this.config, plan.pool[0])
+    return { training: commitPick(this.database, this.config, plan, picked, input.now ?? new Date()) }
+  }
+
+  async reroll(id: string) {
+    const draft = this.lookup(id)
+    draft.busy = true
+    try { return await this.draw(draft.plan, draft) }
+    finally { draft.busy = false }
+  }
+
+  confirm(id: string) {
+    const { plan, picked } = this.lookup(id)
+    const training = commitPick(this.database, this.config, plan, picked, new Date())
+    this.drafts.delete(id)
+    return { training }
+  }
+
+  discard(id: string) {
+    this.lookup(id)
+    this.drafts.delete(id)
+    return { discarded: true }
+  }
+
+  bars(id: string) {
+    const { picked } = this.lookup(id)
+    assertNoRunningTraining(this.database)
+    const series = visibleTrainingBars(picked.sourceBars, picked.sourceEvents, picked.window[0].date, true, undefined, '1D')
+    const limit = trainingLoadBars()
+    return { bars: series.slice(-limit), hasMore: series.length > limit }
+  }
+}
+
 // ===== Fastify 挂接（api.ts 一行接入；钩子对非随机会话零改动直通） =====
 
 export function registerRandomTrainingSupport(app: FastifyInstance, database: DatabaseSync, config: AppConfig): void {
+  const service = new RandomTrainingService(database, config)
+  const sweep = setInterval(() => service.prune(), 60_000)
+  sweep.unref()
+  app.addHook('onClose', async () => { clearInterval(sweep) })
   app.post('/api/trainings/random', async (request, reply) => {
     if (!config.tdxRoot) return reply.code(503).send({ error: 'TDX directory not found' })
-    const training = await createRandomTraining(database, config, request.body as Record<string, unknown>)
-    return reply.code(201).send({ training })
+    // 时钟和随机源仅供进程内注入。
+    const result = await service.create({ ...(request.body as CreateRandomTrainingInput), now: undefined, random: undefined })
+    return reply.code(201).send(result)
   })
+  type DraftRoute = { Params: { draftId: string } }
+  app.post<DraftRoute>('/api/trainings/random/:draftId/reroll', async request => service.reroll(request.params.draftId))
+  app.post<DraftRoute>('/api/trainings/random/:draftId/confirm', async (request, reply) =>
+    reply.code(201).send(service.confirm(request.params.draftId)))
+  app.delete<DraftRoute>('/api/trainings/random/:draftId', async request => service.discard(request.params.draftId))
+  app.get<DraftRoute>('/api/trainings/random/:draftId/bars', async request => service.bars(request.params.draftId))
 
   // RF-05 显式揭示（RANDOM-REVEAL-MIDRUN）：运行中随机会话经用户确认后的主动揭示动作，
   // 返回真实 code/name 与真实日期区间；仅此端点下发真实值，其余端点遮蔽不因揭示失效。

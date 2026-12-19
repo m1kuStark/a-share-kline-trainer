@@ -172,7 +172,11 @@ function historyItemOf(database: DatabaseSync, row: HistoryRow): HistoryItem {
 
 /** 历史列表：只返回 settled；settle_date DESC、id DESC 稳定排序（NULL 结算日排在最后）。 */
 export function historyList(database: DatabaseSync, query: HistoryListQuery): HistoryListResult {
-  let where = "status = 'settled'"
+  // 只收窄列表，在分页之前过滤。单局成绩单与排行仍可读取原始事实。
+  let where = `status = 'settled' AND (
+    (random_mode IS NULL AND COALESCE(range_mode, 'tier') <> 'random')
+    OR EXISTS (SELECT 1 FROM trades WHERE training_id = trainings.id)
+  )`
   const params: Array<number | string> = []
   if (query.folderId !== undefined) {
     where += ' AND id IN (SELECT training_id FROM history_folder_items WHERE folder_id = ?)'

@@ -5,7 +5,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerApi } from '../src/api.js'
-import { createRandomTraining, deshiftDateString } from '../src/train/random-mode.js'
+import { createConfirmedRandomTraining } from './confirmed-random.js'
+import { deshiftDateString } from '../src/train/random-mode.js'
 import { migrateDatabase } from '../src/db.js'
 import type { AppConfig } from '../src/config.js'
 
@@ -60,10 +61,13 @@ function limitUpBars(): Buffer[] {
   })
 }
 
+// 服务器选股需 200 根预热，保留原事件与训练周期，并附加不足预热的对照股。
+const warmup = weekdayDates('2023-01-02', 140).map(date => barRecord(date, 10, 10, 10, 10))
 const STOCKS = [
-  { market: 'sh', code: '600001', name: 'ALPHA', bars: limitUpBars() },
+  { market: 'sh', code: '600001', name: 'ALPHA', bars: [...warmup, ...limitUpBars()] },
   { market: 'sz', code: '000002', name: 'BETA', bars: DATES.map(date => barRecord(date, 10, 10, 10, 10)) },
-  { market: 'sh', code: '600003', name: 'ST-GAMMA', bars: limitUpBars() },
+  { market: 'sh', code: '600003', name: 'ST-GAMMA', bars: [...warmup, ...limitUpBars()] },
+  { market: 'sh', code: '600004', name: 'SHORT', bars: limitUpBars() },
 ]
 
 interface Fixture {
@@ -114,7 +118,7 @@ describe('limit-up start random training', () => {
   it('random_stock finds the only eligible limit-up stock and hides its identity', async () => {
     await withFixture(async ({ database, config }) => {
       vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
-      const training = await createRandomTraining(database, config, {
+      const training = await createConfirmedRandomTraining(database, config, {
         dimension: 'random_stock', limitUpStart: true, random: () => 0,
       })
       const expected = windowFor(DATES[60], 3)
@@ -137,7 +141,16 @@ describe('limit-up start random training', () => {
         payload: { dimension: 'random_stock', limitUpStart: true, window_months: 6 },
       })
       expect(response.statusCode).toBe(201)
-      const training = response.json().training as {
+      const { pending } = response.json()
+      expect(pending).toMatchObject({ code: '600001', startDate: DATES[60], tierLabel: '6个月', limitUpStart: true })
+      const base = `/api/trainings/random/${pending.draftId}`
+      const preview = (await app.inject({ url: base + '/bars' })).json()
+      expect(preview.bars.map((bar: { date: string }) => bar.date)).toEqual([...weekdayDates('2023-01-02', 140), ...DATES.slice(0, 60)])
+      const again = (await app.inject({ method: 'POST', url: base + '/reroll' })).json().pending
+      expect(again.notices.join('')).toMatch(/1 只.*放回/)
+      const confirmed = await app.inject({ method: 'POST', url: base + '/confirm' })
+      expect(confirmed.statusCode).toBe(201)
+      const training = confirmed.json().training as {
         startDate: string; plannedEnd: string; limitUpStart?: boolean
         range: { barCount: number; notes: string[] }
       }
@@ -181,7 +194,7 @@ describe('limit-up start random training', () => {
   it('supports random_time with a fixed stock', async () => {
     await withFixture(async ({ database, config }) => {
       vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
-      const byTime = await createRandomTraining(database, config, {
+      const byTime = await createConfirmedRandomTraining(database, config, {
         dimension: 'random_time', code: '600001', limitUpStart: true, window_months: 3, random: () => 0,
       })
       // random_time 偏移伪日期；用会话偏移反推，证明起点恰为涨停日 E 收盘。
@@ -197,7 +210,7 @@ describe('limit-up start random training', () => {
   it('supports random_both with a server-picked stock', async () => {
     await withFixture(async ({ database, config }) => {
       vi.setSystemTime(new Date('2026-10-05T07:01:00Z'))
-      const byBoth = await createRandomTraining(database, config, {
+      const byBoth = await createConfirmedRandomTraining(database, config, {
         dimension: 'random_both', limitUpStart: true, window_bars: 60, random: () => 0,
       })
       expect(byBoth.range?.barCount).toBe(60)
@@ -253,7 +266,8 @@ describe('limit-up start random training', () => {
         payload: { dimension: 'random_stock', limitUpStart: true, window_months: 3 },
       })
       expect(accepted.statusCode).toBe(201)
-      expect(accepted.json().training.limitUpStart).toBe(true)
+      expect(accepted.json().pending.limitUpStart).toBe(true)
+      expect(accepted.json()).not.toHaveProperty('training')
     })
   })
 
