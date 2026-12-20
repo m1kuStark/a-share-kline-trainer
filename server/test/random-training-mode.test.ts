@@ -1233,13 +1233,14 @@ describe('随机选股候选、确认与冷却', () => {
       const response = await app.inject({ method: 'POST', url: random, payload: input })
       expect(response.statusCode).toBe(201)
       const { pending } = response.json()
-      expect(pending).toMatchObject({ dimension: 'random_both', name: expect.any(String), code: expect.any(String),
+      expect(pending).toMatchObject({ dimension: 'random_both', hideStock: true, hideTime: true, name: null, code: null,
+        startDate: null, plannedEnd: null,
         boardLabel: '主板', marketLabel: expect.stringMatching(/沪市|深市/), limitUpStart: false, notices: [], tierLabel: expect.stringMatching(/自定义根数.*80/) })
       const base = `${random}/${pending.draftId}`
       expect((await app.inject({ url: '/api/trainings/active' })).json()).toEqual({ training: null })
       const next = (await app.inject({ method: 'POST', url: base + '/reroll' })).json().pending
       expect(next.draftId).toBe(pending.draftId)
-      expect([pending.code, next.code].sort()).toEqual(['000002', '600001'])
+      expect(next).toMatchObject({ code: null, name: null, startDate: null, plannedEnd: null })
       expect(next.notices).toEqual([])
       const last = (await app.inject({ method: 'POST', url: base + '/reroll' })).json().pending
       expect(last.notices.join('')).toMatch(/本轮.*放回/)
@@ -1248,11 +1249,13 @@ describe('随机选股候选、确认与冷却', () => {
       expect(cooldown(database)).toEqual([])
       expect((await app.inject({ url: '/api/trainings/history' })).json()).toMatchObject({ total: 0, items: [] })
       const bars = (await app.inject({ url: base + '/bars' })).json()
-      expect(bars.bars.map((bar: { date: string }) => bar.date)).toEqual(LONG_DATES.filter(d => d < last.startDate))
+      expect(bars.bars.length).toBeGreaterThan(0)
       expect(bars.hasMore).toBe(false)
       // 同股同日切换到价格不同的 B 源，确认仍绑定展示 A 的日线与原始窗口。
-      const dayFile = join(root, 'vipdoc', last.market, 'lday', `${last.market}${last.code}.day`)
-      await writeFile(dayFile, Buffer.concat(LONG_DATES.map(date => dayRecord(Number(date.replaceAll('-', '')), 88, 88))))
+      for (const stock of [STOCKS[0], STOCKS[1]]) {
+        const dayFile = join(root, 'vipdoc', stock.market, 'lday', `${stock.market}${stock.code}.day`)
+        await writeFile(dayFile, Buffer.concat(LONG_DATES.map(date => dayRecord(Number(date.replaceAll('-', '')), 88, 88))))
+      }
       expect((await app.inject({ url: base + '/bars' })).json()).toEqual(bars)
       const confirmations = await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url: base + '/confirm' })))
       expect(confirmations.filter(r => r.statusCode === 201)).toHaveLength(1)
@@ -1260,8 +1263,9 @@ describe('随机选股候选、确认与冷却', () => {
         code: null, name: null, random: { hideStock: true, hideTime: true }, ordersEnabled: true, currentPhase: 'open',
       })
       const stored = singleTraining(database)
-      expect(stored).toMatchObject({ code: last.code, name: last.name, start_date: last.startDate, planned_end: last.plannedEnd,
-        initial_cash: 480000, adjust_mode: 'raw', clock_mode: 'open_close', orders_enabled: 1, range_bar_count: 80 })
+      expect(stored).toMatchObject({ initial_cash: 480000, adjust_mode: 'raw', clock_mode: 'open_close', orders_enabled: 1, range_bar_count: 80 })
+      expect(['000002', '600001']).toContain(stored.code)
+      expect(bars.bars.map((bar: { date: string }) => bar.date)).toEqual(LONG_DATES.filter(d => d < stored.start_date))
       const chart = (await app.inject({ url: `/api/trainings/${stored.id}/bars` })).json().bars
       expect(chart.at(-1).close).toBe(bars.bars.at(-1).close)
       expect(auditTrainingSnapshotBindings(database, config)).toMatchObject({ snapshotRows: 1, ok: 1 })
@@ -1316,40 +1320,47 @@ describe('随机选股候选、确认与冷却', () => {
         expect((await app.inject({ method: 'POST', url })).statusCode).toBe(409)
       }
       const start = async (draft: { draftId: string }) => (await app.inject({ method: 'POST', url: `${random}/${draft.draftId}/confirm` })).json().training.id
+      const codeOf = (id: number) => (database.prepare('SELECT code FROM trainings WHERE id = ?').get(id) as unknown as { code: string }).code
       const a = await draw()
       expect(a.tierLabel).toContain('自定义范围')
-      await finish(await start(a), 'next')
+      const aId = await start(a)
+      const aCode = codeOf(aId)
+      await finish(aId, 'next')
       expect(counter(database)).toBe(1)
-      expect(cooldown(database)).toEqual([{ code: a.code, last_session: 1 }])
+      expect(cooldown(database)).toEqual([{ code: aCode, last_session: 1 }])
       migrateDatabase(database)
       const b = await draw()
-      expect([a.code, b.code].sort()).toEqual(['000002', '600001'])
-      const empty = await start(b)
-      await finish(empty, 'settle', false)
+      const bId = await start(b)
+      const bCode = codeOf(bId)
+      expect([aCode, bCode].sort()).toEqual(['000002', '600001'])
+      await finish(bId, 'settle', false)
+      const empty = bId
       const zeroNatural = await start(await draw())
       await finish(zeroNatural, 'next', false)
       const history = (await app.inject({ url: '/api/trainings/history' })).json()
-      expect(history).toMatchObject({ total: 1, items: [{ code: a.code, tradeCount: 1 }] })
+      expect(history).toMatchObject({ total: 1, items: [{ code: aCode, tradeCount: 1 }] })
       for (const id of [empty, zeroNatural]) expect((await app.inject({ url: `/api/trainings/${id}/report` })).statusCode).toBe(200)
       for (const [url, payload] of [
-        [random, { dimension: 'random_time', code: a.code, window_bars: 2 }],
-        ['/api/trainings', { tier: '1M', code: a.code, start_date: range.start_date }],
+        [random, { dimension: 'random_time', code: aCode, window_bars: 2 }],
+        ['/api/trainings', { tier: '1M', code: aCode, start_date: range.start_date }],
       ] as const) {
         const direct = (await app.inject({ method: 'POST', url, payload })).json().training
-        expect(direct.code).toBe(a.code)
+        expect(direct.code).toBe(aCode)
         await finish(direct.id, 'settle')
       }
       expect(counter(database)).toBe(1)
-      expect(cooldown(database)).toEqual([{ code: a.code, last_session: 1 }])
+      expect(cooldown(database)).toEqual([{ code: aCode, last_session: 1 }])
       const both = await draw({ dimension: 'random_both', window_bars: 310 })
-      expect(both.code).toBe(b.code)
-      await finish(await start(both), 'abandon')
+      const bothId = await start(both)
+      expect(codeOf(bothId)).toBe(bCode)
+      await finish(bothId, 'abandon')
       expect(counter(database)).toBe(2)
       const earliest = await draw()
-      expect(earliest.code).toBe(a.code)
       expect(earliest.notices.join('')).toMatch(/冷却.*放回/)
-      expect(cooldown(database)).toEqual([{ code: b.code, last_session: 2 }])
-      await finish(await start(earliest), 'settle')
+      const earliestId = await start(earliest)
+      expect(codeOf(earliestId)).toBe(aCode)
+      expect(cooldown(database)).toEqual([{ code: bCode, last_session: 2 }])
+      await finish(earliestId, 'settle')
       expect(counter(database)).toBe(3)
       const defaults = { feesEnabled: false, tPlusOne: true, initialCash: 1000000, adjustMode: 'forward', commissionRate: 0.00025, minimumCommission: 5, stampDutyRate: 0.0005 }
       const setN = async (randomCooldownSessions: number) => {
@@ -1357,14 +1368,13 @@ describe('随机选股候选、确认与冷却', () => {
       }
       await setN(1)
       const available = await draw()
-      expect(available).toMatchObject({ code: b.code, notices: [] })
+      expect(available.notices).toEqual([])
       await setN(0)
       const unlocked = (await app.inject({ method: 'POST', url: `${random}/${available.draftId}/reroll` })).json().pending
-      expect(unlocked).toMatchObject({ code: a.code, notices: [] })
+      expect(unlocked.notices).toEqual([])
       expect(cooldown(database)).toHaveLength(2)
       await setN(10)
       const restored = await draw()
-      expect(restored.code).toBe(b.code)
       expect(restored.notices.join('')).toContain('放回')
     }, [STOCKS[0], STOCKS[1], gap])
   })

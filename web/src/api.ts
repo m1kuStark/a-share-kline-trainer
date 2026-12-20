@@ -545,15 +545,17 @@ export interface RandomTrainingRequest {
 export interface RandomCandidate {
   draftId: string
   dimension: Exclude<RandomDimension, 'random_time'>
-  code: string
-  name: string
+  hideStock: boolean
+  hideTime: boolean
+  code: string | null
+  name: string | null
   market: 'sh' | 'sz' | 'bj'
   marketLabel: string
   board: string
   boardLabel: string
   industryName: string | null
-  startDate: string
-  plannedEnd: string
+  startDate: string | null
+  plannedEnd: string | null
   tierLabel: string
   limitUpStart: boolean
   notices: string[]

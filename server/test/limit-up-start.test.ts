@@ -142,7 +142,7 @@ describe('limit-up start random training', () => {
       })
       expect(response.statusCode).toBe(201)
       const { pending } = response.json()
-      expect(pending).toMatchObject({ code: '600001', startDate: DATES[60], tierLabel: '6个月', limitUpStart: true })
+      expect(pending).toMatchObject({ code: null, name: null, hideStock: true, hideTime: false, startDate: DATES[60], tierLabel: '6个月', limitUpStart: true })
       const base = `/api/trainings/random/${pending.draftId}`
       const preview = (await app.inject({ url: base + '/bars' })).json()
       expect(preview.bars.map((bar: { date: string }) => bar.date)).toEqual([...weekdayDates('2023-01-02', 140), ...DATES.slice(0, 60)])

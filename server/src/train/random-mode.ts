@@ -715,9 +715,13 @@ function pendingView({ draftId, plan, picked, notices }: RandomDraft) {
   const board = boardOf(code)
   const marketLabel = { sh: '沪市', sz: '深市', bj: '北交所' }[market]
   const boardLabel = { sh_main: '主板', sz_main: '主板', star: '科创板', chinext: '创业板', bse: '北交所', other: '其他' }[board]
+  const hideStock = plan.dimension !== 'random_time'
+  const hideTime = plan.dimension === 'random_both'
   return {
-    draftId, dimension: plan.dimension, code, name, market, marketLabel, board, boardLabel,
-    industryName: picked.industry?.name ?? null, startDate: window[0].date, plannedEnd: window[window.length - 1].date,
+    draftId, dimension: plan.dimension, hideStock, hideTime,
+    code: hideStock ? null : code, name: hideStock ? null : name, market, marketLabel, board, boardLabel,
+    industryName: picked.industry?.name ?? null,
+    startDate: hideTime ? null : window[0].date, plannedEnd: hideTime ? null : window[window.length - 1].date,
     tierLabel: plan.tierLabel, limitUpStart: plan.limitUpStart, notices,
   }
 }

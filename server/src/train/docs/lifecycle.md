@@ -31,7 +31,7 @@ V1 页面不启用盲测；引擎仍接受 blind 并保留遮蔽逻辑供存量�
 | POST `/:draftId/confirm` | 201 `{ training }`。沿用展示候选的选窗、原始日线、权息与来源版本，成功后立即消费草稿。响应经 `maskedMetaOf` 处理一次。 |
 | DELETE `/:draftId` | 200 `{ discarded: true }`，丢弃草稿。 |
 
-`pending` 提供 `draftId/dimension/code/name/market/marketLabel/board/boardLabel/industryName/startDate/plannedEnd/tierLabel/limitUpStart/notices`。仅候选展示真实信息，确认后的训练沿用运行中遮蔽和显式揭示。草稿自抽取或上次成功重抽起有效 30 分钟，服务重启、过期、已消费、被丢弃或行情目录已切换时返回 404 `RANDOM_DRAFT_NOT_FOUND`。重抽期间并发操作返回 409 `RANDOM_DRAFT_BUSY`。存在进行中训练时抽取、读候选行情与确认返回 409 `TRAINING_ACTIVE`，最终创建仍由 `commitTrainingCreation` 在写锁内复核。
+`pending` 提供 `draftId/dimension/hideStock/hideTime/code/name/market/marketLabel/board/boardLabel/industryName/startDate/plannedEnd/tierLabel/limitUpStart/notices`。待确认也按维度遮蔽：`hideStock=true` 时 `code/name` 为 null，`hideTime=true` 时 `startDate/plannedEnd` 为 null；确认后的训练沿用运行中遮蔽和显式揭示。草稿自抽取或上次成功重抽起有效 30 分钟，服务重启、过期、已消费、被丢弃或行情目录已切换时返回 404 `RANDOM_DRAFT_NOT_FOUND`。重抽期间并发操作返回 409 `RANDOM_DRAFT_BUSY`。存在进行中训练时抽取、读候选行情与确认返回 409 `TRAINING_ACTIVE`，最终创建仍由 `commitTrainingCreation` 在写锁内复核。
 
 [抽取逻辑](../random-selection.ts)只对可行股票应用当前冷却场数。异步加载后在 `BEGIN IMMEDIATE` 内复核选择并删除超限的最早记录，选股结果已改变时返回 409 `RANDOM_POOL_CHANGED`。两种放回提示均写入 `notices`。自然到期、提前结算和放弃由 [SQLite 迁移](../../db.ts) 中的状态触发器统一记账，只有 `running` 转入终态且有成交的服务器随机选股局才更新 `random_session_counter` 和 `random_stock_cooldowns`。同一 SQL 语句失败一起回滚，不追溯旧终态。
 

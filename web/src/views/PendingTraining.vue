@@ -34,7 +34,8 @@ async function preview(reroll = false) {
     }
     const result = await fetchCandidateBars(candidate.value.draftId)
     if (request !== version) return
-    bars.value = result.bars.filter(bar => bar.date < candidate.value.startDate)
+    const startDate = candidate.value.startDate
+    bars.value = startDate === null ? result.bars : result.bars.filter(bar => bar.date < startDate)
     canConfirm.value = true
   } catch (cause) {
     if (request === version) error.value = displayError(cause, '候选加载失败，请重新随机')
@@ -83,14 +84,15 @@ onBeforeUnmount(() => {
             {{ candidate.dimension === 'random_stock' ? '随机股票' : '全随机' }} · 待确认
             <span v-if="candidate.limitUpStart" class="random-mode-badge">涨停起点</span>
           </div>
-          <h1>{{ candidate.name }}</h1>
-          <span class="stock-code">{{ candidate.code }}</span>
+          <h1>{{ candidate.hideStock ? '股票名称已隐藏' : candidate.name }}</h1>
+          <span v-if="!candidate.hideStock" class="stock-code">{{ candidate.code }}</span>
         </header>
         <dl>
           <div><dt>市场</dt><dd>{{ candidate.marketLabel }}</dd></div>
           <div><dt>板块</dt><dd>{{ candidate.boardLabel }}</dd></div>
           <div v-if="candidate.industryName"><dt>行业</dt><dd>{{ candidate.industryName }}</dd></div>
-          <div><dt>起始日</dt><dd>{{ candidate.startDate }}</dd></div>
+          <div v-if="!candidate.hideTime"><dt>起始日</dt><dd>{{ candidate.startDate }}</dd></div>
+          <div v-else><dt>起始日</dt><dd>已隐藏</dd></div>
           <div><dt>训练周期</dt><dd>{{ candidate.tierLabel }}</dd></div>
         </dl>
         <div class="actions">

@@ -85,10 +85,11 @@ async function searchRealStocks(page: Page, q: string): Promise<Array<{ code: st
 }
 
 function mockCandidate(body: Record<string, unknown>) {
+  const hideTime = body.dimension === 'random_both'
   return { pending: {
-    draftId: 'mock-draft', dimension: body.dimension, code: '600519', name: '贵州茅台', market: 'sh',
+    draftId: 'mock-draft', dimension: body.dimension, hideStock: true, hideTime, code: null, name: null, market: 'sh',
     marketLabel: '沪市', board: 'sh_main', boardLabel: '主板', industryName: null,
-    startDate: body.start_date ?? '2025-01-02', plannedEnd: '2026-09-24', tierLabel: '3个月',
+    startDate: hideTime ? null : body.start_date ?? '2025-01-02', plannedEnd: hideTime ? null : '2026-09-24', tierLabel: '3个月',
     limitUpStart: false, notices: [],
   } }
 }
@@ -277,7 +278,8 @@ test.describe('random mode (M7-02)', () => {
     })
     await page.getByRole('button', { name: '开始训练', exact: true }).click()
     await expect.poll(() => createBody).toBeTruthy()
-    await expect(page.getByTestId('random-candidate')).toContainText('贵州茅台')
+    await expect(page.getByTestId('random-candidate')).toContainText('股票名称已隐藏')
+    await expect(page.getByTestId('random-candidate')).not.toContainText('贵州茅台')
     expect(createBody!.dimension).toBe('random_both')
     expect(createBody!.window_months).toBe(3)
     expect(createBody!.window_bars).toBeUndefined()
@@ -670,6 +672,7 @@ for (const [theme, width, height] of [['dark', 1440, 900], ['light', 840, 700]] 
       page.on('request', req => requests.push(new URL(req.url()).pathname))
       const panel = page.getByTestId('random-candidate')
       const chart = page.getByTestId('candidate-chart')
+      let lastDates: string[] = []
       const draw = async (first: boolean) => {
         const response = page.waitForResponse(first ? '**/api/trainings/random' : '**/api/trainings/random/*/reroll')
         const preview = page.waitForResponse('**/api/trainings/random/*/bars')
@@ -678,30 +681,33 @@ for (const [theme, width, height] of [['dark', 1440, 900], ['light', 840, 700]] 
         expect(pending).toMatchObject({ dimension: 'random_both', tierLabel: '3个月' })
         const { bars } = await (await preview).json()
         const dates: string[] = bars.map((bar: { date: string }) => bar.date)
+        lastDates = dates
         expect(dates.length).toBeGreaterThanOrEqual(200)
-        expect(dates.every(date => date < pending.startDate)).toBe(true)
+        expect(dates.every((date, i) => i === 0 || date > dates[i - 1]!)).toBe(true)
         await expect(chart.locator('.chart-host canvas').first()).toBeVisible()
         await expect.poll(() => page.evaluate(() => (window as any).__trainerChart?.bars().map((b: { date: string }) => b.date))).toEqual(dates)
         await expect(chart.locator('.chart-quote-date')).toContainText(dates.at(-1)!)
-        await expect(chart).not.toContainText(pending.startDate)
         await expect(page.locator('.topbar')).not.toContainText(/\d{4}-\d{2}-\d{2}/)
         const axisDates = await page.evaluate(() => ((window as any).__trainerChart.xAxisLabels() as string[])
           .map(label => label.slice(0, 10)).filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)))
-        expect(axisDates.every(date => date < pending.startDate)).toBe(true)
-        for (const label of [pending.name, pending.code, pending.startDate, pending.marketLabel, pending.boardLabel, pending.tierLabel]) {
+        expect(axisDates.length).toBeGreaterThan(0)
+        for (const label of [pending.marketLabel, pending.boardLabel, pending.tierLabel]) {
           await expect(panel).toContainText(label)
         }
+        await expect(panel).toContainText('股票名称已隐藏')
+        await expect(panel).toContainText('已隐藏')
+        await expect(panel).not.toContainText(/\d{6}|贵州茅台|宁德时代/)
         await expect(panel.getByRole('button')).toHaveText(['开始训练', '重新随机'])
         await expect(page.locator('.training-topbar, .account-panel, .trade-action')).toHaveCount(0)
         await expect(page.locator('.workspace')).not.toContainText(/训练账户|权益|账户统计|下单|买入|卖出|推进|结算|放弃/)
         expect((await (await page.request.get('/api/trainings/active')).json()).training).toBeNull()
-        return pending
+        return { pending, dates, bars }
       }
       const first = await draw(true)
       const second = await draw(false)
-      expect([first.code, second.code].sort()).toEqual(['300857', '600519'])
+      expect(JSON.stringify(first.bars)).not.toBe(JSON.stringify(second.bars))
       const third = await draw(false)
-      expect(third.draftId).toBe(first.draftId)
+      expect(third.pending.draftId).toBe(first.pending.draftId)
       await expect(panel.getByRole('status')).toContainText(/本轮.*放回/)
       expect(requests.filter(path => /^\/api\/trainings\/(?:\d+|active)(?:\/|$)/.test(path))).toEqual([])
       expect(await page.evaluate(() => document.body.classList.contains('dark'))).toBe(theme === 'dark')
@@ -716,8 +722,9 @@ for (const [theme, width, height] of [['dark', 1440, 900], ['light', 840, 700]] 
       const after = await (await page.request.get('/api/trainings/history')).json()
       expect(after.total).toBe(before)
       expect(after.items.map((item: { id: number }) => item.id)).not.toContain(training.id)
-      expect((await (await page.request.get(`/api/trainings/${training.id}`)).json()).training)
-        .toMatchObject({ code: third.code, startDate: third.startDate, plannedEnd: third.plannedEnd })
+      const revealed = (await (await page.request.get(`/api/trainings/${training.id}`)).json()).training
+      expect(revealed.code).not.toBeNull()
+      expect(lastDates.every(date => date < revealed.startDate)).toBe(true)
       expect(errors).toEqual([])
     } finally {
       expect((await page.request.put(url, { data: { ...defaults, randomCooldownSessions } })).ok()).toBe(true)
@@ -741,7 +748,7 @@ test('候选重抽时禁用两种操作，错误不会误确认旧画面，恢�
       await gate
       await route.fulfill({ status: 409, json: { error: '候选行情已变化，请重新随机' } })
     } else {
-      await route.fulfill({ json: { pending: { ...pending, name: '候选二', code: '600000' } } })
+      await route.fulfill({ json: { pending: { ...pending, notices: ['候选已更换'] } } })
     }
   })
   await page.route('**/api/trainings/random/*/confirm', route =>
@@ -759,7 +766,7 @@ test('候选重抽时禁用两种操作，错误不会误确认旧画面，恢�
   await expect(panel.getByRole('alert')).toContainText('行情已变化')
   await expect(start).toBeDisabled()
   await reroll.click()
-  await expect(panel).toContainText('候选二')
+  await expect(panel.getByRole('status')).toContainText('候选已更换')
   await expect(panel.getByRole('alert')).toHaveCount(0)
   await start.click()
   await expect(panel.getByRole('alert')).toContainText('已有进行中的训练')
