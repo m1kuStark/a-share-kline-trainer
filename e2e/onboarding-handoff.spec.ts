@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
-import { startTrainingFromForm } from './training-flow'
+import { confirmRandomCandidate, startTrainingFromForm } from './training-flow'
 
 // Keep the real launch form, search, create and training APIs. Only history eligibility is per visit.
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -288,9 +288,10 @@ test('随机模式选择全随机再开局，成功推进后交棒', async ({ pa
   const creating = page.waitForResponse('**/api/trainings/random')
   await page.getByRole('button', { name: '开始训练', exact: true }).click()
   const guard = page.getByRole('dialog', { name: '建议先更新日线数据' })
-  await expect(guard.or(page.locator('.training-topbar'))).toBeVisible()
+  await expect(guard.or(page.getByTestId('random-candidate'))).toBeVisible()
   if (await guard.isVisible()) await guard.getByRole('button', { name: '仍要开始训练' }).click()
   expect((await creating).status()).toBe(201)
+  await confirmRandomCandidate(page)
   await expect(page.locator('.advance-button')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.locator('.task-spotlight')).toHaveCount(0, { timeout: 3000 })

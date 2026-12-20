@@ -134,7 +134,7 @@ describe('training engine', () => {
 
       await expect(createTraining(database, config, {
         tier: '1M', code: '600000', start_date: '2026-07-06',
-      })).rejects.toThrow(new HttpError(409, '已有进行中的训练，请先结算或放弃'))
+      })).rejects.toThrow(new HttpError(409, '已有进行中的训练，请先结算或放弃', 'TRAINING_ACTIVE'))
 
       await expect(createTraining(database, config, {
         tier: '2W', code: '600000', start_date: '2026-07-06',

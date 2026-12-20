@@ -67,6 +67,11 @@ const saving = ref(false)
 const feesEnabled = ref(false)
 const tPlusOne = ref(true)
 const initialCashText = ref<string | number>('1000000')
+const cooldownText = ref<string | number>(10)
+const cooldownInvalid = computed(() => {
+  const n = Number(cooldownText.value)
+  return cooldownText.value === '' || !Number.isInteger(n) || n < 0 || n > 1000
+})
 // TRAIN-FEE-01：费率三项按「万分之」编辑，保存时换算为比率；最低佣金 0＝免 5。
 const commissionWanText = ref<string | number>('2.5')
 const minimumCommissionText = ref<string | number>('5')
@@ -394,7 +399,7 @@ onMounted(async () => {
     settings.value = current
   } catch (error) {
     if (version !== readVersion || formDirty) return
-    // 读取失败（含损坏默认 409）：表单以内建缺省呈现，保存完整四字段即修复入口
+    // 读取失败（含损坏默认 409）：表单以内建缺省呈现，核对后保存完整设置即可修复
     loadError.value = displayError(error, '无法读取训练默认设置')
     initialCashText.value = '1000000'
     adjustMode.value = 'forward'
@@ -416,13 +421,14 @@ function applyView(view: TrainingSettingsView): void {
   tPlusOne.value = view.tPlusOne
   initialCashText.value = String(view.initialCash)
   adjustMode.value = view.adjustMode
+  cooldownText.value = view.randomCooldownSessions ?? 10
   commissionWanText.value = formatWanRate(view.commissionRate)
   minimumCommissionText.value = String(view.minimumCommission)
   stampWanText.value = formatWanRate(view.stampDutyRate)
 }
 
 async function save(): Promise<void> {
-  if (saving.value) return
+  if (saving.value || cooldownInvalid.value) return
   const initialCash = parseInitialCash(initialCashText.value)
   if (initialCash === null) {
     saveError.value = '初始资金需在 0.01 至 1,000,000,000 元之间，且至多两位小数'
@@ -454,6 +460,7 @@ async function save(): Promise<void> {
       commissionRate,
       minimumCommission,
       stampDutyRate,
+      randomCooldownSessions: Number(cooldownText.value),
     })
     // 返修 F4：成功保存递增 readVersion——挂起中的旧 GET 迟到到达后不得回退已保存的新默认
     // 或复写“已保存”状态
@@ -1167,6 +1174,12 @@ function close(): void {
         </div>
         <small>默认复权用于之后新建的训练；创建时仍可显式选择覆盖。</small>
       </div>
+      <div class="settings-row settings-column">
+        <label class="settings-field-label" for="training-random-cooldown">随机冷却场数</label>
+        <input id="training-random-cooldown" v-model="cooldownText" type="number" min="0" max="1000" step="1"
+          :aria-invalid="cooldownInvalid" aria-describedby="cooldown-hint" @input="markFormDirty()" />
+        <small id="cooldown-hint">默认 10 场，填 0 关闭冷却。只计算有成交的随机选股训练，候选不足时先放回最早冷却的股票。</small>
+      </div>
       <div class="settings-fixed">
         <span>固定规则（不可修改）：一手 {{ settings?.lotSize ?? 100 }} 股 · 买入仓位按总权益 · 按当日原始收盘价成交</span>
       </div>
@@ -1521,12 +1534,13 @@ function close(): void {
         </div>
       <footer v-if="activeSection === 'defaults'" class="settings-save-footer">
         <div class="settings-save-feedback" aria-live="polite">
+        <p v-if="cooldownInvalid" class="error-text" role="alert">随机冷却场数需为 0 至 1000 的整数</p>
         <p v-if="initialCashInvalid()" class="error-text" role="alert">初始资金需在 0.01 至 1,000,000,000 元之间，且至多两位小数</p>
         <p v-if="saveError" class="error-text" role="alert">{{ saveError }}</p>
         </div>
         <div class="settings-actions">
           <!-- UIUX-B2：主操作脱离 trade-action.buy（下单买入按钮的涨色语义不再用于"保存"这类中性主操作，改 accent 填充） -->
-          <button class="settings-save" :disabled="saving || initialCashInvalid()" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>
+          <button class="settings-save" :disabled="saving || initialCashInvalid() || cooldownInvalid" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>
         </div>
       </footer>
       </div>

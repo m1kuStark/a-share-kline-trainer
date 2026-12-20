@@ -5,6 +5,7 @@
 | 任务 | 先读 | 实现入口 |
 |---|---|---|
 | 新建、推进、结算、放弃训练 | [生命周期](./docs/lifecycle.md) | `createTraining/advanceTraining/settleTraining/abandonTraining`，位于 [engine.ts](./engine.ts) |
+| 随机选股、待确认、重新随机与冷却 | [随机候选与确认](./docs/lifecycle.md#随机候选与确认) | [random-mode.ts](./random-mode.ts)、[random-selection.ts](./random-selection.ts)、[终态触发器](../db.ts)、[冷却场数](../settings/training.ts) |
 | 查询快照或分批行情 | [生命周期](./docs/lifecycle.md) | `trainingSnapshot/trainingBars/trainingBarsBefore/buildChartSpace` |
 | 查询结算历史或只读成绩单 | [历史成绩单](./docs/history-report.md) | `historyList/historyReport`，位于 [history-report.ts](./history-report.ts) |
 | 五档排行、指标口径或基准超额 | [排行与复盘规格](../../../docs/specs/training/rankings.md) | `rankingGroups/rankingsPayload`，位于 [rankings.ts](./rankings.ts)；指标纯函数 [metrics.ts](./metrics.ts)、基准读取 [benchmark.ts](./benchmark.ts) |

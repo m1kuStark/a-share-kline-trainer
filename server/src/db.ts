@@ -153,7 +153,28 @@ export function migrateDatabase(database: DatabaseSync): void {
   // DATA-HISTORY-BINDING：训练创建时定格的历史行情快照 ID（内容寻址，存 history-versions 侧车）。
   // 改造前创建的旧训练保持 NULL＝「创建版本不可证」，不补绑当前行情。
   addColumnIfMissing(database, 'trainings', 'snapshot_id', 'TEXT')
-  // 涨停起点模式（M7 随机模式可选条件）：1＝从随机涨停日的下一交易日收盘开始；旧训练保持 0。
+  // 三种结束路径共用状态迁移。同一条 UPDATE 原子维护序号和最近场次，旧终态不追溯、不重复计入。
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS random_session_counter (
+      id INTEGER PRIMARY KEY CHECK (id = 1), sessions INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT OR IGNORE INTO random_session_counter(id) VALUES (1);
+    CREATE TABLE IF NOT EXISTS random_stock_cooldowns (
+      id INTEGER PRIMARY KEY, market TEXT NOT NULL, code TEXT NOT NULL,
+      last_session INTEGER NOT NULL, updated_at TEXT NOT NULL, UNIQUE(market, code)
+    );
+    CREATE TRIGGER IF NOT EXISTS count_random_stock_session AFTER UPDATE OF status ON trainings
+    WHEN OLD.status = 'running' AND NEW.status IN ('settled', 'abandoned')
+      AND NEW.random_mode IN ('random_stock', 'random_both')
+      AND EXISTS (SELECT 1 FROM trades WHERE training_id = NEW.id)
+    BEGIN
+      UPDATE random_session_counter SET sessions = sessions + 1 WHERE id = 1;
+      INSERT INTO random_stock_cooldowns(market, code, last_session, updated_at)
+        VALUES (NEW.market, NEW.code, (SELECT sessions FROM random_session_counter WHERE id = 1), CURRENT_TIMESTAMP)
+        ON CONFLICT(market, code) DO UPDATE SET last_session = excluded.last_session, updated_at = excluded.updated_at;
+    END;
+  `)
+  // 涨停起点模式：1＝从涨停日收盘开始，旧训练保持 0。
   addColumnIfMissing(database, 'trainings', 'limit_up_start', 'INTEGER NOT NULL DEFAULT 0')
   // TRAIN-01：新增列与旧训练规则回填在同一个迁移事务中完成（DDL 在 SQLite 内可回滚）；
   // journal_mode 等 PRAGMA 留在事务之外。

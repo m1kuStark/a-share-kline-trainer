@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { evidencePath } from './runtime'
 import { choosePaneIndicator, closeStudio, openStudio } from './support/formula-studio'
-import { settleThroughConfirmation } from './training-flow'
+import { confirmRandomRequest, settleThroughConfirmation } from './training-flow'
 
 // M9-04C 公式图表挂载真实浏览器回归：
 // ① 用户在窗格菜单选中的公式在训练图渲染——主图公式挂 candle_pane，副图公式各占独立 pane（与 VOL/MACD/KDJ 同机制）；
@@ -236,7 +236,7 @@ test('公式图表：随机训练不泄露隐藏信息（上下文函数人话�
   const response = await page.request.post('/api/trainings/random', {
     data: { dimension: 'random_stock', window_months: 1, initial_cash: 1_000_000 },
   })
-  expect(response.status()).toBe(201)
+  await confirmRandomRequest(page, response)
   await page.goto('/')
   await expect(page.locator('.training-current-date')).toBeVisible({ timeout: 120_000 })
   await expect(page.getByRole('button', { name: '刷新图表', exact: true })).toBeEnabled()

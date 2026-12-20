@@ -1,3 +1,4 @@
+import { confirmRandomCandidate } from './training-flow'
 // RF2-02/03 随机时间模式 K 线时间轴遮蔽联动＋到期结算披露股票名（呈现层行为）。
 // 覆盖矩阵两行（random-training-mode，2026-10-09 架构师修订/新增）：
 // - RANDOM-HIDE-TIME-REMAINING（轴子句）：random_time/random_both 运行中 K 线 X 轴日期标签
@@ -230,6 +231,7 @@ test.describe('random mask axis and settle stock (RF2-02/03)', () => {
     await dates.nth(0).fill(windowStart)
     await dates.nth(1).fill(windowEnd)
     await page.getByRole('button', { name: '开始训练', exact: true }).click()
+    await confirmRandomCandidate(page)
     await waitTrainingInteractive(page)
 
     const active = await (await page.request.get('/api/trainings/active')).json() as { training: { id: number } }

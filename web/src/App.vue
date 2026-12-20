@@ -7,7 +7,7 @@ import {
   fetchEnv, fetchLifecycleStatus, fetchRestartStatus, heartbeatLifecycle,
   inspectSetupRoot, requestLifecycleExit, saveSetupChoice, selectSetupDirectory,
 } from './api'
-import type { LifecyclePendingExit, LifecycleRegistrationIdentity, LifecycleSessionView, TrainingSnapshot } from './api'
+import type { LifecyclePendingExit, LifecycleRegistrationIdentity, LifecycleSessionView, RandomCandidate, TrainingSnapshot } from './api'
 import { applyThemeClass, theme, toggleTheme } from './theme'
 import { detectUpdateChannel, versionLabel } from './updateFlow'
 import { entriesUpTo, readSeenVersion, shouldAutoShowWhatsNew, visiblePending, writeSeenVersion, type WhatsNewEntry } from './whatsNew'
@@ -37,6 +37,7 @@ import { showToast } from './toast'
 import type { Favorite } from './trainingFavorites'
 import Launcher from './views/Launcher.vue'
 import Training from './views/Training.vue'
+import PendingTraining from './views/PendingTraining.vue'
 import SessionReplay from './views/SessionReplay.vue'
 import History from './views/History.vue'
 import Rankings from './views/Rankings.vue'
@@ -63,8 +64,21 @@ import type { RecordingLibraryItem, RecordingRemovalResult, RecordingSource } fr
 import { readRecordingFile } from './recording/recordingFile'
 import type { CompactRecordingFile } from './recording/compactTypes'
 
-type View = 'loading' | 'launcher' | 'training' | 'library' | 'replay' | 'history' | 'rankings'
+type View = 'loading' | 'launcher' | 'pending' | 'training' | 'library' | 'replay' | 'history' | 'rankings'
 const view = ref<View>('loading')
+type CreationOptions = { enabled: boolean; params: Record<string, unknown> }
+const pendingStart = ref<{ candidate: RandomCandidate; options: CreationOptions } | null>(null)
+
+function onPending(candidate: RandomCandidate, options: CreationOptions): void {
+  if (view.value !== 'launcher') return
+  navigationVersion++
+  pendingStart.value = { candidate, options }
+  view.value = 'pending'
+}
+
+function onConfirmed(): void {
+  if (view.value === 'pending' && pendingStart.value) void onCreated(pendingStart.value.options)
+}
 function onboardingStorage(): StorageLike | null { try { return window.localStorage } catch { return null } }
 const onboardingSeen = ref(readOnboardingSeen(onboardingStorage()))
 const onboardingStep = ref<1 | 2 | null>(null)
@@ -147,6 +161,7 @@ onUnmounted(dismissCompanion)
 watch([currentPet, appCompanionEnabled], dismissCompanion, { flush: 'sync' })
 watch(view, (current, previous) => {
   // Keep the startup greeting through the initial loading-to-launcher transition.
+  if (previous === 'pending') pendingStart.value = null
   if (previous === 'loading') return
   if (current !== 'training') dismissCompanion()
 })
@@ -319,7 +334,7 @@ async function returnToTraining(): Promise<void> {
   view.value = 'loading'
   await refresh()
 }
-async function onCreated(options: { enabled: boolean; params: Record<string, unknown> }): Promise<void> {
+async function onCreated(options: CreationOptions): Promise<void> {
   const onboardingHandoff = onboardingStep.value === 2
   guideAdvance.value = onboardingHandoff && introductionPage.value === 2
   onboardingReplayIndex.value = null
@@ -1239,7 +1254,7 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
     <aside class="rail" aria-label="主导航" :inert="trainingSettingsOpen">
       <div class="brand-mark">K</div>
       <nav>
-        <button class="rail-item" :class="{ active: !formulaStudioOpen && (view === 'training' || view === 'launcher') }" :aria-current="!formulaStudioOpen && (view === 'training' || view === 'launcher') ? 'page' : undefined" title="训练" @click="railNavigate(returnToTraining)"><ChartCandlestick aria-hidden="true" /><span>训练</span></button>
+        <button class="rail-item" :class="{ active: !formulaStudioOpen && (view === 'training' || view === 'launcher' || view === 'pending') }" :aria-current="!formulaStudioOpen && (view === 'training' || view === 'launcher' || view === 'pending') ? 'page' : undefined" title="训练" @click="railNavigate(returnToTraining)"><ChartCandlestick aria-hidden="true" /><span>训练</span></button>
         <button class="rail-item" :class="{ active: !formulaStudioOpen && view === 'rankings' }" :aria-current="!formulaStudioOpen && view === 'rankings' ? 'page' : undefined" title="历史排行" aria-label="历史排行" @click="railNavigate(showRankings)"><Trophy aria-hidden="true" /><span>排行</span></button>
         <button class="rail-item" :class="{ active: !formulaStudioOpen && view === 'history' }" :aria-current="!formulaStudioOpen && view === 'history' ? 'page' : undefined" title="收藏" aria-label="收藏" @click="railNavigate(showHistory)"><FolderHeart aria-hidden="true" /><span>收藏</span></button>
         <button class="rail-item" data-tour="replay-entry" :class="{ active: !formulaStudioOpen && (view === 'library' || view === 'replay') }" :aria-current="!formulaStudioOpen && (view === 'library' || view === 'replay') ? 'page' : undefined" title="训练录像" aria-label="训练录像" :disabled="libraryBusy" @click="railNavigate(showLibrary)"><Video aria-hidden="true" /><span>录像</span></button>
@@ -1260,6 +1275,7 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
           <div class="product-name">A股 K线训练器</div>
           <span v-if="currentVersion" class="product-version">{{ versionLabel(currentVersion) }}</span>
           <div v-if="view === 'launcher'" class="workspace-title">创建训练</div>
+          <div v-else-if="view === 'pending'" class="workspace-title">随机候选</div>
         </div>
         <div class="top-actions">
           <div id="training-recording-controls"></div>
@@ -1294,7 +1310,7 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
           </template>
           <template v-else>
             <span class="connection-dot" :class="{ offline: !env?.tdx?.connected }"></span>
-            <span class="connection-text">{{ env?.tdx?.connected ? `TDX · 截止 ${env.dataCutoff ?? 'N/A'}` : 'TDX 未连接' }}</span>
+            <span class="connection-text">{{ view === 'pending' ? '候选确认' : env?.tdx?.connected ? `TDX · 截止 ${env.dataCutoff ?? 'N/A'}` : 'TDX 未连接' }}</span>
           </template>
         </div>
       </header>
@@ -1337,8 +1353,9 @@ function onTrainingRetrained(next: TrainingSnapshot): void {
       <template v-if="view === 'launcher'">
         <p v-if="wizardError" class="setup-connection-error" role="alert">{{ wizardError }} <button class="data-reread-btn" @click="openWizard">重新选择目录</button></p>
         <p v-if="wizardNote" class="setup-connection-note" role="status">{{ wizardNote }}</p>
-        <Launcher ref="launcher" :from-collection="launchRequest" @consumed="launchRequest = undefined" :guide-dates="onboardingTourIndex === 2 && guideChapter === 'training'" :update-notice="updateNotice && !updateNoticeHandled ? updateNotice : null" @created="onCreated" @ready="onOnboardingLauncherReady" @open-update-settings="onLauncherUpdateNotice" />
+        <Launcher ref="launcher" :from-collection="launchRequest" @consumed="launchRequest = undefined" :guide-dates="onboardingTourIndex === 2 && guideChapter === 'training'" :update-notice="updateNotice && !updateNoticeHandled ? updateNotice : null" @created="onCreated" @pending="onPending" @ready="onOnboardingLauncherReady" @open-update-settings="onLauncherUpdateNotice" />
       </template>
+      <PendingTraining v-else-if="view === 'pending' && pendingStart" :initial="pendingStart.candidate" @confirmed="onConfirmed" />
       <RecordingLibrary v-else-if="view === 'library'" :items="recentRecordings" :busy="recordingBusy || libraryBusy || !recordingNamespaceReady" :initializing="!recordingNamespaceReady" :error="recordingError" :active-session-ids="activeRecordingIds" :repair-item="recordingRepairItem" @replay="openRecording" @import="importRecording" @remove="removeRecording" @clear="clearRecordings" @repaired="onRecordingRepaired" @close="returnToTraining" />
       <SessionReplay v-else-if="view === 'replay' && replay" :recording="replay" @close="closeReplay" />
       <History v-else-if="view === 'history'" v-model:details="historyDetails" :recordings-ready="recordingNamespaceReady" :initialization-error="envError" @retry-env="reloadEnv" @apply="loadSavedStart" :replay-error="historyReplayError" @create="returnToTraining" @replay-recording="replayRecordingFromHistory" />

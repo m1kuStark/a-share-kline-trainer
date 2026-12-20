@@ -224,7 +224,7 @@ test('设置保存失败反馈/取消不保存/键盘路径；迟到读取不覆
   await page.route('**/api/settings/training', async route => {
     if (route.request().method() !== 'PUT') return route.continue()
     const saved = { feesEnabled: false, tPlusOne: true, initialCash: 1200000, adjustMode: 'raw' }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 1, ...saved, commissionRate: 0.00025, minimumCommission: 5, stampDutyRate: 0.0005, lotSize: 100, execution: 'same-day-raw-close', weightBasis: 'total-equity', corporateActionPolicy: 'cash-shares-v1' }) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 1, ...saved, commissionRate: 0.00025, minimumCommission: 5, stampDutyRate: 0.0005, randomCooldownSessions: 10, lotSize: 100, execution: 'same-day-raw-close', weightBasis: 'total-equity', corporateActionPolicy: 'cash-shares-v1' }) })
   })
   await openSettings(page)
   const savedDialog = page.getByRole('dialog', { name: '训练默认设置' })
@@ -380,4 +380,28 @@ test('840浅色与1440深色下设置弹层完整可读；录制不卸载', asyn
   await expect(page.locator('.recording-strip')).toContainText('正在记录')
   await abandonActive(page)
   expect(errors).toEqual([])
+})
+
+test('随机冷却场数默认 10，校验整数范围，允许关闭且重开后仍生效', async ({ page }) => {
+  await abandonActive(page)
+  await resetFullDefaults(page)
+  await page.goto('/')
+  await openSettings(page)
+  const dialog = page.getByRole('dialog', { name: '训练默认设置' })
+  const input = dialog.getByLabel('随机冷却场数', { exact: true })
+  const save = dialog.getByRole('button', { name: '保存设置' })
+  await expect(input).toHaveValue('10')
+  for (const bad of ['-1', '0.5', '1001', '']) {
+    await input.fill(bad)
+    await expect(save).toBeDisabled()
+    await expect(dialog.getByRole('alert').filter({ hasText: '随机冷却场数' })).toBeVisible()
+  }
+  for (const valid of ['0', '27', '10']) {
+    await input.fill(valid)
+    await saveTrainingSettings(page, () => save.click())
+    expect((await (await page.request.get('/api/settings/training')).json()).randomCooldownSessions).toBe(Number(valid))
+    await page.keyboard.press('Escape')
+    await openSettings(page)
+    await expect(input).toHaveValue(valid)
+  }
 })

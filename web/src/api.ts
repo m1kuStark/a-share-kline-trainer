@@ -153,6 +153,7 @@ export interface TrainingRulesView {
 /** 训练默认设置视图（GET/PUT /api/settings/training；M5-DEFAULTS 起含默认资金与复权） */
 export interface TrainingSettingsView {
   version: number
+  randomCooldownSessions: number
   feesEnabled: boolean
   tPlusOne: boolean
   initialCash: number
@@ -484,7 +485,7 @@ export function fetchTrainingSettings(): Promise<TrainingSettingsView> {
   return request('/api/settings/training')
 }
 
-export function putTrainingSettings(input: { feesEnabled: boolean; tPlusOne: boolean; initialCash: number; adjustMode: 'forward' | 'raw'; commissionRate?: number; minimumCommission?: number; stampDutyRate?: number }): Promise<TrainingSettingsView> {
+export function putTrainingSettings(input: { feesEnabled: boolean; tPlusOne: boolean; initialCash: number; adjustMode: 'forward' | 'raw'; commissionRate: number; minimumCommission: number; stampDutyRate: number; randomCooldownSessions: number }): Promise<TrainingSettingsView> {
   return request('/api/settings/training', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -541,12 +542,54 @@ export interface RandomTrainingRequest {
   limitUpStart?: boolean
 }
 
-export function createRandomTraining(input: RandomTrainingRequest): Promise<{ training: TrainingMeta }> {
-  return request<{ training: TrainingMeta }>('/api/trainings/random', {
+export interface RandomCandidate {
+  draftId: string
+  dimension: Exclude<RandomDimension, 'random_time'>
+  hideStock: boolean
+  hideTime: boolean
+  code: string | null
+  name: string | null
+  market: 'sh' | 'sz' | 'bj'
+  marketLabel: string
+  board: string
+  boardLabel: string
+  industryName: string | null
+  startDate: string | null
+  plannedEnd: string | null
+  tierLabel: string
+  limitUpStart: boolean
+  notices: string[]
+}
+
+type RandomCreation = { pending: RandomCandidate } | { training: TrainingMeta }
+
+export async function createRandomTraining(input: RandomTrainingRequest): Promise<RandomCreation> {
+  const result = await request<RandomCreation>('/api/trainings/random', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
-  }).then(notifyTrainingStarted)
+  })
+  return 'training' in result ? notifyTrainingStarted(result) : result
+}
+
+function draftPath(id: string): string {
+  return `/api/trainings/random/${encodeURIComponent(id)}`
+}
+
+export function fetchCandidateBars(id: string) {
+  return request<{ bars: Bar[]; hasMore: boolean }>(draftPath(id) + '/bars', { cache: 'no-store' })
+}
+
+export function rerollCandidate(id: string) {
+  return request<{ pending: RandomCandidate }>(draftPath(id) + '/reroll', { method: 'POST' })
+}
+
+export function confirmCandidate(id: string) {
+  return request<{ training: TrainingMeta }>(draftPath(id) + '/confirm', { method: 'POST' }).then(notifyTrainingStarted)
+}
+
+export function discardCandidate(id: string) {
+  return request<{ discarded: true }>(draftPath(id), { method: 'DELETE' })
 }
 
 export function fetchActiveTraining(signal?:AbortSignal): Promise<TrainingSnapshot | { training: null }> {

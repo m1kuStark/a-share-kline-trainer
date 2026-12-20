@@ -16,7 +16,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { runtime } from './runtime'
+import { runtime, evidencePath } from './runtime'
+import { confirmRandomCandidate, settleThroughConfirmation } from './training-flow'
 
 const CODE_INPUT = '股票代码，如 600519'
 
@@ -83,6 +84,28 @@ async function searchRealStocks(page: Page, q: string): Promise<Array<{ code: st
   return payload.items
 }
 
+function mockCandidate(body: Record<string, unknown>) {
+  const hideTime = body.dimension === 'random_both'
+  return { pending: {
+    draftId: 'mock-draft', dimension: body.dimension, hideStock: true, hideTime, code: null, name: null, market: 'sh',
+    marketLabel: '沪市', board: 'sh_main', boardLabel: '主板', industryName: null,
+    startDate: hideTime ? null : body.start_date ?? '2025-01-02', plannedEnd: hideTime ? null : '2026-09-24', tierLabel: '3个月',
+    limitUpStart: false, notices: [],
+  } }
+}
+
+async function mockDraftBars(page: Page) {
+  await page.route('**/api/trainings/random/mock-draft/bars', route => route.fulfill({ json: { bars: [], hasMore: false } }))
+  await page.route('**/api/trainings/random/mock-draft', route => route.fulfill({ json: { discarded: true } }))
+}
+
+async function returnFromMockDraft(page: Page) {
+  await expect(page.getByTestId('random-candidate')).toBeVisible()
+  await expect(page.getByText('暂无起始日前的行情')).toBeVisible()
+  await page.getByRole('button', { name: '训练', exact: true }).click()
+  await switchToRandomMode(page)
+}
+
 test.describe('random mode (M7-02)', () => {
   test('home tabs: classic is default, switching to random swaps the panel and back', async ({ page }) => {
     await openLauncher(page)
@@ -119,10 +142,11 @@ test.describe('random mode (M7-02)', () => {
   test('random panel: dimension-driven control visibility and payload for random_stock', async ({ page }) => {
     await openLauncher(page)
     await switchToRandomMode(page)
+    await mockDraftBars(page)
     const createBodies: Array<Record<string, unknown>> = []
     await page.route('**/api/trainings/random', async route => {
       createBodies.push(JSON.parse(route.request().postData() ?? '{}'))
-      await route.fulfill({ status: 201, json: { training: { id: 9101 } } })
+      await route.fulfill({ status: 201, json: mockCandidate(createBodies.at(-1)!) })
     })
 
     // RF2-01 默认维度＝随机股票：训练周期档位网格可见且默认 3个月；
@@ -151,6 +175,7 @@ test.describe('random mode (M7-02)', () => {
     expect(createBodies[0].orders_enabled).toBe(false)
     expect(createBodies[0].adjust_mode).toBe('forward')
 
+    await returnFromMockDraft(page)
     // 切 1年 档 → window_months=12，起始日随档位重算（锚点回退 12 自然月，同经典联动）
     await page.getByRole('button', { name: '1年', exact: true }).click()
     await expect(stockStartInput).toHaveValue('2025-09-24')
@@ -160,6 +185,8 @@ test.describe('random mode (M7-02)', () => {
     expect(createBodies[1].start_date).toBe('2025-09-24')
     expect(createBodies[1].end_date).toBeUndefined()
 
+    await returnFromMockDraft(page)
+    await page.getByRole('button', { name: '1年', exact: true }).click()
     // 手动改起始日后创建：载荷携带用户值（窗口＝起始日起 N 个自然月）
     await stockStartInput.fill('2026-01-05')
     await page.getByRole('button', { name: '开始训练', exact: true }).click()
@@ -167,6 +194,7 @@ test.describe('random mode (M7-02)', () => {
     expect(createBodies[2].start_date).toBe('2026-01-05')
     expect(createBodies[2].window_months).toBe(12)
 
+    await returnFromMockDraft(page)
     // 自定义范围档（旧起止日期口径保留）：档位起始日退场，起止日对进场，payload 换 start_date/end_date
     await page.getByRole('button', { name: '自定义范围', exact: true }).click()
     const dates = page.locator('input[type="date"]')
@@ -242,13 +270,16 @@ test.describe('random mode (M7-02)', () => {
     await expect(tier3M).toBeVisible()
     await expect(tier3M).toHaveClass(/selected/)
 
+    await mockDraftBars(page)
     let createBody: Record<string, unknown> | null = null
     await page.route('**/api/trainings/random', async route => {
       createBody = JSON.parse(route.request().postData() ?? '{}')
-      await route.fulfill({ status: 201, json: { training: { id: 9103 } } })
+      await route.fulfill({ status: 201, json: mockCandidate(createBody!) })
     })
     await page.getByRole('button', { name: '开始训练', exact: true }).click()
     await expect.poll(() => createBody).toBeTruthy()
+    await expect(page.getByTestId('random-candidate').locator('h1')).toHaveText('')
+    await expect(page.getByTestId('random-candidate')).not.toContainText('贵州茅台')
     expect(createBody!.dimension).toBe('random_both')
     expect(createBody!.window_months).toBe(3)
     expect(createBody!.window_bars).toBeUndefined()
@@ -366,6 +397,7 @@ test.describe('random mode (M7-02)', () => {
     const userStart = minusDays(liquid.lastDate as string, 200)
     await stockStart.fill(userStart)
     await page.getByRole('button', { name: '开始训练', exact: true }).click()
+    await confirmRandomCandidate(page)
     await waitTrainingInteractive(page)
 
     const active = await (await page.request.get('/api/trainings/active')).json() as {
@@ -407,6 +439,7 @@ test.describe('random mode (M7-02)', () => {
     await dates.nth(1).fill(windowEnd)
     await page.getByRole('button', { name: '开始训练', exact: true }).click()
 
+    await confirmRandomCandidate(page)
     await waitTrainingInteractive(page)
     // 遮蔽态：星号遮蔽标题（不含任何股票名/码）＋徽标＋眼睛按钮；旧占位文字退场
     await expect(page.locator('.workspace-title')).toHaveText('****** · ******')
@@ -433,6 +466,7 @@ test.describe('random mode (M7-02)', () => {
     await page.getByRole('button', { name: '自定义根数', exact: true }).click()
     await page.getByLabel('训练窗口长度（交易日）').fill('20')
     await page.getByRole('button', { name: '开始训练', exact: true }).click()
+    await confirmRandomCandidate(page)
     await waitTrainingInteractive(page)
 
     // 遮蔽态：标题星号＋日期区显示剩余根数（random_both 双隐藏）
@@ -615,4 +649,126 @@ test.describe('random mode (M7-02)', () => {
     await page.getByPlaceholder(CODE_INPUT).fill('600519')
     await expect(page.locator('.suggestions button').first()).toBeVisible()
   })
+})
+
+for (const [theme, width, height] of [['dark', 1440, 900], ['light', 840, 700]] as const) {
+  test(`候选只显示起点前日线，重抽一轮后确认，零成交不进历史 · ${theme}`, async ({ page }) => {
+    test.setTimeout(90000)
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.setViewportSize({ width, height })
+    await page.addInitScript(value => localStorage.setItem('trainer_theme', value), theme)
+    await openLauncher(page)
+    // Journey 冻结样本只有两只 A 股，关闭冷却以隔离之前用例的成交。
+    const url = '/api/settings/training'
+    const { feesEnabled, tPlusOne, initialCash, adjustMode, commissionRate, minimumCommission, stampDutyRate, randomCooldownSessions } = await (await page.request.get(url)).json()
+    const defaults = { feesEnabled, tPlusOne, initialCash, adjustMode, commissionRate, minimumCommission, stampDutyRate }
+    expect((await page.request.put(url, { data: { ...defaults, randomCooldownSessions: 0 } })).ok()).toBe(true)
+    try {
+      await switchToRandomMode(page)
+      await page.getByRole('button', { name: '全随机', exact: true }).click()
+      const before = (await (await page.request.get('/api/trainings/history')).json()).total
+      const requests: string[] = []
+      page.on('request', req => requests.push(new URL(req.url()).pathname))
+      const panel = page.getByTestId('random-candidate')
+      const chart = page.getByTestId('candidate-chart')
+      let lastDates: string[] = []
+      const draw = async (first: boolean) => {
+        const response = page.waitForResponse(first ? '**/api/trainings/random' : '**/api/trainings/random/*/reroll')
+        const preview = page.waitForResponse('**/api/trainings/random/*/bars')
+        await page.getByRole('button', { name: first ? '开始训练' : '重新随机', exact: true }).click()
+        const { pending } = await (await response).json()
+        expect(pending).toMatchObject({ dimension: 'random_both', tierLabel: '3个月' })
+        const { bars } = await (await preview).json()
+        const dates: string[] = bars.map((bar: { date: string }) => bar.date)
+        lastDates = dates
+        expect(dates.length).toBeGreaterThanOrEqual(200)
+        expect(dates.every((date, i) => i === 0 || date > dates[i - 1]!)).toBe(true)
+        await expect(chart.locator('.chart-host canvas').first()).toBeVisible()
+        await expect.poll(() => page.evaluate(() => (window as any).__trainerChart?.bars().map((b: { date: string }) => b.date))).toEqual(dates)
+        await expect(chart.locator('.chart-quote-date')).toContainText(dates.at(-1)!)
+        await expect(page.locator('.topbar')).not.toContainText(/\d{4}-\d{2}-\d{2}/)
+        const axisDates = await page.evaluate(() => ((window as any).__trainerChart.xAxisLabels() as string[])
+          .map(label => label.slice(0, 10)).filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)))
+        expect(axisDates.length).toBeGreaterThan(0)
+        for (const label of [pending.marketLabel, pending.boardLabel, pending.tierLabel]) {
+          await expect(panel).toContainText(label)
+        }
+        await expect(panel.locator('h1')).toHaveText('')
+        await expect(panel).not.toContainText('已隐藏')
+        await expect(panel).not.toContainText(/\d{6}|贵州茅台|宁德时代/)
+        await expect(panel.getByRole('button')).toHaveText(['开始训练', '重新随机'])
+        await expect(page.locator('.training-topbar, .account-panel, .trade-action')).toHaveCount(0)
+        await expect(page.locator('.workspace')).not.toContainText(/训练账户|权益|账户统计|下单|买入|卖出|推进|结算|放弃/)
+        expect((await (await page.request.get('/api/trainings/active')).json()).training).toBeNull()
+        return { pending, dates, bars }
+      }
+      const first = await draw(true)
+      const second = await draw(false)
+      expect(JSON.stringify(first.bars)).not.toBe(JSON.stringify(second.bars))
+      const third = await draw(false)
+      expect(third.pending.draftId).toBe(first.pending.draftId)
+      await expect(panel.getByRole('status')).toContainText(/本轮.*放回/)
+      expect(requests.filter(path => /^\/api\/trainings\/(?:\d+|active)(?:\/|$)/.test(path))).toEqual([])
+      expect(await page.evaluate(() => document.body.classList.contains('dark'))).toBe(theme === 'dark')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await page.screenshot({ path: evidencePath(`random-candidate-${theme}.png`), animations: 'disabled' })
+      await confirmRandomCandidate(page)
+      await waitTrainingInteractive(page)
+      const { training } = await (await page.request.get('/api/trainings/active')).json()
+      expect(training).toMatchObject({ code: null, name: null, random: { hideStock: true, hideTime: true } })
+      await settleThroughConfirmation(page)
+      const after = await (await page.request.get('/api/trainings/history')).json()
+      expect(after.total).toBe(before)
+      expect(after.items.map((item: { id: number }) => item.id)).not.toContain(training.id)
+      const revealed = (await (await page.request.get(`/api/trainings/${training.id}`)).json()).training
+      expect(revealed.code).not.toBeNull()
+      expect(lastDates.every(date => date < revealed.startDate)).toBe(true)
+      expect(errors).toEqual([])
+    } finally {
+      expect((await page.request.put(url, { data: { ...defaults, randomCooldownSessions } })).ok()).toBe(true)
+    }
+  })
+}
+
+test('候选重抽时禁用两种操作，错误不会误确认旧画面，恢复后才允许确认', async ({ page }) => {
+  await openLauncher(page)
+  await switchToRandomMode(page)
+  await mockDraftBars(page)
+  const { pending } = mockCandidate({ dimension: 'random_stock' })
+  await page.route('**/api/trainings/random', route => route.fulfill({ status: 201, json: {
+    pending: { ...pending, notices: ['候选股票均在冷却中，已放回最早的一只。'] },
+  } }))
+  let resume!: () => void
+  const gate = new Promise<void>(resolve => { resume = resolve })
+  let attempt = 0
+  await page.route('**/api/trainings/random/*/reroll', async route => {
+    if (attempt++ === 0) {
+      await gate
+      await route.fulfill({ status: 409, json: { error: '候选行情已变化，请重新随机' } })
+    } else {
+      await route.fulfill({ json: { pending: { ...pending, notices: ['候选已更换'] } } })
+    }
+  })
+  await page.route('**/api/trainings/random/*/confirm', route =>
+    route.fulfill({ status: 409, json: { error: '已有进行中的训练', code: 'TRAINING_ACTIVE' } }))
+  await page.getByRole('button', { name: '开始训练', exact: true }).click()
+  const panel = page.getByTestId('random-candidate')
+  await expect(panel.getByRole('status')).toContainText('冷却')
+  const start = panel.getByRole('button', { name: '开始训练', exact: true })
+  const reroll = panel.getByRole('button', { name: '重新随机', exact: true })
+  await reroll.click()
+  try {
+    await expect(start).toBeDisabled()
+    await expect(reroll).toBeDisabled()
+  } finally { resume() }
+  await expect(panel.getByRole('alert')).toContainText('行情已变化')
+  await expect(start).toBeDisabled()
+  await reroll.click()
+  await expect(panel.getByRole('status')).toContainText('候选已更换')
+  await expect(panel.getByRole('alert')).toHaveCount(0)
+  await start.click()
+  await expect(panel.getByRole('alert')).toContainText('已有进行中的训练')
+  await expect(page.locator('.training-topbar')).toHaveCount(0)
 })

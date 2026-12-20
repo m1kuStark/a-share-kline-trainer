@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { DatabaseSync } from 'node:sqlite'
 import { evidencePath, runtime } from './runtime'
-import { startTrainingFromForm, waitForAbandonHome } from './training-flow'
+import { confirmRandomRequest, startTrainingFromForm, waitForAbandonHome } from './training-flow'
 import { readRecordingArtifact } from './recording-file'
 import { CompactReader } from '../web/src/recording/compactCodec'
 
@@ -206,7 +206,7 @@ test('全随机放弃并保留录像：对话框关闭无红字，录像可回�
     await abandonActive(page)
     const response = await page.request.post('/api/trainings/random', { data: { dimension: 'random_both', window_bars: 20 } })
     expect(response.status()).toBe(201)
-    id = (await response.json()).training.id as number
+    id = (await confirmRandomRequest(page, response)).id
     row = trainingRow(id)
     if ((row.random_time_offset_days ?? 0) > 0) break
   }

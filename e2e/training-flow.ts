@@ -1,8 +1,30 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type APIResponse, type Page } from '@playwright/test'
 
 /** 侧栏在训练中就可见；首页标题才表示放弃流程已走完，可以刷新。 */
 export async function waitForAbandonHome(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: '创建训练', exact: true })).toBeVisible()
+}
+
+/** 服务器抽股的夹具必须消费真实草稿；确认前没有训练 id。 */
+export async function confirmRandomRequest(page: Page, response: APIResponse) {
+  expect(response.status()).toBe(201)
+  const result = await response.json()
+  expect(result).not.toHaveProperty('training')
+  expect(result.pending.draftId).toBeTruthy()
+  const confirmed = await page.request.post(`/api/trainings/random/${result.pending.draftId}/confirm`)
+  expect(confirmed.status()).toBe(201)
+  return (await confirmed.json()).training
+}
+
+export async function confirmRandomCandidate(page: Page): Promise<void> {
+  const panel = page.getByTestId('random-candidate')
+  await expect(panel).toBeVisible()
+  const confirm = panel.getByRole('button', { name: '开始训练', exact: true })
+  await expect(confirm).toBeEnabled()
+  const created = page.waitForResponse('**/api/trainings/random/*/confirm')
+  await confirm.click()
+  expect((await created).status()).toBe(201)
+  await expect(page.locator('.training-topbar')).toBeVisible({ timeout: 30_000 })
 }
 
 /** Follow the same explicit choice as a user when local-data freshness is unknown. */

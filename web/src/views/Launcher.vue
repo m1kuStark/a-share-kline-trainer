@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUp } from 'lucide-vue-next'
 import TrainingFavorites from '../components/TrainingFavorites.vue'
 import type { Favorite, FavoriteConfig } from '../trainingFavorites'
-import { ApiError, createRandomTraining, createTraining, fetchTrainingSettings, previewTrainingRange, searchStocks, type RandomDimension, type RandomTrainingRequest, type Stock, type Tier, type TrainingRangePreview, type TrainingRangeRequest, type TrainingSettingsView } from '../api'
+import { ApiError, createRandomTraining, createTraining, fetchTrainingSettings, previewTrainingRange, searchStocks, type RandomCandidate, type RandomDimension, type RandomTrainingRequest, type Stock, type Tier, type TrainingRangePreview, type TrainingRangeRequest, type TrainingSettingsView } from '../api'
 import { displayError } from '../errorText'
 import { minusMonthsShanghai, shanghaiToday } from '../rangeDate'
 import { dataOutcomeSeq, dataRefreshOutcome, dataSourceRevision, dataStatus, dataUpdating, refreshDataNow } from '../dataStatus'
@@ -15,6 +15,7 @@ import { lastSavedSettings, settingsSavedVersion } from '../settingsPanel'
 const props = defineProps<{ fromCollection?: {item: Favorite; start: boolean}; guideDates?: boolean; updateNotice?: { latestVersion: string; releaseNotes: string | null } | null }>()
 const emit = defineEmits<{
   created: [options: { enabled: boolean; params: Record<string, string | number | boolean | TrainingRangeRequest> }]
+  pending: [candidate: RandomCandidate, options: { enabled: boolean; params: Record<string, unknown> }]
   openUpdateSettings: []
   ready: []
   consumed: []
@@ -827,9 +828,10 @@ async function performRandomCreate(): Promise<void> {
   }
   submitting.value = true
   try {
-    await createRandomTraining(params)
-    // 录像 createdParams 是不透明 JSON 袋（经典分支同样以字面量整包透传），此处显式 widening
-    emit('created', { enabled: recordingEnabled.value, params: params as unknown as Record<string, string | number | boolean | TrainingRangeRequest> })
+    const options = { enabled: recordingEnabled.value, params: { ...params } }
+    const result = await createRandomTraining(params)
+    if ('pending' in result) emit('pending', result.pending, options)
+    else emit('created', options)
   } catch (error) {
     errorMessage.value = randomCreateErrorMessage(error)
   } finally {
@@ -856,7 +858,7 @@ function randomCreateErrorMessage(error: unknown): string {
         <button v-if="updateNotice" type="button" class="update-notice-btn" title="查看新版本介绍并更新" @click="emit('openUpdateSettings')"><ArrowUp :size="14" aria-hidden="true" /> 新版本 v{{ updateNotice.latestVersion }} 可更新</button>
       </div>
       <p>{{ mode === 'random'
-        ? '服务器随机选股或随机选时段，训练中隐藏对应信息，结算后揭晓。创建后复权方式锁定，训练中不可切换。'
+        ? '随机选股可先看候选并重新随机。只随机时间段时直接开局。训练中隐藏对应信息，结束后揭晓。'
         : '选一只股票、一个周期档和一个起始日，从起始日向前盲走训练。创建后复权方式锁定，训练中不可切换。' }}</p>
     </header>
 
@@ -1077,7 +1079,7 @@ function randomCreateErrorMessage(error: unknown): string {
         <button class="ghost-button" @click="retryDefaults">重试读取</button>
       </p>
       <p v-if="defaultsState === 'loading'" class="form-hint">正在读取训练默认设置…</p>
-      <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
+      <p v-if="errorMessage" class="error-text" role="alert">{{ errorMessage }}</p>
       <p v-if="applyingFavorite && !submitting" class="form-hint" role="status">正在核对收藏的股票和日期…</p>
       <p v-if="!applyingFavorite && !customNotice && defaultsState === 'ready' && !errorMessage" class="form-hint">确认配置后开始。训练进度会保留在本机。</p>
       </div>
