@@ -84,7 +84,7 @@ onBeforeUnmount(() => {
             {{ candidate.dimension === 'random_stock' ? '随机股票' : '全随机' }} · 待确认
             <span v-if="candidate.limitUpStart" class="random-mode-badge">涨停起点</span>
           </div>
-          <h1>{{ candidate.hideStock ? '股票名称已隐藏' : candidate.name }}</h1>
+          <h1>{{ candidate.hideStock ? '' : candidate.name }}</h1>
           <span v-if="!candidate.hideStock" class="stock-code">{{ candidate.code }}</span>
         </header>
         <dl>
@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
           <div><dt>板块</dt><dd>{{ candidate.boardLabel }}</dd></div>
           <div v-if="candidate.industryName"><dt>行业</dt><dd>{{ candidate.industryName }}</dd></div>
           <div v-if="!candidate.hideTime"><dt>起始日</dt><dd>{{ candidate.startDate }}</dd></div>
-          <div v-else><dt>起始日</dt><dd>已隐藏</dd></div>
+          <div v-else><dt>起始日</dt><dd></dd></div>
           <div><dt>训练周期</dt><dd>{{ candidate.tierLabel }}</dd></div>
         </dl>
         <div class="actions">

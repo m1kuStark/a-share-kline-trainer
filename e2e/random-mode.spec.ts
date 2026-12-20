@@ -278,7 +278,7 @@ test.describe('random mode (M7-02)', () => {
     })
     await page.getByRole('button', { name: '开始训练', exact: true }).click()
     await expect.poll(() => createBody).toBeTruthy()
-    await expect(page.getByTestId('random-candidate')).toContainText('股票名称已隐藏')
+    await expect(page.getByTestId('random-candidate').locator('h1')).toHaveText('')
     await expect(page.getByTestId('random-candidate')).not.toContainText('贵州茅台')
     expect(createBody!.dimension).toBe('random_both')
     expect(createBody!.window_months).toBe(3)
@@ -694,8 +694,8 @@ for (const [theme, width, height] of [['dark', 1440, 900], ['light', 840, 700]] 
         for (const label of [pending.marketLabel, pending.boardLabel, pending.tierLabel]) {
           await expect(panel).toContainText(label)
         }
-        await expect(panel).toContainText('股票名称已隐藏')
-        await expect(panel).toContainText('已隐藏')
+        await expect(panel.locator('h1')).toHaveText('')
+        await expect(panel).not.toContainText('已隐藏')
         await expect(panel).not.toContainText(/\d{6}|贵州茅台|宁德时代/)
         await expect(panel.getByRole('button')).toHaveText(['开始训练', '重新随机'])
         await expect(page.locator('.training-topbar, .account-panel, .trade-action')).toHaveCount(0)
